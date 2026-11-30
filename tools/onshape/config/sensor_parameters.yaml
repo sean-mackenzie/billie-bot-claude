@@ -1,0 +1,93 @@
+# Sensor intrinsic / operational parameter catalog definitions.
+#
+# These are NOT extracted from Onshape (except `kind: cad` rows, which are CAD-derived nominal
+# geometry). Each row is read from the repository at generation time, so the catalog records the
+# value currently in the source file together with its file and line number. If a pattern no
+# longer matches, the row is reported as `not_found` rather than silently keeping an old value.
+#
+# kind:
+#   yaml_key        value at a dotted key path in a YAML file
+#   python_default  default of declare_parameter('<param>', <default>) in a Python node
+#   regex           first capture group of `pattern` in a file
+#   cad             CAD-derived quantity computed by the pipeline
+#   undefined       known to be needed but not defined anywhere reviewed (value stays blank)
+# scope:
+#   operational | node_default | firmware | simulation | bench_test | comment_only | cad_nominal | undefined
+schema_version: 1
+
+parameters:
+  # ---- RPLidar A1 ---------------------------------------------------------------------------
+  - {component: RPLidar A1, parameter: frame_id, kind: yaml_key, file: billiebot_ws/src/billiebot_bringup/config/lidar.yaml, key: rplidar_node.ros__parameters.frame_id, scope: operational}
+  - {component: RPLidar A1, parameter: scan_mode, kind: yaml_key, file: billiebot_ws/src/billiebot_bringup/config/lidar.yaml, key: rplidar_node.ros__parameters.scan_mode, scope: operational}
+  - {component: RPLidar A1, parameter: angle_compensate, kind: yaml_key, file: billiebot_ws/src/billiebot_bringup/config/lidar.yaml, key: rplidar_node.ros__parameters.angle_compensate, scope: operational}
+  - {component: RPLidar A1, parameter: serial_baudrate, unit: bit/s, kind: yaml_key, file: billiebot_ws/src/billiebot_bringup/config/lidar.yaml, key: rplidar_node.ros__parameters.serial_baudrate, scope: operational}
+  - {component: RPLidar A1, parameter: scan_rate, unit: Hz, kind: undefined, scope: undefined, notes: Not set in driver config; measure from /scan header stamps.}
+  - {component: RPLidar A1, parameter: angular_resolution, unit: deg, kind: undefined, scope: undefined, notes: Measure from LaserScan.angle_increment on hardware.}
+  - {component: RPLidar A1, parameter: range_min (hardware), unit: m, kind: undefined, scope: undefined}
+  - {component: RPLidar A1, parameter: range_max (hardware), unit: m, kind: undefined, scope: undefined}
+  - {component: RPLidar A1, parameter: range_noise (hardware), unit: m, kind: undefined, scope: undefined}
+  - {component: RPLidar A1, parameter: angular_zero_reference, kind: undefined, scope: undefined, notes: Native scan is clockwise; ROS LaserScan angle reference must be verified physically (CAL-LIDAR-01).}
+  - {component: RPLidar A1, parameter: sim_update_rate, unit: Hz, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/lidar.xacro, pattern: '<update_rate>([^<]+)</update_rate>', scope: simulation}
+  - {component: RPLidar A1, parameter: sim_horizontal_samples, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/lidar.xacro, pattern: '<horizontal>\s*<samples>([^<]+)</samples>', scope: simulation}
+  - {component: RPLidar A1, parameter: sim_min_angle, unit: rad, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/lidar.xacro, pattern: '<horizontal>[\s\S]*?<min_angle>([^<]+)</min_angle>', scope: simulation}
+  - {component: RPLidar A1, parameter: sim_max_angle, unit: rad, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/lidar.xacro, pattern: '<horizontal>[\s\S]*?<max_angle>([^<]+)</max_angle>', scope: simulation}
+  - {component: RPLidar A1, parameter: sim_range_min, unit: m, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/lidar.xacro, pattern: '<range>\s*<min>([^<]+)</min>', scope: simulation}
+  - {component: RPLidar A1, parameter: sim_range_max, unit: m, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/lidar.xacro, pattern: '<range>[\s\S]*?<max>([^<]+)</max>', scope: simulation}
+  - {component: RPLidar A1, parameter: sim_range_noise_stddev, unit: m, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/lidar.xacro, pattern: '<stddev>([^<]+)</stddev>', scope: simulation}
+
+  # ---- OAK-D Lite ---------------------------------------------------------------------------
+  - {component: OAK-D Lite, parameter: camera_frame, kind: yaml_key, file: billiebot_ws/src/billiebot_perception/config/perception.yaml, key: oakd_dog_detector.ros__parameters.camera_frame, scope: operational}
+  - {component: OAK-D Lite, parameter: publish_rate_hz, unit: Hz, kind: yaml_key, file: billiebot_ws/src/billiebot_perception/config/perception.yaml, key: oakd_dog_detector.ros__parameters.publish_rate_hz, scope: operational, notes: Detection timer rate; not the physical camera frame rate.}
+  - {component: OAK-D Lite, parameter: rgb_sensor_resolution, kind: regex, file: billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py, pattern: 'ColorCameraProperties\.SensorResolution\.(THE_\w+)', scope: node_default}
+  - {component: OAK-D Lite, parameter: stereo_sensor_resolution, kind: regex, file: billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py, pattern: 'MonoCameraProperties\.SensorResolution\.(THE_\w+)', scope: node_default}
+  - {component: OAK-D Lite, parameter: preview_size, unit: px, kind: regex, file: billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py, pattern: 'PREVIEW_SIZE_PX\s*=\s*(\d+)', scope: node_default, notes: Square neural-network preview (width = height).}
+  - {component: OAK-D Lite, parameter: depth_align_socket, kind: regex, file: billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py, pattern: 'setDepthAlign\(dai\.CameraBoardSocket\.(\w+)\)', scope: node_default}
+  - {component: OAK-D Lite, parameter: spatial_depth_lower_threshold, unit: mm, kind: regex, file: billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py, pattern: 'setDepthLowerThreshold\((\d+)\)', scope: node_default, notes: Detection filter, not the physical depth range.}
+  - {component: OAK-D Lite, parameter: spatial_depth_upper_threshold, unit: mm, kind: regex, file: billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py, pattern: 'setDepthUpperThreshold\((\d+)\)', scope: node_default, notes: Detection filter, not the physical depth range.}
+  - {component: OAK-D Lite, parameter: rgb_horizontal_fov, unit: deg, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/oakd_lite.xacro, pattern: 'H-FoV:\s*(\d+)\s*deg \(RGB\)', scope: comment_only}
+  - {component: OAK-D Lite, parameter: stereo_horizontal_fov, unit: deg, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/oakd_lite.xacro, pattern: '(\d+)\s*deg \(stereo pair\)', scope: comment_only}
+  - {component: OAK-D Lite, parameter: stereo_baseline (documented), unit: mm, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/oakd_lite.xacro, pattern: 'Stereo baseline:\s*(\d+)\s*mm', scope: comment_only}
+  - {component: OAK-D Lite, parameter: stereo_baseline (CAD nominal), unit: mm, kind: cad, quantity: oakd_stereo_baseline_mm, scope: cad_nominal, notes: Distance between frame_oakd_left_optical and frame_oakd_right_optical. Factory calibration is authoritative.}
+  - {component: OAK-D Lite, parameter: rgb_fps, unit: Hz, kind: undefined, scope: undefined, notes: No explicit setFps found in oakd_dog_detector.py.}
+  - {component: OAK-D Lite, parameter: camera_matrix / distortion, kind: undefined, scope: undefined, notes: Read from device factory calibration at the operating resolution.}
+  - {component: OAK-D Lite, parameter: depth_range / depth_noise, kind: undefined, scope: undefined, notes: Characterise versus range on hardware.}
+
+  # ---- Pi Camera Module 3 NoIR --------------------------------------------------------------
+  - {component: Pi Camera 3 NoIR, parameter: camera_frame, kind: yaml_key, file: billiebot_ws/src/billiebot_perception/config/perception.yaml, key: noir_cam_node.ros__parameters.camera_frame, scope: operational}
+  - {component: Pi Camera 3 NoIR, parameter: width, unit: px, kind: yaml_key, file: billiebot_ws/src/billiebot_perception/config/perception.yaml, key: noir_cam_node.ros__parameters.width, scope: operational}
+  - {component: Pi Camera 3 NoIR, parameter: height, unit: px, kind: yaml_key, file: billiebot_ws/src/billiebot_perception/config/perception.yaml, key: noir_cam_node.ros__parameters.height, scope: operational}
+  - {component: Pi Camera 3 NoIR, parameter: publish_rate_hz, unit: Hz, kind: yaml_key, file: billiebot_ws/src/billiebot_perception/config/perception.yaml, key: noir_cam_node.ros__parameters.publish_rate_hz, scope: operational}
+  - {component: Pi Camera 3 NoIR, parameter: exposure_time_us (default), unit: us, kind: python_default, file: billiebot_ws/src/billiebot_perception/billiebot_perception/noir_cam_node.py, param: exposure_time_us, scope: node_default, notes: -1 = automatic.}
+  - {component: Pi Camera 3 NoIR, parameter: horizontal_fov, unit: deg, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/noir_camera.xacro, pattern: 'H-FoV\s*(\d+)\s*deg', scope: comment_only}
+  - {component: Pi Camera 3 NoIR, parameter: camera_matrix / distortion, kind: undefined, scope: undefined, notes: Requires intrinsic calibration at the operating resolution.}
+
+  # ---- MLX90640 -----------------------------------------------------------------------------
+  - {component: MLX90640, parameter: thermal_frame, kind: yaml_key, file: billiebot_ws/src/billiebot_perception/config/perception.yaml, key: thermal_node.ros__parameters.thermal_frame, scope: operational}
+  - {component: MLX90640, parameter: publish_rate_hz, unit: Hz, kind: yaml_key, file: billiebot_ws/src/billiebot_perception/config/perception.yaml, key: thermal_node.ros__parameters.publish_rate_hz, scope: operational}
+  - {component: MLX90640, parameter: sensor_refresh_rate, kind: regex, file: billiebot_ws/src/billiebot_perception/billiebot_perception/thermal_node.py, pattern: 'RefreshRate\.(REFRESH_\w+)', scope: node_default}
+  - {component: MLX90640, parameter: i2c_address, kind: yaml_key, file: billiebot_ws/src/billiebot_perception/config/perception.yaml, key: thermal_node.ros__parameters.i2c_address, scope: operational}
+  - {component: MLX90640, parameter: resolution (documented), unit: px, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/thermal.xacro, pattern: '\((\d+x\d+) pixel', scope: comment_only}
+  - {component: MLX90640, parameter: fov (documented in xacro), unit: deg, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/thermal.xacro, pattern: '(\d+) deg FoV', scope: comment_only, notes: 'LEGACY: describes the 110 deg variant; BillieBot uses the 55 deg variant.'}
+  - {component: MLX90640, parameter: netd / thermal_noise, kind: undefined, scope: undefined}
+
+  # ---- ReSpeaker XVF3800 --------------------------------------------------------------------
+  - {component: ReSpeaker XVF3800, parameter: sample_rate, unit: Hz, kind: yaml_key, file: billiebot_ws/src/billiebot_audio/config/audio.yaml, key: audio_classifier.ros__parameters.sample_rate, scope: operational}
+  - {component: ReSpeaker XVF3800, parameter: input_channels, kind: yaml_key, file: billiebot_ws/src/billiebot_audio/config/audio.yaml, key: audio_classifier.ros__parameters.input_channels, scope: operational}
+  - {component: ReSpeaker XVF3800, parameter: classification_channel, kind: yaml_key, file: billiebot_ws/src/billiebot_audio/config/audio.yaml, key: audio_classifier.ros__parameters.classification_channel, scope: operational}
+  - {component: ReSpeaker XVF3800, parameter: chunk_duration_sec, unit: s, kind: yaml_key, file: billiebot_ws/src/billiebot_audio/config/audio.yaml, key: audio_classifier.ros__parameters.chunk_duration_sec, scope: operational}
+  - {component: ReSpeaker XVF3800, parameter: microphone_count (CAD), kind: cad, quantity: mic_count, scope: cad_nominal}
+  - {component: ReSpeaker XVF3800, parameter: microphone_square_side (CAD), unit: mm, kind: cad, quantity: mic_square_side_mm, scope: cad_nominal}
+  - {component: ReSpeaker XVF3800, parameter: microphone_diagonal (CAD), unit: mm, kind: cad, quantity: mic_diagonal_mm, scope: cad_nominal}
+  - {component: ReSpeaker XVF3800, parameter: xacro model description, kind: regex, file: billiebot_ws/src/billiebot_description/urdf/mic_array.xacro, pattern: '<!--\s*(ReSpeaker[^\n(]*)', scope: comment_only, notes: 'LEGACY: describes the USB Mic Array v2.0, not the XVF3800.'}
+  - {component: ReSpeaker XVF3800, parameter: doa_convention, kind: undefined, scope: undefined, notes: Native DoA sign and zero reference require physical verification (CAL-MIC-01).}
+  - {component: ReSpeaker XVF3800, parameter: doa_angular_uncertainty, unit: deg, kind: undefined, scope: undefined}
+
+  # ---- BNO055 / BMP280 (Sensor Nano) --------------------------------------------------------
+  - {component: BNO055/BMP280, parameter: imu_frame, kind: yaml_key, file: billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml, key: sensor_nano.frames.imu, scope: bench_test}
+  - {component: BNO055/BMP280, parameter: fusion_mode, kind: regex, file: firmware/sensor_nano/sensor_nano.ino, pattern: '#define BNO055_FUSION_MODE\s+(\w+)', scope: firmware}
+  - {component: BNO055/BMP280, parameter: imu_period, unit: us, kind: regex, file: firmware/sensor_nano/sensor_nano.ino, pattern: '#define IMU_PERIOD_US\s+(\d+)', scope: firmware, notes: 20000 us = 50 Hz.}
+  - {component: BNO055/BMP280, parameter: magnetometer_period, unit: us, kind: regex, file: firmware/sensor_nano/sensor_nano.ino, pattern: '#define MAG_PERIOD_US\s+(\d+)', scope: firmware}
+  - {component: BNO055/BMP280, parameter: barometer_period, unit: us, kind: regex, file: firmware/sensor_nano/sensor_nano.ino, pattern: '#define BAROMETER_PERIOD_US\s+(\d+)', scope: firmware}
+  - {component: BNO055/BMP280, parameter: axis_remap, kind: regex, file: firmware/sensor_nano/sensor_nano.ino, pattern: 'default (P\d) axis', scope: firmware, notes: No axis remap is applied in firmware.}
+  - {component: BNO055/BMP280, parameter: orientation_frame_convention, kind: yaml_key, file: billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml, key: sensor_nano.orientation.frame_convention, scope: bench_test}
+  - {component: BNO055/BMP280, parameter: gyro_bias / accel_bias / noise / drift, kind: undefined, scope: undefined, notes: Characterisation outstanding (BLK-13/15).}

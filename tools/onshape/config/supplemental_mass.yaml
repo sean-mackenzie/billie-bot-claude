@@ -1,0 +1,97 @@
+# Mass of hardware intentionally omitted from the simplified BillieBot_CAD_ROS assembly.
+#
+# Rules
+#   * Leave mass_kg null until the value has a real source. Null items are reported as MISSING
+#     and are never treated as zero; while any item is null the inertial model is flagged
+#     incomplete.
+#   * source must be one of: measured | manufacturer | estimated.
+#   * position_m is the item's centre of mass in base_link [x, y, z]; required when mass_kg is set.
+#   * Set include: false with a reason to state explicitly that an item is negligible / absent.
+#   * Items are added as point masses to `link` (no rotational inertia of their own).
+#   * disposition: accepted_omission records the system owner's decision (D-5, 2026-11-30) that
+#     the item is minor and its omission is an accepted approximation of the nominal CAD inertial
+#     model. Such items stay null (no invented mass), are listed in the reports, and do not make
+#     the model incomplete. Set mass_kg/position_m/source later to add a measured contribution.
+schema_version: 1
+
+items:
+  - name: Omitted fasteners (screws, nuts, washers, threaded inserts)
+    link: chassis
+    mass_kg: null
+    position_m: null
+    source: null
+    include: true
+    disposition: accepted_omission
+    notes: Not modelled in BillieBot_CAD_ROS.
+  - name: Omitted standoffs and small spacers
+    link: chassis
+    mass_kg: null
+    position_m: null
+    source: null
+    include: true
+    disposition: accepted_omission
+    notes: The four M5 x 120 mm aluminium posts ARE modelled (material Al 6061).
+  - name: Omitted aluminium support posts (other than the four modelled M5 posts)
+    link: chassis
+    mass_kg: null
+    position_m: null
+    source: null
+    include: true
+    disposition: accepted_omission
+    notes: Confirm whether any exist on the as-built robot.
+  - name: Electrical cables and harnesses
+    link: chassis
+    mass_kg: null
+    position_m: null
+    source: null
+    include: true
+    disposition: accepted_omission
+    notes: USB, power, Dupont/JST/STEMMA QT, motor leads.
+  - name: Motor Nano and Sensor Nano (Arduino Nano x2) with hats
+    link: chassis
+    mass_kg: null
+    position_m: null
+    source: null
+    include: true
+    disposition: accepted_omission
+    notes: Not present as occurrences in BillieBot_CAD_ROS (the Part Studio contains Arduino Nano bodies that are not instanced).
+  - name: GL.iNet Opal router
+    link: chassis
+    mass_kg: null
+    position_m: null
+    source: null
+    include: true
+    disposition: accepted_omission
+    notes: Not present in BillieBot_CAD_ROS.
+  - name: Voltage regulators
+    link: chassis
+    mass_kg: null
+    position_m: null
+    source: null
+    include: true
+    disposition: accepted_omission
+    notes: Not present in BillieBot_CAD_ROS.
+  - name: L298N motor driver
+    link: chassis
+    mass_kg: null
+    position_m: null
+    source: null
+    include: true
+    disposition: accepted_omission
+    notes: Confirm whether the 'PCB Motor Interconnect' override mass already includes the L298N module.
+  - name: Speaker and MAX98357A amplifier
+    link: chassis
+    mass_kg: null
+    position_m: null
+    source: null
+    include: true
+    disposition: accepted_omission
+    notes: Not present in BillieBot_CAD_ROS.
+  - name: Raspberry Pi Camera Module 3 NoIR and mount
+    link: chassis
+    mass_kg: null
+    position_m: null
+    source: null
+    include: false
+    reason: Excluded from the BillieBot hardware baseline (D-2); not installed.
+    notes: Its absence from BillieBot_CAD_ROS is correct.

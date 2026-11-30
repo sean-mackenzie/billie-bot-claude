@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <!-- CANDIDATE. ReSpeaker XVF3800 4-microphone array (replaces the legacy description of the
+         ReSpeaker USB Mic Array v2.0, D-10). mic_link is the CAD array-centre frame; the four CAD
+         microphone frames form a 65 mm square (catalog only). Visual body from the CAD part; the
+         mass is part of the CAD chassis inertial (D-5). DoA sign / zero reference: CAL-MIC-01. -->
+
+    <xacro:macro name="mic_array" params="parent *origin">
+
+        <joint name="mic_joint" type="fixed">
+            <xacro:insert_block name="origin"/>
+            <parent link="${parent}"/>
+            <child link="mic_link"/>
+        </joint>
+
+        <link name="mic_link">
+            <xacro:cad_sensor_visual link="mic_link" material="dark_grey"/>
+        </link>
+
+    </xacro:macro>
+
+</robot>

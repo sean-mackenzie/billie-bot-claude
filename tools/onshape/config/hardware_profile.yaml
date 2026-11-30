@@ -1,0 +1,60 @@
+# BillieBot hardware profile: which physical components the current robot carries.
+#
+# status
+#   required  installed and needed by the current software; its CAD frames must exist
+#             (missing -> FAIL, blocks integration readiness).
+#   optional  may or may not be installed; missing CAD frames -> WARN only.
+#   excluded  intentionally NOT part of the current hardware baseline. Its CAD frames are
+#             NOT APPLICABLE (never a FAIL), it is not written to the operational geometry, and the
+#             default runtime configuration must neither launch its nodes nor require its TF
+#             frames. Legacy software is retained and reachable only through an explicit opt-in.
+#
+# Frames listed under a component inherit its status (see frame_mapping.yaml `hardware`).
+schema_version: 1
+profile: billiebot_current
+
+components:
+  rplidar_a1:
+    label: RPLidar A1
+    status: required
+    frames: [laser_frame]
+    description_arg: use_lidar
+  oakd_lite:
+    label: OAK-D Lite
+    status: required
+    frames: [oakd_link, oakd_link_optical]
+    description_arg: use_oakd
+  mlx90640:
+    label: MLX90640 thermal camera (55 deg variant)
+    status: required
+    frames: [thermal_link, thermal_link_optical]
+    description_arg: use_thermal
+  respeaker_xvf3800:
+    label: ReSpeaker XVF3800 microphone array
+    status: required
+    frames: [mic_link]
+    description_arg: use_mic
+  bno055_imu:
+    label: DFRobot SEN0253 BNO055/BMP280 IMU (Sensor Nano)
+    status: required
+    frames: [imu_link]
+    description_arg: use_imu
+    notes: >-
+      Installed; mounting orientation confirmed against CAD (D-9). IMU fusion stays disabled
+      (use_imu default false, ekf.yaml imu0 commented out) until the data-axis verification
+      (CAL-IMU-01) is complete.
+  noir_camera:
+    label: Raspberry Pi Camera Module 3 NoIR
+    status: excluded
+    frames: [noir_link, noir_link_optical]
+    description_arg: use_noir
+    decision: D-2
+    reason: Intentionally removed from the BillieBot hardware baseline (system owner, 2026-11-30).
+    legacy:
+      # Retained, opt-in only. None of these run or are required in the current profile.
+      xacro_macro: billiebot_description/urdf/noir_camera.xacro
+      legacy_pose: billiebot_description/config/legacy/noir_camera.yaml
+      description_opt_in: "use_noir:=true"
+      bringup_opt_in: "use_noir:=true (14_full_bringup, pi, perception launch files) or run 10_noir.launch.py directly"
+      node: billiebot_perception/noir_cam_node
+      bench_tests: billiebot_sensor_tests (UT-NIR-01/02, noir_unit_bench.launch.py)

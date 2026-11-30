@@ -1,0 +1,69 @@
+<?xml version="1.0"?>
+<!--
+  Gazebo Fortress test world for the BillieBot candidate (SIM-01..09). Flat ground (mu 1.0, the
+  Gazebo default made explicit), 1 ms DART steps, real-time factor 1, and three static cylinder
+  targets (r 0.05 m, h 0.6 m) at known positions for the LiDAR visibility test (SIM-07):
+    target_front (1.5, 0), target_left (0.134, 1.5), target_rear_right (-1.0, -1.0)
+  Targets are >= 1 m from every pose the motion tests can reach.
+-->
+<sdf version="1.8">
+  <world name="empty">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="ignition-gazebo-physics-system" name="ignition::gazebo::systems::Physics"/>
+    <plugin filename="ignition-gazebo-user-commands-system" name="ignition::gazebo::systems::UserCommands"/>
+    <plugin filename="ignition-gazebo-scene-broadcaster-system" name="ignition::gazebo::systems::SceneBroadcaster"/>
+    <plugin filename="ignition-gazebo-sensors-system" name="ignition::gazebo::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <gravity>0 0 -9.81</gravity>
+
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+          <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+          <material><ambient>0.8 0.8 0.8 1</ambient><diffuse>0.8 0.8 0.8 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="target_front">
+      <static>true</static>
+      <pose>1.5 0 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><cylinder><radius>0.05</radius><length>0.6</length></cylinder></geometry></collision>
+        <visual name="v"><geometry><cylinder><radius>0.05</radius><length>0.6</length></cylinder></geometry></visual>
+      </link>
+    </model>
+    <model name="target_left">
+      <static>true</static>
+      <pose>0.134 1.5 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><cylinder><radius>0.05</radius><length>0.6</length></cylinder></geometry></collision>
+        <visual name="v"><geometry><cylinder><radius>0.05</radius><length>0.6</length></cylinder></geometry></visual>
+      </link>
+    </model>
+    <model name="target_rear_right">
+      <static>true</static>
+      <pose>-1.0 -1.0 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><cylinder><radius>0.05</radius><length>0.6</length></cylinder></geometry></collision>
+        <visual name="v"><geometry><cylinder><radius>0.05</radius><length>0.6</length></cylinder></geometry></visual>
+      </link>
+    </model>
+  </world>
+</sdf>

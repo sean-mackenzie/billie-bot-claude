@@ -1,0 +1,100 @@
+# Validation tolerances.
+#
+# `numerical` tolerances catch floating-point / representation errors (convention bugs, malformed
+# matrices). `mechanical` tolerances are engineering acceptance limits for how well the CAD
+# geometry agrees with the intended design conventions. They are deliberately separate: a
+# geometry can be numerically perfect yet mechanically out of tolerance, and vice versa.
+schema_version: 1
+
+numerical:
+  orthonormality: 1.0e-6            # max |R^T R - I|
+  determinant: 1.0e-6               # |det(R) - 1|
+  rpy_reconstruction_rad: 1.0e-6    # geodesic error R vs R(rpy) and R vs R(q)
+  quaternion_norm: 1.0e-9
+  identity_translation_m: 1.0e-9
+  identity_rotation_rad: 1.0e-9
+
+mechanical:
+  base_identity_translation_mm: 0.01      # frame_base_link vs Onshape global origin
+  base_identity_rotation_deg: 0.01
+  chassis_identity_translation_mm: 0.01   # frame_chassis vs base_link
+  chassis_identity_rotation_deg: 0.01
+  axis_alignment_deg: 0.5                 # wheel / axle axis vs expected direction
+  wheel_axes_collinear_deg: 0.5
+  wheel_axis_offset_mm: 0.5               # distance between the left and right axle lines
+  wheel_center_x_mm: 0.5                  # |x| of wheel centres (expected 0)
+  wheel_center_z_mm: 0.5                  # |z| of wheel centres (expected 0)
+  wheel_symmetry_mm: 0.5                  # |y_left + y_right|
+  wheel_frame_vs_geometry_mm: 0.5         # frame origin vs wheel mid-plane on the axis
+  wheel_radius_agreement_mm: 0.1          # cylinder-face radius vs bounding-box half extent
+  left_right_radius_mm: 0.1
+  ground_plane_mm: 1.0                    # wheel bottoms, caster contact, base_footprint
+  footprint_level_deg: 0.5                # base_footprint z axis vs base_link z axis
+  lidar_level_deg: 0.5                    # laser_frame z axis vs base_link z axis
+  optical_rotation_deg: 0.1               # CAD body->optical vs rpy(-pi/2, 0, -pi/2)
+  optical_translation_mm: 0.1
+  mic_center_mm: 1.0                      # frame_mic_link vs centroid of frame_mic_0..3
+  oakd_baseline_mm: 1.0                   # CAD left/right optical separation vs documented 75 mm
+  oakd_documented_baseline_mm: 75.0
+
+mass:
+  aggregate_mass_rel: 1.0e-6              # per-part aggregate vs Onshape assembly mass properties
+  aggregate_com_mm: 0.01
+  aggregate_inertia_rel: 1.0e-5
+  implausible_density_kg_m3: 20000        # override mass / CAD volume above this -> WARN
+
+footprint:
+  # Raw CAD envelope -> convex hull of the XY projection of every part (exact wheel/caster
+  # cylinders, part boxes otherwise; never smaller than the robot). `margin_m` is an explicit
+  # safety margin added on top of the raw CAD hull; it is reported separately. Nav2 applies its
+  # own `footprint_padding` (default 0.01 m) in addition, so the default here is 0.
+  margin_m: 0.0
+  # Vertex simplification. Removing a vertex moves the boundary inward by < tolerance, so the
+  # polygon is additionally offset outward by the tolerance whenever vertices are removed.
+  simplify_tolerance_m: 0.0
+
+comparison:
+  # Severity thresholds for existing-vs-CAD differences (absolute).
+  translation_mm: {info: 1.0, minor: 5.0}       # >= minor -> major
+  rotation_deg: {info: 0.5, minor: 2.0}
+  length_mm: {info: 0.5, minor: 2.0}             # radii, widths, separations
+  mass_kg: {info: 0.005, minor: 0.05}
+
+inertia:
+  # Physical validity of every generated <inertial> (checked on the expanded candidate URDF).
+  min_mass_kg: 1.0e-6
+  symmetry_abs: 1.0e-12                   # |I - I^T| (kg m^2)
+  min_principal_moment: 1.0e-12           # kg m^2, strictly positive
+  triangle_rel: 1.0e-9                    # I1 + I2 >= I3 (1 - triangle_rel)
+  # URDF reconstruction (all links at zero joint angles) vs the Onshape assembly mass properties.
+  urdf_vs_onshape_mass_rel: 1.0e-6
+  urdf_vs_onshape_com_mm: 0.01
+  urdf_vs_onshape_inertia_rel: 1.0e-5
+  # Implied density above which an owner-confirmed mass is reported as a geometry limitation
+  # (never rejected): steel is ~7850 kg/m^3.
+  notice_density_kg_m3: 8000
+
+collision:
+  expected_primitives: 5                  # D-7: two plate boxes, two wheel cylinders, one caster sphere
+  expected_chassis_collisions: 2
+  min_ground_clearance_mm: 1.0            # plate boxes must stay this far above the ground plane
+  plate_crosscheck_mm: 0.05               # plate extents: bounding box vs extreme planar B-rep faces
+  separation_crosscheck_mm: 0.01          # plate gap from boxes vs from CAD extents
+  wheel_cylinder_mm: 0.01                 # collision cylinder radius/length vs drive_geometry
+
+navigation:
+  footprint_padding_m: 0.01               # Nav2 default, written explicitly to both costmaps
+  inflation_must_exceed_circumscribed: true
+
+# Sensor fields of view used ONLY for the geometric self-occlusion analysis (not written to the
+# robot description). Each value cites its source; unknown values are not invented.
+sensor_fov:
+  oakd_rgb: {link: oakd_link, hfov_deg: 69.0, vfov_deg: 54.0, source: "Luxonis OAK-D Lite datasheet (IMX214 colour: HFOV 69 deg, VFOV 54 deg)"}
+  oakd_stereo: {link: oakd_link, hfov_deg: 73.0, vfov_deg: 58.0, source: "Luxonis OAK-D Lite datasheet (OV7251 mono pair: HFOV 73 deg, VFOV 58 deg)"}
+  thermal: {link: thermal_link, hfov_deg: 55.0, vfov_deg: 35.0, source: "Melexis MLX90640 datasheet, BAB (55 deg x 35 deg) variant installed"}
+  lidar: {link: laser_frame, range_min_m: 0.15, source: "Slamtec RPLidar A1 datasheet range 0.15-12 m; lidar.xacro <range><min>"}
+
+occlusion:
+  ray_length_m: 1.5                       # cameras: rays beyond the robot body only matter up to here
+  lidar_rays: 1440                        # 0.25 deg
+  camera_grid: [41, 31]                   # horizontal x vertical rays across the field of view

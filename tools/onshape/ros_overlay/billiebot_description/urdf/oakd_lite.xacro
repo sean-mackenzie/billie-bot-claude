@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <!-- CANDIDATE. OAK-D Lite stereo depth camera.
+         Luxonis datasheet: colour IMX214 HFOV 69 deg / VFOV 54 deg; stereo pair OV7251 HFOV 73 deg /
+         VFOV 58 deg; stereo baseline 75 mm (CAD nominal 75.0 mm; factory calibration authoritative).
+         oakd_link is the CAD body frame (+X = boresight, pitched 5 deg down as built, D-8).
+         Changes vs the active file: visual body from the CAD part (geometry.yaml); housing collision box
+         and placeholder inertial removed (mass in the CAD chassis inertial, D-5; five-primitive model, D-7).
+         The optical joint applies the standard REP-103 body->optical rotation exactly once. -->
+
+    <xacro:macro name="oakd_lite" params="parent *origin">
+
+        <joint name="oakd_joint" type="fixed">
+            <xacro:insert_block name="origin"/>
+            <parent link="${parent}"/>
+            <child link="oakd_link"/>
+        </joint>
+
+        <link name="oakd_link">
+            <xacro:cad_sensor_visual link="oakd_link" material="dark_grey"/>
+        </link>
+
+        <!-- Optical frame (REP-0103) -->
+        <joint name="oakd_optical_joint" type="fixed">
+            <parent link="oakd_link"/>
+            <child link="oakd_link_optical"/>
+            <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+        </joint>
+
+        <link name="oakd_link_optical"/>
+
+    </xacro:macro>
+
+</robot>

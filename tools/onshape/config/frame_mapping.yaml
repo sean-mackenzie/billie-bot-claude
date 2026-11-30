@@ -1,0 +1,291 @@
+# Mapping from named Onshape mate connectors to ROS frames.
+#
+# Connectors are matched by exact name. CAD part names are never required to match ROS names.
+# If the same connector name resolves to more than one occurrence (e.g. a repeated
+# sub-assembly), add `occurrence: "<glob on '/'-joined instance names>"` to disambiguate;
+# otherwise the frame is reported as AMBIGUOUS and is not resolved.
+#
+# Fields
+#   connector             Onshape mate-connector name.
+#   ros_frame             ROS frame (URDF link) name, or null for datum/reference connectors.
+#   parent                ROS parent frame. Relative poses use T_parent_child = inv(T_G_parent) T_G_child.
+#   joint                 URDF joint name that carries this pose (existing names are preserved).
+#   required              Missing required frames block integration readiness.
+#   role                  base | body | wheel | caster | sensor | optical | datum | acoustic | reference
+#   orientation_policy    full      : use the connector orientation as extracted.
+#                         axis_only : the owner may rotate (wheel hub); keep origin and the local
+#                                     `axis.local` direction only, rebuild x from the parent's
+#                                     forward direction. Never interprets an arbitrary CAD spin angle.
+#   axis.expected_in_parent  Expected direction of the local axis in the parent frame (validated).
+#   joint_axis            URDF joint axis in the child frame (wheels); validated in the parent frame.
+#   expected_relative_to_parent  identity -> validated (base_link vs global, chassis vs base_link).
+#   derive_if_missing     standard_optical: derive from the parent body with rpy(-pi/2, 0, -pi/2).
+#   urdf                  consumed  : the candidate xacro reads this pose from geometry.yaml.
+#                         derived   : the xacro derives it (optical frames) -> CAD used to validate only.
+#                         catalog   : reference only; not added to the robot description.
+#                         new       : proposed new link (requires review).
+#   existing              Where the current software defines this pose (for the comparison report).
+#   hardware              Component key in hardware_profile.yaml. Frames of an EXCLUDED component are
+#                         NOT APPLICABLE: never required, never written to the operational geometry.
+schema_version: 1
+
+prefixes:
+  frame_: ros_frame
+  datum_: datum
+  mount_: mount
+  mate_: mate
+  dof_: dof
+
+global:
+  base_frame: base_link            # ROS frame B; T_B_X = inv(T_G_B) @ T_G_X
+  expected_global_to_base: identity
+
+frames:
+  # ---- Foundational -------------------------------------------------------------------------
+  - connector: frame_base_link
+    ros_frame: base_link
+    parent: null
+    required: true
+    role: base
+    component: Robot base (driven-axle midpoint)
+    expected_relative_to_global: identity
+    urdf: consumed
+
+  - connector: frame_chassis
+    ros_frame: chassis
+    parent: base_link
+    joint: chassis_joint
+    required: true
+    role: body
+    component: Chassis
+    expected_relative_to_parent: identity
+    urdf: consumed
+    existing: {kind: xacro_joint, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, joint: chassis_joint}
+
+  - connector: frame_base_footprint
+    ros_frame: base_footprint
+    parent: base_link
+    joint: base_footprint_joint
+    required: true
+    role: reference
+    component: Ground projection of base_link
+    urdf: new
+    notes: "Not present in the current TF tree. Candidate: fixed child of base_link (decision D-1)."
+
+  # ---- Mobility -----------------------------------------------------------------------------
+  - connector: datum_left_axle
+    ros_frame: null
+    parent: base_link
+    required: true
+    role: datum
+    component: Left axle (stationary reference)
+    orientation_policy: axis_only
+    axis: {local: z, expected_in_parent: [0, 1, 0]}
+    urdf: catalog
+
+  - connector: datum_right_axle
+    ros_frame: null
+    parent: base_link
+    required: true
+    role: datum
+    component: Right axle (stationary reference)
+    orientation_policy: axis_only
+    axis: {local: z, expected_in_parent: [0, -1, 0]}
+    urdf: catalog
+
+  - connector: frame_left_wheel
+    ros_frame: left_wheel
+    parent: base_link
+    joint: left_wheel_joint
+    required: true
+    role: wheel
+    component: Left drive wheel
+    orientation_policy: axis_only
+    axis: {local: z, expected_in_parent: [0, 1, 0]}
+    joint_axis: [0, 0, 1]
+    urdf: consumed
+    existing: {kind: xacro_joint, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, joint: left_wheel_joint}
+
+  - connector: frame_right_wheel
+    ros_frame: right_wheel
+    parent: base_link
+    joint: right_wheel_joint
+    required: true
+    role: wheel
+    component: Right drive wheel
+    orientation_policy: axis_only
+    axis: {local: z, expected_in_parent: [0, -1, 0]}
+    joint_axis: [0, 0, -1]
+    urdf: consumed
+    existing: {kind: xacro_joint, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, joint: right_wheel_joint}
+
+  - connector: frame_caster_wheel
+    ros_frame: caster_wheel
+    parent: chassis
+    joint: caster_wheel_joint
+    required: true
+    role: caster
+    component: Caster wheel centre
+    urdf: consumed
+    existing: {kind: xacro_joint, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, joint: caster_wheel_joint}
+
+  - connector: frame_caster_swivel
+    ros_frame: caster_swivel
+    parent: chassis
+    required: false
+    role: caster
+    component: Caster swivel axis
+    urdf: catalog
+    notes: Only meaningful if the caster swivels.
+
+  # ---- Primary sensors ----------------------------------------------------------------------
+  - connector: frame_laser_frame
+    ros_frame: laser_frame
+    parent: chassis
+    joint: laser_joint
+    required: true
+    role: sensor
+    component: RPLidar A1
+    urdf: consumed
+    existing: {kind: xacro_macro_origin, file: billiebot_ws/src/billiebot_description/urdf/billiebot.urdf.xacro, macro: rplidar_a1}
+
+  - connector: frame_oakd_link
+    ros_frame: oakd_link
+    parent: chassis
+    joint: oakd_joint
+    required: true
+    role: sensor
+    component: OAK-D Lite
+    urdf: consumed
+    existing: {kind: xacro_macro_origin, file: billiebot_ws/src/billiebot_description/urdf/billiebot.urdf.xacro, macro: oakd_lite}
+
+  - connector: frame_noir_link
+    ros_frame: noir_link
+    parent: chassis
+    joint: noir_joint
+    required: true
+    hardware: noir_camera        # EXCLUDED in hardware_profile.yaml (D-2) -> NOT APPLICABLE
+    role: sensor
+    component: Raspberry Pi Camera Module 3 NoIR
+    urdf: consumed
+    existing: {kind: xacro_macro_origin, file: billiebot_ws/src/billiebot_description/urdf/billiebot.urdf.xacro, macro: noir_camera}
+
+  - connector: frame_thermal_link
+    ros_frame: thermal_link
+    parent: chassis
+    joint: thermal_joint
+    required: true
+    role: sensor
+    component: MLX90640 (55 deg)
+    urdf: consumed
+    existing: {kind: xacro_macro_origin, file: billiebot_ws/src/billiebot_description/urdf/billiebot.urdf.xacro, macro: thermal_camera}
+
+  - connector: frame_imu_link
+    ros_frame: imu_link
+    parent: chassis
+    joint: imu_joint
+    required: true
+    role: sensor
+    component: DFRobot BNO055/BMP280
+    urdf: consumed
+    existing: {kind: xacro_macro_origin, file: billiebot_ws/src/billiebot_description/urdf/billiebot.urdf.xacro, macro: bno055_imu}
+
+  - connector: frame_mic_link
+    ros_frame: mic_link
+    parent: chassis
+    joint: mic_joint
+    required: true
+    role: sensor
+    component: ReSpeaker XVF3800
+    urdf: consumed
+    existing: {kind: xacro_macro_origin, file: billiebot_ws/src/billiebot_description/urdf/billiebot.urdf.xacro, macro: mic_array}
+
+  # ---- Optical and auxiliary ----------------------------------------------------------------
+  - connector: frame_oakd_link_optical
+    ros_frame: oakd_link_optical
+    parent: oakd_link
+    joint: oakd_optical_joint
+    required: false
+    role: optical
+    component: OAK-D Lite RGB optical frame
+    derive_if_missing: standard_optical
+    urdf: derived
+    existing: {kind: xacro_joint, file: billiebot_ws/src/billiebot_description/urdf/oakd_lite.xacro, joint: oakd_optical_joint}
+
+  - connector: frame_oakd_left_optical
+    ros_frame: oakd_left_optical
+    parent: oakd_link
+    required: false
+    role: optical
+    component: OAK-D Lite left mono optical (nominal)
+    urdf: catalog
+    notes: Factory stereo calibration remains authoritative for camera-to-camera geometry.
+
+  - connector: frame_oakd_right_optical
+    ros_frame: oakd_right_optical
+    parent: oakd_link
+    required: false
+    role: optical
+    component: OAK-D Lite right mono optical (nominal)
+    urdf: catalog
+    notes: Factory stereo calibration remains authoritative for camera-to-camera geometry.
+
+  - connector: frame_noir_link_optical
+    ros_frame: noir_link_optical
+    parent: noir_link
+    joint: noir_optical_joint
+    required: false
+    hardware: noir_camera
+    role: optical
+    component: NoIR optical frame
+    derive_if_missing: standard_optical
+    urdf: derived
+    existing: {kind: xacro_joint, file: billiebot_ws/src/billiebot_description/urdf/noir_camera.xacro, joint: noir_optical_joint}
+
+  - connector: frame_thermal_link_optical
+    ros_frame: thermal_link_optical
+    parent: thermal_link
+    joint: thermal_optical_joint
+    required: false
+    role: optical
+    component: MLX90640 optical frame
+    derive_if_missing: standard_optical
+    urdf: derived
+    existing: {kind: xacro_joint, file: billiebot_ws/src/billiebot_description/urdf/thermal.xacro, joint: thermal_optical_joint}
+
+  - connector: frame_speaker
+    ros_frame: speaker_link
+    parent: chassis
+    required: false
+    role: acoustic
+    component: Speaker (MAX98357A output)
+    urdf: catalog
+
+  - connector: frame_mic_0
+    ros_frame: mic_0
+    parent: mic_link
+    required: false
+    role: acoustic
+    component: XVF3800 microphone 0
+    urdf: catalog
+  - connector: frame_mic_1
+    ros_frame: mic_1
+    parent: mic_link
+    required: false
+    role: acoustic
+    component: XVF3800 microphone 1
+    urdf: catalog
+  - connector: frame_mic_2
+    ros_frame: mic_2
+    parent: mic_link
+    required: false
+    role: acoustic
+    component: XVF3800 microphone 2
+    urdf: catalog
+  - connector: frame_mic_3
+    ros_frame: mic_3
+    parent: mic_link
+    required: false
+    role: acoustic
+    component: XVF3800 microphone 3
+    urdf: catalog
