@@ -1,4 +1,11 @@
 <?xml version="1.0"?>
+<!--
+  CANDIDATE. RPLidar A1. Changes vs the active file: the visual body comes from the CAD part
+  (geometry.yaml visual_geometry.sensor_bodies.laser_frame); the housing collision cylinder and the
+  placeholder inertial are removed - the LiDAR mass is part of the CAD chassis inertial (D-5) and
+  sensor housings are not collision primitives (five-primitive model, D-7). The Gazebo sensor block
+  is unchanged except that the frame id is also given in Fortress syntax (ignition_frame_id).
+-->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
     <xacro:macro name="rplidar_a1" params="parent use_sim:=false *origin">
@@ -10,20 +17,7 @@
         </joint>
 
         <link name="laser_frame">
-            <visual>
-                <geometry>
-                    <cylinder radius="0.035" length="0.0545"/>
-                </geometry>
-                <material name="red"/>
-            </visual>
-            <collision>
-                <geometry>
-                    <cylinder radius="0.035" length="0.0545"/>
-                </geometry>
-            </collision>
-            <xacro:inertial_cylinder mass="0.170" length="0.0545" radius="0.035">
-                <origin xyz="0 0 0" rpy="0 0 0"/>
-            </xacro:inertial_cylinder>
+            <xacro:cad_sensor_visual link="laser_frame" material="red"/>
         </link>
 
         <xacro:if value="${use_sim}">
@@ -32,6 +26,7 @@
                     <pose>0 0 0 0 0 0</pose>
                     <topic>/scan</topic>
                     <gz_frame_id>laser_frame</gz_frame_id>
+                    <ignition_frame_id>laser_frame</ignition_frame_id>
                     <update_rate>5</update_rate>
                     <ray>
                         <scan>

@@ -1,15 +1,14 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-    <!-- MLX90640 thermal camera (32x24 pixel, 110 deg FoV)
-         Breakout board ~24 x 16 x 6 mm, mass ~5g -->
+    <!-- CANDIDATE. MLX90640 thermal camera, 55 deg variant (MLX90640BAB: 55 x 35 deg field of view,
+         32 x 24 pixels; Melexis datasheet). The legacy description of the 110 deg (BAA) variant and the
+         hand-written breakout dimensions are replaced (D-10): the visual body comes from the CAD part
+         and the mass is part of the CAD chassis inertial (D-5). thermal_link is the CAD body frame
+         (+X = boresight, pitched 5 deg down as built, D-8); the optical joint applies the standard
+         body->optical rotation exactly once. -->
 
     <xacro:macro name="thermal_camera" params="parent *origin">
-
-        <xacro:property name="thermal_width"  value="0.024"/>
-        <xacro:property name="thermal_height" value="0.016"/>
-        <xacro:property name="thermal_depth"  value="0.006"/>
-        <xacro:property name="thermal_mass"   value="0.005"/>
 
         <joint name="thermal_joint" type="fixed">
             <xacro:insert_block name="origin"/>
@@ -18,13 +17,7 @@
         </joint>
 
         <link name="thermal_link">
-            <visual>
-                <origin xyz="${-thermal_depth/2} 0 0" rpy="0 0 0"/>
-                <geometry>
-                    <box size="${thermal_depth} ${thermal_width} ${thermal_height}"/>
-                </geometry>
-                <material name="orange"/>
-            </visual>
+            <xacro:cad_sensor_visual link="thermal_link" material="orange"/>
         </link>
 
         <joint name="thermal_optical_joint" type="fixed">

@@ -1,0 +1,69 @@
+<?xml version="1.0"?>
+<!--
+  CANDIDATE. Macros that emit CAD-derived elements from config/geometry.yaml (property `geom`,
+  defined by billiebot.urdf.xacro). No dimension, mass or pose is written here.
+
+  cad_inertial          <inertial> of a URDF link from inertial_model.links[link]
+                        (origin xyz = link COM, rpy = 0; full inertia tensor about the COM, link axes)
+  cad_collision         one named <collision> from collision_geometry.primitives[name] (box | cylinder | sphere)
+  cad_box_visual        a <visual> box with the same origin/size as a box primitive (chassis plates)
+  cad_sensor_visual     a sensor link's simplified <visual> body from visual_geometry.sensor_bodies[link]
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <xacro:macro name="cad_inertial" params="link">
+        <xacro:property name="I" value="${geom['inertial_model']['links'][link]}"/>
+        <inertial>
+            <origin xyz="${I['com'][0]} ${I['com'][1]} ${I['com'][2]}" rpy="${I['rpy'][0]} ${I['rpy'][1]} ${I['rpy'][2]}"/>
+            <mass value="${I['mass']}"/>
+            <inertia ixx="${I['inertia']['ixx']}" ixy="${I['inertia']['ixy']}" ixz="${I['inertia']['ixz']}"
+                     iyy="${I['inertia']['iyy']}" iyz="${I['inertia']['iyz']}" izz="${I['inertia']['izz']}"/>
+        </inertial>
+    </xacro:macro>
+
+    <xacro:macro name="cad_collision" params="name">
+        <xacro:property name="c" value="${geom['collision_geometry']['primitives'][name]}"/>
+        <collision name="${name}">
+            <origin xyz="${c['xyz'][0]} ${c['xyz'][1]} ${c['xyz'][2]}" rpy="${c['rpy'][0]} ${c['rpy'][1]} ${c['rpy'][2]}"/>
+            <geometry>
+                <xacro:if value="${c['type'] == 'box'}">
+                    <box size="${c['size'][0]} ${c['size'][1]} ${c['size'][2]}"/>
+                </xacro:if>
+                <xacro:if value="${c['type'] == 'cylinder'}">
+                    <cylinder radius="${c['radius']}" length="${c['length']}"/>
+                </xacro:if>
+                <xacro:if value="${c['type'] == 'sphere'}">
+                    <sphere radius="${c['radius']}"/>
+                </xacro:if>
+            </geometry>
+        </collision>
+    </xacro:macro>
+
+    <xacro:macro name="cad_box_visual" params="primitive visual_name material">
+        <xacro:property name="c" value="${geom['collision_geometry']['primitives'][primitive]}"/>
+        <visual name="${visual_name}">
+            <origin xyz="${c['xyz'][0]} ${c['xyz'][1]} ${c['xyz'][2]}" rpy="${c['rpy'][0]} ${c['rpy'][1]} ${c['rpy'][2]}"/>
+            <geometry>
+                <box size="${c['size'][0]} ${c['size'][1]} ${c['size'][2]}"/>
+            </geometry>
+            <material name="${material}"/>
+        </visual>
+    </xacro:macro>
+
+    <xacro:macro name="cad_sensor_visual" params="link material">
+        <xacro:property name="b" value="${geom['visual_geometry']['sensor_bodies'][link]}"/>
+        <visual name="${link}_visual">
+            <origin xyz="${b['xyz'][0]} ${b['xyz'][1]} ${b['xyz'][2]}" rpy="${b['rpy'][0]} ${b['rpy'][1]} ${b['rpy'][2]}"/>
+            <geometry>
+                <xacro:if value="${b['shape'] == 'cylinder'}">
+                    <cylinder radius="${max(b['size'][0], b['size'][1]) / 2.0}" length="${b['size'][2]}"/>
+                </xacro:if>
+                <xacro:unless value="${b['shape'] == 'cylinder'}">
+                    <box size="${b['size'][0]} ${b['size'][1]} ${b['size'][2]}"/>
+                </xacro:unless>
+            </geometry>
+            <material name="${material}"/>
+        </visual>
+    </xacro:macro>
+
+</robot>

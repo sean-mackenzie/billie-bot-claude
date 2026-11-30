@@ -34,7 +34,8 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim', default_value='false'),
         DeclareLaunchArgument('use_lidar', default_value='true'),
         DeclareLaunchArgument('use_oakd', default_value='true'),
-        DeclareLaunchArgument('use_noir', default_value='true'),
+        # NoIR is EXCLUDED from the current hardware profile (D-2): legacy opt-in only.
+        DeclareLaunchArgument('use_noir', default_value='false'),
         DeclareLaunchArgument('use_thermal', default_value='true'),
         DeclareLaunchArgument('use_mic', default_value='true'),
         DeclareLaunchArgument('use_imu', default_value='false'),
