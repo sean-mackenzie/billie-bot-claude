@@ -205,13 +205,19 @@ def _stage(cfg, tmp_config, tmp_repo, ready=True, container="PASS"):
     if container:
         out = tmp_repo / "tools/onshape/.cache/ros_verify/candidate"
         out.mkdir(parents=True, exist_ok=True)
+        from billiebot_onshape.model_checks import D11_REQUIRED
+        from billiebot_onshape.ros_check import CONTAINER_REQUIRED
+
+        lines = [ln.replace("PASS", container, 1) for ln in CONTAINER_REQUIRED]   # complete evidence (FAIL variant if asked)
         (out / "stage_sha256.txt").write_text(stage_fingerprint(c.path("ros_overlay_dir"), text) + "\n")
-        (out / "summary.txt").write_text(f"{container} colcon build\n{container} check_urdf [defaults]\n")
+        (out / "summary.txt").write_text("\n".join(lines + ["COMPLETE"]) + "\n")
+        (out / "exit_status.txt").write_text("0\n" if container == "PASS" else "1\n")
         d11 = tmp_repo / "tools/onshape/.cache/d11_verify"
         d11.mkdir(parents=True, exist_ok=True)
         nav = next(ch.new for ch in plan if ch.path.name == "nav2_params.yaml")
         (d11 / "nav2_sha256.txt").write_text(sha256_text(nav) + "\n")
-        (d11 / "summary.txt").write_text("dwb_critics test\nPASS DWB loaded ObstacleFootprint critic\n")
+        (d11 / "summary.txt").write_text("\n".join(["dwb_critics test", *D11_REQUIRED, "COMPLETE"]) + "\n")
+        (d11 / "exit_status.txt").write_text("0\n")
     return c, text, plan, manifest
 
 
@@ -317,6 +323,13 @@ def test_apply_gate_refusals(cfg, tmp_config, tmp_repo):
     c, text, plan, manifest = _stage(cfg, tmp_config, tmp_repo)
     (tmp_repo / "tools/onshape/.cache/d11_verify/nav2_sha256.txt").write_text("0" * 64)      # stale D-11 evidence
     assert _apply(tmp_config, tmp_repo, "--approve-sha256", manifest["approval_sha256"]) == ApplyRefused.exit_code
+    c, text, plan, manifest = _stage(cfg, tmp_config, tmp_repo)
+    (tmp_repo / "tools/onshape/.cache/d11_verify/summary.txt").write_text("dwb_critics test\nPASS DWB loaded ObstacleFootprint critic\nCOMPLETE\n")
+    assert _apply(tmp_config, tmp_repo, "--approve-sha256", manifest["approval_sha256"]) == ApplyRefused.exit_code  # incomplete D-11
+    c, text, plan, manifest = _stage(cfg, tmp_config, tmp_repo)
+    summ = tmp_repo / "tools/onshape/.cache/ros_verify/candidate/summary.txt"
+    summ.write_text(summ.read_text().replace("PASS launch-inventory pi.launch.py [defaults]\n", ""))
+    assert _apply(tmp_config, tmp_repo, "--approve-sha256", manifest["approval_sha256"]) == ApplyRefused.exit_code  # NoIR inventory missing
     c, text, plan, manifest = _stage(cfg, tmp_config, tmp_repo)
     bd = tmp_repo / "billiebot_ws/src/billiebot_base/config/base_driver.yaml"
     bd.write_text(bd.read_text() + "\n# concurrent edit\n")

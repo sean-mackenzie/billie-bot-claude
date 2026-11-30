@@ -32,6 +32,9 @@ if [[ "$MODE" != "--active" ]]; then
   rsync -a --exclude ".*" "$REPO/tools/onshape/ros_overlay/" "$STAGE/ws/src/"
   mkdir -p "$STAGE/ws/src/billiebot_description/config"
   cp "$REPO/hardware/geometry/candidate/geometry.yaml" "$STAGE/ws/src/billiebot_description/config/geometry.yaml"
+  # Fingerprint of exactly what was staged (taken now, not after the run), so the result can only be
+  # credited to these bytes; `billiebot-onshape validate` / `apply` compare it with the current candidate.
+  STAGE_FP=$( cd "$REPO" && { cat hardware/geometry/candidate/geometry.yaml; find tools/onshape/ros_overlay -type f -not -name ".*" | LC_ALL=C sort | xargs cat; } | shasum -a 256 | cut -d" " -f1 )
 fi
 
 # NoIR launch expectation with default arguments: candidate = absent (current hardware profile);
@@ -75,11 +78,13 @@ if grep -qiE "error|exception" /out/rsp.log; then echo "FAIL robot_state_publish
 else echo "PASS robot_state_publisher started without errors" | tee -a /out/summary.txt; fi
 for f in chassis base_footprint caster_wheel laser_frame oakd_link oakd_link_optical thermal_link thermal_link_optical mic_link imu_link; do
   if grep -q "child_frame_id: $f$" /out/tf_static.txt; then echo "PASS /tf_static contains $f" | tee -a /out/summary.txt
-  else echo "INFO /tf_static lacks $f" | tee -a /out/summary.txt; fi
+  else echo "FAIL /tf_static lacks mandatory frame $f" | tee -a /out/summary.txt; fail=1; fi
 done
-for f in noir_link noir_link_optical; do
-  if grep -q "child_frame_id: $f$" /out/tf_static.txt; then echo "INFO /tf_static contains $f with default arguments" | tee -a /out/summary.txt
-  else echo "INFO /tf_static has no $f with default arguments" | tee -a /out/summary.txt; fi
+for f in noir_link noir_link_optical; do   # current hardware profile: NoIR excluded, so absent by default
+  if grep -q "child_frame_id: $f$" /out/tf_static.txt; then present=yes; else present=no; fi
+  if [ "$NOIR_DEFAULT" = "any" ]; then echo "INFO /tf_static $( [ $present = yes ] && echo contains || echo has no ) $f with default arguments" | tee -a /out/summary.txt
+  elif [ $present = no ]; then echo "PASS /tf_static has no $f with default arguments" | tee -a /out/summary.txt
+  else echo "FAIL /tf_static contains excluded-hardware frame $f with default arguments" | tee -a /out/summary.txt; fail=1; fi
 done
 sleep 7
 inv() {  # package launch_file label expect(absent|present) args...
@@ -98,15 +103,14 @@ inv billiebot_bringup 14_full_bringup.launch.py defaults "$NOIR_DEFAULT" mock:=t
 inv billiebot_bringup 14_full_bringup.launch.py use_noir present mock:=true map:=/tmp/none.yaml use_noir:=true
 inv billiebot_perception perception.launch.py defaults "$NOIR_DEFAULT" mock:=true
 inv billiebot_perception perception.launch.py use_noir present mock:=true use_noir:=true
+echo "COMPLETE" >> /out/summary.txt   # written last: an interrupted run never ends with this line
 exit $fail
 '
 status=$?
 set -e
+echo "$status" > "$OUT/exit_status.txt"
 if [[ "$MODE" != "--active" ]]; then
-  # Fingerprint of exactly what was verified; `billiebot-onshape validate` only credits this result
-  # (check ROS-08) when the current candidate + overlay produce the same fingerprint.
-  ( cd "$REPO" && { cat hardware/geometry/candidate/geometry.yaml; find tools/onshape/ros_overlay -type f -not -name ".*" | LC_ALL=C sort | xargs cat; } | shasum -a 256 | cut -d" " -f1 ) > "$OUT/stage_sha256.txt"
-  echo "$status" > "$OUT/exit_status.txt"
+  echo "$STAGE_FP" > "$OUT/stage_sha256.txt"
 fi
 echo "results: $OUT (exit $status)"
 exit $status

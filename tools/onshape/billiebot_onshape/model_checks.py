@@ -537,6 +537,16 @@ def navigation_checks(ex: Extraction, geom: dict[str, Any], plan: list[FileChang
     return checks
 
 
+D11_REQUIRED = (
+    "PASS plugin dwb_critics::ObstacleFootprintCritic registered",
+    "PASS controller_server configure with candidate nav2_params.yaml",
+    "PASS DWB loaded ObstacleFootprint critic",
+    "PASS BaseObstacle not loaded (no double counting)",
+    "PASS ObstacleFootprint.scale = 0.02",
+    "PASS local costmap footprint = CAD polygon",
+)
+
+
 def controller_result(repo_root: Path, nav_text: str) -> Check:
     """NAV-09: focused D-11 verification (scripts/verify_d11_controller.sh), credited only to the exact
     nav2_params.yaml that apply would write."""
@@ -551,11 +561,12 @@ def controller_result(repo_root: Path, nav_text: str) -> Check:
         return Check("NAV-09", "Navigation", title, NOT_TESTED, "run tools/onshape/scripts/verify_d11_controller.sh")
     if recorded != hashlib.sha256(nav_text.encode("utf-8")).hexdigest():
         return Check("NAV-09", "Navigation", title, NOT_TESTED, "a result exists for a different nav2_params.yaml; rerun scripts/verify_d11_controller.sh")
-    failed = [ln for ln in lines if ln.startswith("FAIL")]
-    passed = [ln[5:] for ln in lines if ln.startswith("PASS")]
-    return Check("NAV-09", "Navigation", title, FAIL if failed or not passed else PASS,
-                 ("; ".join(failed) + "; ") if failed else "" + f"{lines[0]}: " + "; ".join(passed)
-                 + ". Executed configuration-loading test (lifecycle configure); the controller was not driven against obstacles.")
+    del lines
+    from .ros_check import evaluate_evidence
+
+    status, detail, _ = evaluate_evidence(out, D11_REQUIRED, ("dwb_critics ",))
+    return Check("NAV-09", "Navigation", title, status,
+                 detail + ". Executed configuration-loading test (lifecycle configure); the controller was not driven against obstacles.")
 
 
 def _outside_distance(poly: np.ndarray, pts: np.ndarray) -> float:

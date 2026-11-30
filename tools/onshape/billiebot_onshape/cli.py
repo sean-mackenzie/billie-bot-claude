@@ -42,7 +42,7 @@ from .reports import (
 )
 from .manifest import DIFF_FILENAME, MANIFEST_FILENAME, binding_differences, build_manifest, dump_manifest, integration_diff
 from .model_checks import collision_checks, hardware_checks, mass_model_checks, navigation_checks, noir_runtime_checks, urdf_checks
-from .ros_check import container_result, run_ros_checks, sim_results
+from .ros_check import container_result, launch_inventory_result, run_ros_checks, sim_results
 from .validation import FAIL, NA, PASS, WARN, Check, integration_ready, run_validation, summarize
 
 # Checks that are verified against the exact staged candidate but must not feed back into the
@@ -432,6 +432,9 @@ def cmd_apply(args) -> int:
     ros08 = container_result(cfg.repo_root, cfg.path("ros_overlay_dir"), text)
     if ros08.status != PASS:
         raise ApplyRefused(f"ROS 2 Humble container verification of this exact candidate is {ros08.status}: {ros08.detail}")
+    ros10 = launch_inventory_result(cfg.repo_root, cfg.path("ros_overlay_dir"), text)
+    if ros10.status != PASS:
+        raise ApplyRefused(f"NoIR launch-inventory verification of this exact candidate is {ros10.status}: {ros10.detail}")
     from .model_checks import controller_result
     nav_new = next((c.new for c in plan if c.path.name == "nav2_params.yaml"), None)
     if nav_new is not None:

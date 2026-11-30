@@ -218,6 +218,65 @@ def run_ros_checks(repo_root: Path, description_pkg: Path, overlay_dir: Path, ca
     return checks
 
 
+# ---- Verification evidence (fail closed) ------------------------------------------------------
+# A result is credited only if ALL of the following hold; otherwise it is FAIL (evidence for this
+# exact candidate exists but is incomplete / unsuccessful) or NOT TESTED (no evidence for it):
+#   * the fingerprint matches the exact verified artifact;
+#   * exit_status.txt records 0 for the verification process;
+#   * summary.txt ends with the line COMPLETE (written last, so an interrupted run is never credited);
+#   * every line is a recognised result line (PASS / FAIL / INFO / NOT TESTED / header);
+#   * no line is FAIL or NOT TESTED;
+#   * every mandatory check is present as a PASS line (positive evidence, not absence of failure).
+COMPLETE_MARKER = "COMPLETE"
+CONTAINER_ARG_LABELS = ("defaults", "use_imu:=true", "use_imu:=true use_noir:=true",
+                        "use_lidar:=false use_oakd:=false use_noir:=false use_thermal:=false use_mic:=false", "use_sim:=true")
+TF_REQUIRED = ("chassis", "base_footprint", "caster_wheel", "laser_frame", "oakd_link", "oakd_link_optical",
+               "thermal_link", "thermal_link_optical", "mic_link", "imu_link")
+LAUNCH_INVENTORY_REQUIRED = tuple(f"PASS launch-inventory {f} [{label}]"
+                                  for f in ("pi.launch.py", "14_full_bringup.launch.py", "perception.launch.py")
+                                  for label in ("defaults", "use_noir"))
+CONTAINER_REQUIRED = (
+    ("PASS colcon build", "PASS installed share/billiebot_description/config/geometry.yaml",
+     "PASS installed share/billiebot_description/config/legacy/noir_camera.yaml")
+    + tuple(f"PASS {kind} [{a}]" for a in CONTAINER_ARG_LABELS for kind in ("xacro", "check_urdf"))
+    + ("PASS robot_state_publisher started without errors",)
+    + tuple(f"PASS /tf_static contains {f}" for f in TF_REQUIRED)
+    + tuple(f"PASS /tf_static has no {f} with default arguments" for f in ("noir_link", "noir_link_optical"))
+    + LAUNCH_INVENTORY_REQUIRED
+)
+_RESULT_PREFIXES = ("PASS ", "FAIL ", "INFO ", "NOT TESTED ")
+
+
+def evaluate_evidence(out: Path, required: tuple[str, ...], header_prefixes: tuple[str, ...] = ()) -> tuple[str, str, list[str]]:
+    """(status, detail, passed lines) for a verification result directory whose fingerprint already
+    matched. Never returns PASS for missing, empty, interrupted, unsuccessful or malformed evidence."""
+    try:
+        exit_text = (out / "exit_status.txt").read_text().strip()
+        lines = [ln.rstrip() for ln in (out / "summary.txt").read_text().splitlines() if ln.strip()]
+    except OSError as exc:
+        return FAIL, f"verification evidence incomplete ({type(exc).__name__}: {Path(getattr(exc, 'filename', '') or '').name} missing)", []
+    problems = []
+    if exit_text != "0":
+        problems.append(f"verification process exit status {exit_text!r} (0 required)")
+    if not lines or lines[-1] != COMPLETE_MARKER:
+        problems.append("summary does not end with COMPLETE (interrupted or incomplete run)")
+    body = lines[:-1] if lines and lines[-1] == COMPLETE_MARKER else lines
+    malformed = [ln for ln in body if not ln.startswith(_RESULT_PREFIXES) and not ln.startswith(header_prefixes)]
+    failed = [ln for ln in body if ln.startswith(("FAIL ", "NOT TESTED "))]
+    passed = [ln for ln in body if ln.startswith("PASS ")]
+    missing = [r for r in required if not any(ln == r or ln.startswith(r + " ") or ln.startswith(r + ":") for ln in passed)]
+    if malformed:
+        problems.append(f"{len(malformed)} unrecognised line(s): {malformed[:3]}")
+    if failed:
+        problems.append("failed / not tested: " + "; ".join(failed))
+    if missing:
+        problems.append(f"{len(missing)} of {len(required)} mandatory checks without a PASS: " + "; ".join(missing[:6])
+                        + (" ..." if len(missing) > 6 else ""))
+    if problems:
+        return FAIL, "; ".join(problems), passed
+    return PASS, f"all {len(required)} mandatory checks passed ({len(passed)} PASS lines), exit status 0, run complete", passed
+
+
 def launch_inventory_result(repo_root: Path, overlay_dir: Path, candidate_text: str) -> Check:
     """ROS-10: which nodes pi / full bringup / perception would start (evaluated in ROS 2 Humble)."""
     title = "Launch inventory (ROS 2 Humble): no NoIR node with default arguments; use_noir:=true still starts it"
@@ -227,13 +286,13 @@ def launch_inventory_result(repo_root: Path, overlay_dir: Path, candidate_text: 
         lines = [ln for ln in (out / "summary.txt").read_text().splitlines() if "launch-inventory" in ln]
     except OSError:
         return Check("ROS-10", "Hardware profile", title, NOT_TESTED, "no container result; run tools/onshape/scripts/ros_verify_candidate.sh")
-    if recorded != stage_fingerprint(overlay_dir, candidate_text) or not lines:
+    if recorded != stage_fingerprint(overlay_dir, candidate_text):
         return Check("ROS-10", "Hardware profile", title, NOT_TESTED, "no launch inventory for this exact candidate/overlay")
-    failed = [ln for ln in lines if not ln.startswith("PASS")]
-    return Check("ROS-10", "Hardware profile", title, FAIL if failed else PASS,
-                 "; ".join(ln.split(" ", 1)[1] for ln in lines) + ". billiebot_mission is not built in the billiebot-dev image "
-                 "(pre-existing behaviortree_cpp export error), so 14_full_bringup's rung-13 include is reported unresolved; it "
-                 "contains no NoIR node.")
+    status, detail, _ = evaluate_evidence(out, LAUNCH_INVENTORY_REQUIRED, ("xacro package:",))
+    return Check("ROS-10", "Hardware profile", title, status,
+                 ("; ".join(ln.split(" ", 1)[1] for ln in lines) + ". " if status == PASS else detail + ". ")
+                 + "billiebot_mission is not built in the billiebot-dev image (#55), so 14_full_bringup's rung-13 include is "
+                 "reported unresolved; it contains no NoIR node.")
 
 
 def stage_fingerprint(overlay_dir: Path, candidate_text: str) -> str:
@@ -259,12 +318,9 @@ def container_result(repo_root: Path, overlay_dir: Path, candidate_text: str) ->
     if recorded != stage_fingerprint(overlay_dir, candidate_text):
         return Check("ROS-08", "ROS integration", title, NOT_TESTED,
                      f"A container result exists but was produced for a different candidate/overlay; {how}.")
-    failed = [ln for ln in summary if ln.startswith("FAIL")]
-    passed = [ln for ln in summary if ln.startswith("PASS")]
-    untested = [ln for ln in summary if ln.startswith("NOT TESTED")]
-    detail = f"{len(passed)} container checks passed" + (f", {len(failed)} failed: {'; '.join(failed)}" if failed else "") \
-        + (f"; {'; '.join(untested)}" if untested else "") + " (results: tools/onshape/.cache/ros_verify/candidate/)."
-    return Check("ROS-08", "ROS integration", title, FAIL if failed else PASS, detail)
+    del summary
+    status, detail, _ = evaluate_evidence(out, CONTAINER_REQUIRED, ("xacro package:",))
+    return Check("ROS-08", "ROS integration", title, status, detail + " (results: tools/onshape/.cache/ros_verify/candidate/).")
 
 
 def sim_fingerprint(repo_root: Path, overlay_dir: Path, candidate_text: str) -> str:
