@@ -1,0 +1,13 @@
+# LEGACY - opt-in only (use_noir:=true). NOT part of the current BillieBot hardware profile.
+#
+# The Raspberry Pi Camera Module 3 NoIR was intentionally removed from the BillieBot hardware
+# baseline (system owner, 2026-11-30; decision D-2). Its absence from the Onshape assembly is
+# correct, so config/geometry.yaml contains no NoIR frame. This file keeps the pre-CAD software
+# pose ONLY so that the retained legacy macro, noir_cam_node and the NoIR bench tests still have a
+# valid TF frame when explicitly enabled. It is not CAD-derived and has not been measured.
+noir_link:
+  parent: chassis
+  xyz: [0.10325, 0.115, 0.1235]   # legacy billiebot.urdf.xacro literal ("TODO(measure)")
+  rpy: [0.0, 0.0, 0.0]
+  source: legacy_software
+  status: legacy_unvalidated

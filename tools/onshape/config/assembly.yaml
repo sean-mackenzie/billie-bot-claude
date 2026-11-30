@@ -1,0 +1,55 @@
+# BillieBot CAD-to-ROS extraction baseline.
+#
+# To extract a new CAD revision: create a new immutable Version in Onshape, then either edit
+# `reference_id` below or pass `--url https://cad.onshape.com/documents/<did>/v/<vid>/e/<eid>`.
+# No Python changes are required. Credentials never belong in this file (see README.md).
+schema_version: 1
+
+onshape:
+  base_url: https://cad.onshape.com     # ONSHAPE_BASE_URL overrides this; --url overrides both
+  api_version: v17                      # verified against https://cad.onshape.com/api/openapi
+  assembly_name: BillieBot_CAD_ROS
+  document_id: 439cd195743c883a476405ca
+  reference_type: v                     # v = immutable version. w (workspace) is refused unless
+  reference_id: 3d86b20da18c3e7ed1202307  #     --allow-workspace is given.
+  element_id: d77358c1e0d9cf54845195ba
+  require_immutable_version: true
+  # Version: 'BillieBot - ROS Geometry Mass Baseline V2.1' (created 2026-11-30T19:06:54Z):
+  # corrected GeekPi PD board mass (0.060 kg) and drive-wheel hub mass (0.030 kg each).
+  # Superseded baselines, used only by `compare-versions` (never for candidate generation):
+  previous_reference_ids: [98f64c5c342d341a6092d086]
+
+client:
+  # Credentials are only ever sent to these hosts (exact or fnmatch-style wildcard).
+  allowed_hosts: [cad.onshape.com]
+  connect_timeout_s: 10
+  read_timeout_s: 60
+  max_retries: 4
+  backoff_initial_s: 1.0
+  max_retry_after_s: 60
+
+requests:
+  include_mate_features: true
+  include_mate_connectors: true
+  include_non_solids: false
+  # Onshape's per-part / Part Studio mass-property endpoints ignore user mass overrides unless
+  # this is true. The assembly mass-property endpoint has no such parameter; the pipeline
+  # cross-checks it against the per-part aggregate (validation check MASS-AGG-*).
+  use_mass_property_overrides: true
+
+approval:
+  # Approval hashes that must never be accepted again (superseded candidates). Any change to an
+  # approved artifact already invalidates its hash; this list makes the refusal explicit.
+  revoked_sha256:
+    - b65b48258d12dcbe80b788f88726d5685f6fda4dc1decdb8378b4352d2797649  # candidate of v 98f64c5c (superseded 2026-11-30)
+    - 7ac60abfe8fc0892b8fe809398f1e6ec7fcdd7902039b99efd42ab7ddf7e9a4a  # revision-2 set before D-11 (superseded 2026-11-30)
+
+paths:  # relative to the repository root
+  output_dir: hardware/geometry
+  candidate_dir: hardware/geometry/candidate
+  docs_dir: docs/md
+  cache_dir: tools/onshape/.cache
+  description_package: billiebot_ws/src/billiebot_description
+  ros_overlay_dir: tools/onshape/ros_overlay      # <package>/<path> -> billiebot_ws/src/<package>/<path>
+  ros_workspace_src: billiebot_ws/src
+  sim_results_dir: tools/onshape/.cache/sim_verify

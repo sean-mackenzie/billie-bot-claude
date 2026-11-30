@@ -1,0 +1,10 @@
+# Local, throw-away simulation image for the CAD-to-ROS candidate verification (SIM-01..09).
+# Adds Gazebo Fortress (the Gazebo release paired with ROS 2 Humble, REP-2000) and ros_gz on top
+# of the repository's billiebot-dev image. It does not modify docker/Dockerfile and is not part of
+# the robot software. Build:  docker build -t billiebot-sim -f tools/onshape/sim/Dockerfile.sim tools/onshape/sim
+FROM billiebot-dev
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ros-humble-ros-gz-sim ros-humble-ros-gz-bridge ros-humble-ros-gz-interfaces \
+      ros-humble-joint-state-publisher \
+      libegl1 libgl1-mesa-dri mesa-utils \
+    && rm -rf /var/lib/apt/lists/*

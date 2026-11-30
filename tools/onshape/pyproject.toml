@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "billiebot-onshape"
+version = "0.2.0"
+description = "Read-only Onshape CAD-to-ROS geometry extraction pipeline for BillieBot (development-host tooling only)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+# Runtime dependencies are deliberately minimal. None of these are needed on the Jetson or
+# the Raspberry Pi: the robot consumes only the generated, approved geometry files.
+dependencies = [
+    "numpy>=1.24",
+    "PyYAML>=6.0",
+    "requests>=2.28",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7",
+    "scipy>=1.10",   # used only by tests, to cross-check the in-house rotation math
+]
+ros = [
+    "xacro>=2.0",    # offline expansion of the active and candidate robot descriptions
+]
+
+[project.scripts]
+billiebot-onshape = "billiebot_onshape.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["billiebot_onshape*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "live: requires live Onshape API access and credentials (deselected by default; run with -m live)",
+    "ros: requires the xacro Python package (skipped automatically when unavailable)",
+]
+addopts = "-m 'not live'"

@@ -65,8 +65,8 @@ controller_server:
       trans_stopped_velocity: 0.25
       short_circuit_trajectory_evaluation: true
       stateful: true
-      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
-      BaseObstacle.scale: 0.02
+      critics: ["RotateToGoal", "Oscillation", "ObstacleFootprint", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
+      ObstacleFootprint.scale: 0.02  # D-11: collision-check the full CAD footprint polygon (non-circular robot, base_link 0.24 m behind the front); replaces BaseObstacle - not both, so obstacle cost is not double counted; same weight as the tuned BaseObstacle.scale
       PathAlign.scale: 32.0
       PathAlign.forward_point_distance: 0.1
       GoalAlign.scale: 24.0
@@ -113,7 +113,9 @@ local_costmap:
       width: 3
       height: 3
       resolution: 0.05
-      robot_radius: 0.18
+      # robot_radius: 0.18  # superseded by the CAD footprint polygon (D-4); Nav2 ignores robot_radius when footprint is set
+      footprint: "[[-0.0400, -0.1350], [-0.0340, -0.1680], [0.0340, -0.1680], [0.2800, -0.1350], [0.2810, -0.1130], [0.2810, 0.0090], [0.2800, 0.1350], [0.0340, 0.1680], [-0.0340, 0.1680], [-0.0400, 0.1350]]"
+      footprint_padding: 0.01
       plugins: ["obstacle_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
@@ -142,7 +144,9 @@ global_costmap:
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base_link
-      robot_radius: 0.18
+      # robot_radius: 0.18  # superseded by the CAD footprint polygon (D-4); Nav2 ignores robot_radius when footprint is set
+      footprint: "[[-0.0400, -0.1350], [-0.0340, -0.1680], [0.0340, -0.1680], [0.2800, -0.1350], [0.2810, -0.1130], [0.2810, 0.0090], [0.2800, 0.1350], [0.0340, 0.1680], [-0.0340, 0.1680], [-0.0400, 0.1350]]"
+      footprint_padding: 0.01
       resolution: 0.05
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]

@@ -1,0 +1,66 @@
+# Written by `billiebot-onshape apply`.
+approval_sha256: eb6a6e2b0780dacaf0f47cbd192b453ff9f1038211dcde1886642f6c7319aa6b
+applied_at_utc: 20261130T230210Z
+backup_dir: tools/onshape/.cache/apply_backups/20261130T230210Z
+files:
+- path: billiebot_ws/src/billiebot_description/config/geometry.yaml
+  action: create
+  result_sha256: b6efba7f16023313ad679b99218e4f15130a079ac6eaf9d579939e7967a11854
+- path: billiebot_ws/src/billiebot_bringup/launch/14_full_bringup.launch.py
+  action: modify
+  result_sha256: be8e34107a1e1aba2028571ef19fb32ee45bc879a697e7f84c5db43763baf372
+- path: billiebot_ws/src/billiebot_bringup/launch/pi.launch.py
+  action: modify
+  result_sha256: 8371f7b6df6bfe056881b3624fd174e4811877367c410b6d8f997a20930793e4
+- path: billiebot_ws/src/billiebot_description/CMakeLists.txt
+  action: modify
+  result_sha256: a4c03d2fe1c8542d5343b633932887e4df04f142a071bb642fb48c4f4457c326
+- path: billiebot_ws/src/billiebot_description/config/legacy/noir_camera.yaml
+  action: create
+  result_sha256: 12d3866771919ff6ed9a9d304ac25571cfce3a0c8838cee211f6358ae87094bd
+- path: billiebot_ws/src/billiebot_description/launch/description.launch.py
+  action: modify
+  result_sha256: c619ba9a9cf3c231685723acaa200528739447e2fd998c87dcea941d769d1884
+- path: billiebot_ws/src/billiebot_description/urdf/billiebot.urdf.xacro
+  action: modify
+  result_sha256: a756ead0e37bf82e5f95ff32c4edb5a0057e338f274d1a025f59d65b366dfd10
+- path: billiebot_ws/src/billiebot_description/urdf/cad_macros.xacro
+  action: create
+  result_sha256: 273f75ff57f5c70ae69731b60438ec9e806090671ebc257bd29d894fa4e54da6
+- path: billiebot_ws/src/billiebot_description/urdf/gazebo_sim.xacro
+  action: create
+  result_sha256: 5ed2ec0d864701da7b3cddeb6e7676a959d473e7e0cca21e83e89cb66bd04da9
+- path: billiebot_ws/src/billiebot_description/urdf/imu.xacro
+  action: modify
+  result_sha256: 4851d8b8db33ddaf0362144930525fd1daceb3e6c9227c4584942d5c6e3d55e9
+- path: billiebot_ws/src/billiebot_description/urdf/lidar.xacro
+  action: modify
+  result_sha256: 1fce91c6e74ee7e62d589cb2b5d5bcfeb10537708b8b22af8eac3448a46e34dc
+- path: billiebot_ws/src/billiebot_description/urdf/mic_array.xacro
+  action: modify
+  result_sha256: 10f4a73def069ce108afef20082875bfd55c0d5dc860ea7107c70ed3e4f21288
+- path: billiebot_ws/src/billiebot_description/urdf/oakd_lite.xacro
+  action: modify
+  result_sha256: 2b0dacb1bf68c7590d41ddecd95baf842f3789573d46afdd1a7b5454a9349e26
+- path: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro
+  action: modify
+  result_sha256: 704ac718aca2238325f960e44b176a2cda3ea86b548a1fa32a911eba2a7353c5
+- path: billiebot_ws/src/billiebot_description/urdf/thermal.xacro
+  action: modify
+  result_sha256: b638d93b5000f0c5cd1f3174052eeaaafabe79ad97e7de23fab1e66c0354bc96
+- path: billiebot_ws/src/billiebot_perception/launch/perception.launch.py
+  action: modify
+  result_sha256: 2e3490bc6292bab02417638031ccecb2796d9c9a15b78c60182ade78c02a1714
+- path: billiebot_ws/src/billiebot_base/config/base_driver.yaml
+  action: modify
+  result_sha256: 1c10fe02803f7d6c073117ce9c629f8916c2bbd4eb1582694f688febf06557b8
+- path: billiebot_ws/src/billiebot_navigation/config/nav2_params.yaml
+  action: modify
+  result_sha256: 46cc8ee93076fccab1b2f87a45b4caa0213a4e9386e47d566dad2c8145a7431c
+source:
+  base_url: https://cad.onshape.com
+  document_id: 439cd195743c883a476405ca
+  reference_type: v
+  reference_id: 3d86b20da18c3e7ed1202307
+  element_id: d77358c1e0d9cf54845195ba
+  version_name: "BillieBot \u2013 ROS Geometry Mass Baseline V2.1"

@@ -1,0 +1,135 @@
+# Component configuration: which CAD occurrences belong to which URDF link (mass model), how
+# special geometry is measured, and owner-supplied component categories.
+#
+# `match` is an fnmatch glob against the occurrence's instance-name path joined with '/',
+# e.g. "SubAssm_CasterWheel <1>/Caster_Wheel <1>". First matching rule wins.
+schema_version: 1
+
+# Rigid-body allocation for the URDF inertial model (decision D-5.2). Every CAD part occurrence is
+# assigned to exactly one URDF link; sub-assembly occurrences are never counted (only their parts).
+#
+#   * chassis      every part rigidly fixed to the chassis: both plates, mid plate, LiDAR mount,
+#                  brackets, posts, motor housings, electronics, battery AND the fixed sensors.
+#                  Sensor links (laser_frame, oakd_link, thermal_link, mic_link, imu_link) are
+#                  conditional on the description's use_* arguments, so carrying their mass on the
+#                  always-present chassis keeps the dynamic model identical for every argument set.
+#                  Gazebo lumps fixed links into their parent anyway; sensor links carry no <inertial>.
+#   * left_wheel / right_wheel  the rotating assembly of each side: wheel + shaft hub.
+#   * caster_wheel the caster wheel (fixed sphere link in the URDF); its mount stays on chassis.
+links:
+  default: chassis
+  rules:
+    - {match: "JGA25_Wheel <1>", link: left_wheel}
+    - {match: "JGA25_ShaftMount <1>", link: left_wheel}
+    - {match: "JGA25_Wheel <2>", link: right_wheel}
+    - {match: "JGA25_ShaftMount <2>", link: right_wheel}
+    - {match: "SubAssm_CasterWheel*/Caster_Wheel *", link: caster_wheel}
+
+# Masses confirmed by the system owner (D-5 / section 2 of the 2026-11-30 review). The
+# extraction must reproduce them exactly (check MASS-08); `count` is the number of installed
+# occurrences that must each carry the mass.
+confirmed_masses:
+  - {match: "GeekPi PD Board *", mass_kg: 0.060, count: 1, label: GeekPi PD board}
+  - {match: "JGA25_ShaftMount *", mass_kg: 0.030, count: 2, label: Drive wheel hub (each)}
+
+# Five-primitive collision model (decision D-7). Chassis plate boxes are derived from exactly one
+# CAD occurrence each, selected by exact part name (optionally narrowed by part_id or an
+# occurrence glob). No dimensions are configured here; they always come from the CAD version.
+collision:
+  chassis_link: chassis
+  plates:
+    - name: chassis_bottom_plate_collision
+      role: bottom_plate
+      select: {part_name: "BillieBot - Chassis Base 3D Print"}
+    - name: chassis_top_plate_collision
+      role: top_plate
+      select: {part_name: "BillieBot - Chassis Top - Center Piece"}
+  # Parts reported (never added) when they extend beyond the named plates.
+  related_structure: ["BillieBot - Chassis*"]
+  # Rotation of a plate's part frame relative to chassis that still counts as axis-aligned.
+  axis_alignment_tol_deg: 0.01
+  wheels:
+    left_wheel_collision: {link: left_wheel, side: left}
+    right_wheel_collision: {link: right_wheel, side: right}
+  caster_wheel_collision: {link: caster_wheel}
+
+# CAD part that defines each sensor link's simplified visual body (box or cylinder fitted to the
+# part's own bounding box, expressed in the sensor link frame).
+sensor_bodies:
+  laser_frame: {match: "RPLidar_A1 *", shape: box}     # rectangular base + 70 mm head: a box fits the CAD part best
+  oakd_link: {match: "OAK-D Lite *", shape: box}
+  thermal_link: {match: "MLX90640 *", shape: box}
+  mic_link: {match: "reSpeaker *", shape: box}
+  imu_link: {match: "IMU *", shape: box}
+
+# Geometry measurement methods for parts whose key dimension must not come from a bounding box.
+#   coaxial_cylinder: radius = largest cylindrical face coaxial with the spin axis (Onshape
+#   body details), cross-checked against the part-frame bounding box; width = bounding-box
+#   extent along the axis.
+geometry_methods:
+  - {match: "JGA25_Wheel *", method: coaxial_cylinder, role: drive_wheel}
+  - {match: "SubAssm_CasterWheel*/Caster_Wheel *", method: coaxial_cylinder, role: caster_wheel}
+
+# Drive wheels for the mobility derivation, keyed to the frames they carry.
+drive_wheels:
+  left: {match: "JGA25_Wheel <1>", frame: left_wheel, datum: datum_left_axle}
+  right: {match: "JGA25_Wheel <2>", frame: right_wheel, datum: datum_right_axle}
+caster:
+  match: "SubAssm_CasterWheel*/Caster_Wheel *"
+  frame: caster_wheel
+
+# Owner-supplied categories, used only to qualify the confidence of mass distributions. Parts
+# not listed are 'unclassified'. Categories are not inferred from mass values.
+categories:
+  - {match: "BillieBot - Chassis*", category: printed_structure}
+  - {match: "RPLidar_A1 *", category: purchased_electronics}
+  - {match: "OAK-D Lite *", category: purchased_electronics}
+  - {match: "MLX90640 *", category: purchased_electronics}
+  - {match: "reSpeaker *", category: purchased_electronics}
+  - {match: "IMU *", category: purchased_electronics}
+  - {match: "RPi5 *", category: purchased_electronics}
+  - {match: "JON - Case *", category: purchased_electronics}
+  - {match: "GeekPi PD Board *", category: purchased_electronics}
+  - {match: "PCB Motor Interconnect *", category: purchased_electronics}
+  - {match: "Ovonic_LiPo_Battery *", category: battery}
+  - {match: "JGA25-371 *", category: purchased_electromechanical}
+  - {match: "M5_Spacer_*", category: hardware}
+
+# Human-readable component labels for catalogs (first match wins; default = part name).
+labels:
+  - {match: "BillieBot - Chassis Base 3D Print *", label: Chassis base plate}
+  - {match: "BillieBot - Chassis Mid-Plane *", label: Chassis mid plate}
+  - {match: "BillieBot - Chassis Top - Center Piece *", label: Chassis top plate}
+  - {match: "BillieBot - Chassis Top Top - Lidar Mount *", label: LiDAR mount plate}
+  - {match: "JGA25-371 *", label: Drive motor JGA25-371}
+  - {match: "JGA25_MountBracket *", label: Motor mount bracket}
+  - {match: "JGA25_ShaftMount *", label: Wheel shaft hub}
+  - {match: "JGA25_Wheel <1>", label: Left drive wheel}
+  - {match: "JGA25_Wheel <2>", label: Right drive wheel}
+  - {match: "SubAssm_CasterWheel*/Caster_Wheel *", label: Caster wheel}
+  - {match: "SubAssm_CasterWheel*/Caster_WheelMount *", label: Caster mount}
+  - {match: "RPLidar_A1 *", label: RPLidar A1}
+  - {match: "OAK-D Lite *", label: OAK-D Lite}
+  - {match: "MLX90640 *", label: MLX90640 thermal camera}
+  - {match: "reSpeaker *", label: ReSpeaker XVF3800}
+  - {match: "IMU *", label: BNO055/BMP280 IMU}
+  - {match: "JON - Case *", label: Jetson Orin Nano (case)}
+  - {match: "RPi5 *", label: Raspberry Pi 5}
+  - {match: "GeekPi PD Board *", label: GeekPi PD board}
+  - {match: "Ovonic_LiPo_Battery *", label: LiPo battery}
+  - {match: "PCB Motor Interconnect *", label: Motor interconnect PCB}
+  - {match: "M5_Spacer_*", label: M5 aluminium spacer post}
+  - {match: "CamFrameBase *", label: Camera frame base}
+  - {match: "CamFrame *", label: Camera frame (angled)}
+
+# Mass-distribution confidence rules (first match on [mass_source, category]).
+confidence_rules:
+  - {mass_source: cad_material, category: hardware, confidence: high}
+  - {mass_source: cad_material, category: "*", confidence: medium}
+  - {mass_source: explicit_override, category: printed_structure, confidence: medium}
+  - {mass_source: explicit_override, category: "*", confidence: low}
+  - {mass_source: "*", category: "*", confidence: none}
+
+# Envelope / footprint. All solid part occurrences contribute unless excluded here.
+envelope:
+  exclude: []

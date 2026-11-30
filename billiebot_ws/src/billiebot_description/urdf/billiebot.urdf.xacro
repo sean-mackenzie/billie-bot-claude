@@ -1,71 +1,106 @@
 <?xml version="1.0"?>
+<!--
+  CANDIDATE (not active). Installed into billiebot_description only by the approval-gated
+  `billiebot-onshape apply` step (approval manifest hash).
+
+  Changes vs the active file:
+    * Every frame pose, the five collision primitives, the CAD inertial model and the sensor visual
+      bodies are read from config/geometry.yaml (generated from Onshape, approved by review).
+    * Current hardware profile (D-2): the Raspberry Pi Camera Module 3 NoIR is EXCLUDED, so
+      use_noir defaults to false and geometry.yaml contains no NoIR frame. The legacy macro and the
+      legacy pose (config/legacy/noir_camera.yaml) remain available through `use_noir:=true` only.
+    * use_sim:=true adds the Gazebo (Fortress) differential-drive and joint-state systems.
+  Unchanged: link / joint names, joint axes, parent/child pairs, use_* arguments.
+-->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="billiebot">
 
     <!-- Arguments -->
     <xacro:arg name="use_sim"    default="false"/>
     <xacro:arg name="use_lidar"  default="true"/>
     <xacro:arg name="use_oakd"   default="true"/>
-    <xacro:arg name="use_noir"   default="true"/>
+    <xacro:arg name="use_noir"   default="false"/>  <!-- EXCLUDED hardware (D-2): legacy opt-in only -->
     <xacro:arg name="use_thermal" default="true"/>
     <xacro:arg name="use_mic"    default="true"/>
-    <xacro:arg name="use_imu"    default="false"/>
+    <xacro:arg name="use_imu"    default="false"/>  <!-- IMU installed; fusion disabled until CAL-IMU-01 -->
+    <xacro:arg name="geometry_file" default="$(find billiebot_description)/config/geometry.yaml"/>
+    <xacro:arg name="legacy_noir_file" default="$(find billiebot_description)/config/legacy/noir_camera.yaml"/>
 
-    <!-- Core robot structure -->
+    <!-- Approved operational geometry (schema v2). -->
+    <xacro:property name="geom" value="${xacro.load_yaml('$(arg geometry_file)')}"/>
+    <xacro:property name="G" value="${geom['frames']}"/>
+
+    <!-- CAD-derived macros, core robot structure -->
+    <xacro:include filename="cad_macros.xacro"/>
     <xacro:include filename="robot_core.xacro"/>
 
     <!-- Sensor macros -->
     <xacro:include filename="lidar.xacro"/>
     <xacro:include filename="oakd_lite.xacro"/>
-    <xacro:include filename="noir_camera.xacro"/>
     <xacro:include filename="thermal.xacro"/>
     <xacro:include filename="mic_array.xacro"/>
     <xacro:include filename="imu.xacro"/>
 
-    <!-- RPLidar A1 — mounted on top of chassis -->
+    <!-- RPLidar A1 (frame_laser_frame) -->
     <xacro:if value="$(arg use_lidar)">
-        <xacro:rplidar_a1 parent="chassis" use_sim="$(arg use_sim)">
-            <origin xyz="0.09 0.0 0.13575" rpy="0 0 0"/>
+        <xacro:property name="f_laser" value="${G['laser_frame']}"/>
+        <xacro:rplidar_a1 parent="${f_laser['parent']}" use_sim="$(arg use_sim)">
+            <origin xyz="${f_laser['xyz'][0]} ${f_laser['xyz'][1]} ${f_laser['xyz'][2]}"
+                    rpy="${f_laser['rpy'][0]} ${f_laser['rpy'][1]} ${f_laser['rpy'][2]}"/>
         </xacro:rplidar_a1>
     </xacro:if>
 
-    <!-- OAK-D Lite — front of chassis, replaces Pi Camera v2 position -->
-    <!-- TODO(measure): Verify exact mount position on chassis -->
+    <!-- OAK-D Lite body frame (frame_oakd_link); optical frame derived in the macro -->
     <xacro:if value="$(arg use_oakd)">
-        <xacro:oakd_lite parent="chassis">
-            <origin xyz="0.10325 -0.115 0.1235" rpy="0 0 0"/>
+        <xacro:property name="f_oakd" value="${G['oakd_link']}"/>
+        <xacro:oakd_lite parent="${f_oakd['parent']}">
+            <origin xyz="${f_oakd['xyz'][0]} ${f_oakd['xyz'][1]} ${f_oakd['xyz'][2]}"
+                    rpy="${f_oakd['rpy'][0]} ${f_oakd['rpy'][1]} ${f_oakd['rpy'][2]}"/>
         </xacro:oakd_lite>
     </xacro:if>
 
-    <!-- Pi Camera 3 NoIR — secondary camera for low-light -->
-    <!-- TODO(measure): Verify exact mount position -->
+    <!-- LEGACY Pi Camera 3 NoIR: excluded from the current hardware profile (D-2). Only expanded
+         with use_noir:=true; its pose comes from the isolated legacy file, never geometry.yaml. -->
     <xacro:if value="$(arg use_noir)">
-        <xacro:noir_camera parent="chassis">
-            <origin xyz="0.10325 0.115 0.1235" rpy="0 0 0"/>
+        <xacro:include filename="noir_camera.xacro"/>
+        <xacro:property name="legacy_noir" value="${xacro.load_yaml('$(arg legacy_noir_file)')}"/>
+        <xacro:property name="f_noir" value="${legacy_noir['noir_link']}"/>
+        <xacro:noir_camera parent="${f_noir['parent']}">
+            <origin xyz="${f_noir['xyz'][0]} ${f_noir['xyz'][1]} ${f_noir['xyz'][2]}"
+                    rpy="${f_noir['rpy'][0]} ${f_noir['rpy'][1]} ${f_noir['rpy'][2]}"/>
         </xacro:noir_camera>
     </xacro:if>
 
-    <!-- MLX90640 thermal camera — near front, angled slightly down -->
-    <!-- TODO(measure): Verify exact mount position -->
+    <!-- MLX90640 55 deg body frame (frame_thermal_link) -->
     <xacro:if value="$(arg use_thermal)">
-        <xacro:thermal_camera parent="chassis">
-            <origin xyz="0.22 0.0 0.11" rpy="0 0.2 0"/>
+        <xacro:property name="f_thermal" value="${G['thermal_link']}"/>
+        <xacro:thermal_camera parent="${f_thermal['parent']}">
+            <origin xyz="${f_thermal['xyz'][0]} ${f_thermal['xyz'][1]} ${f_thermal['xyz'][2]}"
+                    rpy="${f_thermal['rpy'][0]} ${f_thermal['rpy'][1]} ${f_thermal['rpy'][2]}"/>
         </xacro:thermal_camera>
     </xacro:if>
 
-    <!-- ReSpeaker mic array — top of chassis, centered -->
-    <!-- TODO(measure): Verify exact mount position -->
+    <!-- ReSpeaker XVF3800 array centre (frame_mic_link) -->
     <xacro:if value="$(arg use_mic)">
-        <xacro:mic_array parent="chassis">
-            <origin xyz="0.09 0.0 0.18" rpy="0 0 0"/>
+        <xacro:property name="f_mic" value="${G['mic_link']}"/>
+        <xacro:mic_array parent="${f_mic['parent']}">
+            <origin xyz="${f_mic['xyz'][0]} ${f_mic['xyz'][1]} ${f_mic['xyz'][2]}"
+                    rpy="${f_mic['rpy'][0]} ${f_mic['rpy'][1]} ${f_mic['rpy'][2]}"/>
         </xacro:mic_array>
     </xacro:if>
 
-    <!-- BNO055 IMU — on chassis, near center of rotation -->
-    <!-- NOTE: Requires encoder rewire (A4/A5 → D4/D7) before enabling -->
+    <!-- BNO055 IMU (frame_imu_link). Mounting orientation confirmed against CAD (D-9); the data-axis
+         verification (CAL-IMU-01) is still required before IMU fusion is enabled. -->
     <xacro:if value="$(arg use_imu)">
-        <xacro:bno055_imu parent="chassis">
-            <origin xyz="0.0 0.0 0.05" rpy="0 0 0"/>
+        <xacro:property name="f_imu" value="${G['imu_link']}"/>
+        <xacro:bno055_imu parent="${f_imu['parent']}">
+            <origin xyz="${f_imu['xyz'][0]} ${f_imu['xyz'][1]} ${f_imu['xyz'][2]}"
+                    rpy="${f_imu['rpy'][0]} ${f_imu['rpy'][1]} ${f_imu['rpy'][2]}"/>
         </xacro:bno055_imu>
+    </xacro:if>
+
+    <!-- Gazebo Fortress systems (simulation only) -->
+    <xacro:if value="$(arg use_sim)">
+        <xacro:include filename="gazebo_sim.xacro"/>
     </xacro:if>
 
 </robot>

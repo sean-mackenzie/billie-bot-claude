@@ -1,6 +1,7 @@
 import os
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from ament_index_python.packages import get_package_share_directory
@@ -14,6 +15,8 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('mock', default_value='false'),
+        # The Pi Camera 3 NoIR is EXCLUDED from the current hardware profile (D-2): legacy opt-in.
+        DeclareLaunchArgument('use_noir', default_value='false'),
 
         Node(
             package='billiebot_perception',
@@ -45,5 +48,6 @@ def generate_launch_description():
             name='noir_cam_node',
             parameters=[config_file, {'mock': mock}],
             output='screen',
+            condition=IfCondition(LaunchConfiguration('use_noir')),
         ),
     ])

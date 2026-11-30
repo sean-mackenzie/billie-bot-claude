@@ -1,0 +1,65 @@
+component,parameter,value,unit,source,scope,status,notes
+RPLidar A1,frame_id,laser_frame,,billiebot_ws/src/billiebot_bringup/config/lidar.yaml:14,operational,defined,
+RPLidar A1,scan_mode,Standard,,billiebot_ws/src/billiebot_bringup/config/lidar.yaml:16,operational,defined,
+RPLidar A1,angle_compensate,True,,billiebot_ws/src/billiebot_bringup/config/lidar.yaml:15,operational,defined,
+RPLidar A1,serial_baudrate,115200,bit/s,billiebot_ws/src/billiebot_bringup/config/lidar.yaml:13,operational,defined,
+RPLidar A1,scan_rate,,Hz,,undefined,undefined,Not set in driver config; measure from /scan header stamps.
+RPLidar A1,angular_resolution,,deg,,undefined,undefined,Measure from LaserScan.angle_increment on hardware.
+RPLidar A1,range_min (hardware),,m,,undefined,undefined,
+RPLidar A1,range_max (hardware),,m,,undefined,undefined,
+RPLidar A1,range_noise (hardware),,m,,undefined,undefined,
+RPLidar A1,angular_zero_reference,,,,undefined,undefined,Native scan is clockwise; ROS LaserScan angle reference must be verified physically (CAL-LIDAR-01).
+RPLidar A1,sim_update_rate,5,Hz,billiebot_ws/src/billiebot_description/urdf/lidar.xacro:35,simulation,simulation_only,
+RPLidar A1,sim_horizontal_samples,360,,billiebot_ws/src/billiebot_description/urdf/lidar.xacro:39,simulation,simulation_only,
+RPLidar A1,sim_min_angle,-3.14159,rad,billiebot_ws/src/billiebot_description/urdf/lidar.xacro:41,simulation,simulation_only,
+RPLidar A1,sim_max_angle,3.14159,rad,billiebot_ws/src/billiebot_description/urdf/lidar.xacro:42,simulation,simulation_only,
+RPLidar A1,sim_range_min,0.15,m,billiebot_ws/src/billiebot_description/urdf/lidar.xacro:52,simulation,simulation_only,
+RPLidar A1,sim_range_max,12.0,m,billiebot_ws/src/billiebot_description/urdf/lidar.xacro:53,simulation,simulation_only,
+RPLidar A1,sim_range_noise_stddev,0.01,m,billiebot_ws/src/billiebot_description/urdf/lidar.xacro:59,simulation,simulation_only,
+OAK-D Lite,camera_frame,oakd_link_optical,,billiebot_ws/src/billiebot_perception/config/perception.yaml:7,operational,defined,
+OAK-D Lite,publish_rate_hz,5.0,Hz,billiebot_ws/src/billiebot_perception/config/perception.yaml:8,operational,defined,Detection timer rate; not the physical camera frame rate.
+OAK-D Lite,rgb_sensor_resolution,THE_1080_P,,billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py:121,node_default,defined (node default),
+OAK-D Lite,stereo_sensor_resolution,THE_400_P,,billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py:132,node_default,defined (node default),
+OAK-D Lite,preview_size,416,px,billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py:22,node_default,defined (node default),Square neural-network preview (width = height).
+OAK-D Lite,depth_align_socket,CAM_A,,billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py:147,node_default,defined (node default),
+OAK-D Lite,spatial_depth_lower_threshold,100,mm,billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py:169,node_default,defined (node default),Detection filter
+OAK-D Lite,spatial_depth_upper_threshold,5000,mm,billiebot_ws/src/billiebot_perception/billiebot_perception/oakd_dog_detector.py:170,node_default,defined (node default),Detection filter
+OAK-D Lite,rgb_horizontal_fov,73,deg,billiebot_ws/src/billiebot_description/urdf/oakd_lite.xacro:6,comment_only,comment_only,
+OAK-D Lite,stereo_horizontal_fov,72,deg,billiebot_ws/src/billiebot_description/urdf/oakd_lite.xacro:6,comment_only,comment_only,
+OAK-D Lite,stereo_baseline (documented),75,mm,billiebot_ws/src/billiebot_description/urdf/oakd_lite.xacro:7,comment_only,comment_only,
+OAK-D Lite,stereo_baseline (CAD nominal),75.0,mm,Onshape CAD (this extraction),cad_nominal,cad_nominal,Distance between frame_oakd_left_optical and frame_oakd_right_optical. Factory calibration is authoritative.
+OAK-D Lite,rgb_fps,,Hz,,undefined,undefined,No explicit setFps found in oakd_dog_detector.py.
+OAK-D Lite,camera_matrix / distortion,,,,undefined,undefined,Read from device factory calibration at the operating resolution.
+OAK-D Lite,depth_range / depth_noise,,,,undefined,undefined,Characterise versus range on hardware.
+Pi Camera 3 NoIR,camera_frame,noir_link_optical,,billiebot_ws/src/billiebot_perception/config/perception.yaml:30,operational,defined,
+Pi Camera 3 NoIR,width,640,px,billiebot_ws/src/billiebot_perception/config/perception.yaml:31,operational,defined,
+Pi Camera 3 NoIR,height,480,px,billiebot_ws/src/billiebot_perception/config/perception.yaml:32,operational,defined,
+Pi Camera 3 NoIR,publish_rate_hz,5.0,Hz,billiebot_ws/src/billiebot_perception/config/perception.yaml:29,operational,defined,
+Pi Camera 3 NoIR,exposure_time_us (default),-1,us,billiebot_ws/src/billiebot_perception/billiebot_perception/noir_cam_node.py:57,node_default,defined (node default),-1 = automatic.
+Pi Camera 3 NoIR,horizontal_fov,66,deg,billiebot_ws/src/billiebot_description/urdf/noir_camera.xacro:6,comment_only,comment_only,
+Pi Camera 3 NoIR,camera_matrix / distortion,,,,undefined,undefined,Requires intrinsic calibration at the operating resolution.
+MLX90640,thermal_frame,thermal_link_optical,,billiebot_ws/src/billiebot_perception/config/perception.yaml:19,operational,defined,
+MLX90640,publish_rate_hz,4.0,Hz,billiebot_ws/src/billiebot_perception/config/perception.yaml:18,operational,defined,
+MLX90640,sensor_refresh_rate,REFRESH_8_HZ,,billiebot_ws/src/billiebot_perception/billiebot_perception/thermal_node.py:58,node_default,defined (node default),
+MLX90640,i2c_address,51,,billiebot_ws/src/billiebot_perception/config/perception.yaml:24,operational,defined,
+MLX90640,resolution (documented),32x24,px,billiebot_ws/src/billiebot_description/urdf/thermal.xacro:4,comment_only,comment_only,
+MLX90640,fov (documented in xacro),110,deg,billiebot_ws/src/billiebot_description/urdf/thermal.xacro:4,comment_only,comment_only,LEGACY: describes the 110 deg variant; BillieBot uses the 55 deg variant.
+MLX90640,netd / thermal_noise,,,,undefined,undefined,
+ReSpeaker XVF3800,sample_rate,16000,Hz,billiebot_ws/src/billiebot_audio/config/audio.yaml:8,operational,defined,
+ReSpeaker XVF3800,input_channels,2,,billiebot_ws/src/billiebot_audio/config/audio.yaml:11,operational,defined,
+ReSpeaker XVF3800,classification_channel,1,,billiebot_ws/src/billiebot_audio/config/audio.yaml:12,operational,defined,
+ReSpeaker XVF3800,chunk_duration_sec,0.975,s,billiebot_ws/src/billiebot_audio/config/audio.yaml:9,operational,defined,
+ReSpeaker XVF3800,microphone_count (CAD),4,,Onshape CAD (this extraction),cad_nominal,cad_nominal,
+ReSpeaker XVF3800,microphone_square_side (CAD),65.0,mm,Onshape CAD (this extraction),cad_nominal,cad_nominal,
+ReSpeaker XVF3800,microphone_diagonal (CAD),91.924,mm,Onshape CAD (this extraction),cad_nominal,cad_nominal,
+ReSpeaker XVF3800,xacro model description,ReSpeaker USB Mic Array v2.0,,billiebot_ws/src/billiebot_description/urdf/mic_array.xacro:4,comment_only,comment_only,"LEGACY: describes the USB Mic Array v2.0, not the XVF3800."
+ReSpeaker XVF3800,doa_convention,,,,undefined,undefined,Native DoA sign and zero reference require physical verification (CAL-MIC-01).
+ReSpeaker XVF3800,doa_angular_uncertainty,,deg,,undefined,undefined,
+BNO055/BMP280,imu_frame,imu_link,,billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml:178,bench_test,bench_test_only,
+BNO055/BMP280,fusion_mode,OPERATION_MODE_NDOF,,firmware/sensor_nano/sensor_nano.ino:79,firmware,defined (firmware),
+BNO055/BMP280,imu_period,20000,us,firmware/sensor_nano/sensor_nano.ino:85,firmware,defined (firmware),20000 us = 50 Hz.
+BNO055/BMP280,magnetometer_period,100000,us,firmware/sensor_nano/sensor_nano.ino:86,firmware,defined (firmware),
+BNO055/BMP280,barometer_period,500000,us,firmware/sensor_nano/sensor_nano.ino:88,firmware,defined (firmware),
+BNO055/BMP280,axis_remap,P1,,firmware/sensor_nano/sensor_nano.ino:32,firmware,defined (firmware),No axis remap is applied in firmware.
+BNO055/BMP280,orientation_frame_convention,bno055_native,,billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml:198,bench_test,bench_test_only,
+BNO055/BMP280,gyro_bias / accel_bias / noise / drift,,,,undefined,undefined,Characterisation outstanding (BLK-13/15).

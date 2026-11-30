@@ -1,6 +1,13 @@
 # macOS
 .DS_Store
 
+# Onshape CAD-to-ROS extraction (tools/onshape): raw API responses and local state are never
+# committed. Generated, reviewed artifacts live in hardware/geometry/ and are committed.
+tools/onshape/.cache/
+tools/onshape/.venv/
+tools/onshape/**/*.raw.json
+.env.onshape
+
 # ROS 2 build artifacts
 billiebot_ws/build/
 billiebot_ws/install/

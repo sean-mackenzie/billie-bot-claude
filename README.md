@@ -112,6 +112,7 @@ Update IPs in `billiebot_bringup/config/cyclonedds.xml`.
 - **[docs/MEASURE_ME.md](docs/MEASURE_ME.md)** — Physical values to measure on the actual robot (sensor mounts, encoder calibration, battery divider)
 - **[docs/md/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md](docs/md/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md)** — Per-sensor real-hardware bench-test plan (OAK-D, MLX90640, NoIR, XVF3800), implemented by `billiebot_sensor_tests`
 - **[firmware/README.md](firmware/README.md)** — Arduino watchdog timer change (2000ms to 500ms)
+- **[docs/md/BILLIEBOT_CAD_TO_ROS_PIPELINE.md](docs/md/BILLIEBOT_CAD_TO_ROS_PIPELINE.md)** — Onshape CAD-to-ROS geometry extraction pipeline (`tools/onshape`, outputs in `hardware/geometry/`)
 
 ## Reference Code
 

@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <!-- CANDIDATE. DFRobot SEN0253 BNO055/BMP280 on the Sensor Nano (guarded by use_imu).
+         imu_link is the CAD mounting frame (yaw -90 deg; system owner confirmed the as-built mounting
+         matches CAD, D-9). The firmware applies no axis remap (BNO055 P1); the Jetson bridge stamps
+         frame_id imu_link and applies no mounting rotation, so the URDF joint is the only place the
+         mounting rotation is applied. Data-axis verification (CAL-IMU-01) is still required before
+         IMU fusion is enabled. Visual body from the CAD part; mass in the CAD chassis inertial. -->
+
+    <xacro:macro name="bno055_imu" params="parent *origin">
+
+        <joint name="imu_joint" type="fixed">
+            <xacro:insert_block name="origin"/>
+            <parent link="${parent}"/>
+            <child link="imu_link"/>
+        </joint>
+
+        <link name="imu_link">
+            <xacro:cad_sensor_visual link="imu_link" material="blue"/>
+        </link>
+
+    </xacro:macro>
+
+</robot>

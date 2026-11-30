@@ -3,7 +3,8 @@ project(billiebot_description)
 
 find_package(ament_cmake REQUIRED)
 
-install(DIRECTORY urdf launch rviz meshes
+# config/ holds geometry.yaml, the approved operational geometry read by the xacro.
+install(DIRECTORY urdf launch rviz meshes config
   DESTINATION share/${PROJECT_NAME}
 )
 
