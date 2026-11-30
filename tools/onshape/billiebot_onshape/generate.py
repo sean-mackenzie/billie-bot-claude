@@ -547,7 +547,10 @@ def plan_apply(repo_root: Path, candidate_text: str, overlay_dir: Path, descript
     operational = yaml.safe_load(op_path.read_text(encoding="utf-8")) if op_path.is_file() else None
     merged, notes = merge_with_operational(candidate, operational, approved_sha)
     changes: list[FileChange] = []
-    changes.append(FileChange(op_path, op_path.read_text(encoding="utf-8") if op_path.is_file() else None, dump_yaml(merged)))
+    op_old = op_path.read_text(encoding="utf-8") if op_path.is_file() else None
+    op_new = dump_yaml(merged)
+    if op_old != op_new:   # an identical operational geometry (same CAD, already applied) is not a change
+        changes.append(FileChange(op_path, op_old, op_new))
     # Static, reviewed overlay files (robot description, hardware-profile launch defaults). Copied
     # only where different; every target's current bytes are bound into the approval manifest.
     for src, dst in overlay_targets(overlay_dir, workspace_src):

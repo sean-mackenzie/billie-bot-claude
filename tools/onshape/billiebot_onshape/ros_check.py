@@ -53,6 +53,17 @@ def xacro_available() -> bool:
     return True
 
 
+def description_mappings(description_pkg: Path) -> dict[str, str]:
+    """xacro arguments that `$(find billiebot_description)` would resolve inside ROS: the integrated
+    (post-application) description reads config/geometry.yaml and config/legacy/noir_camera.yaml."""
+    out = {}
+    if (description_pkg / "config" / "geometry.yaml").is_file():
+        out["geometry_file"] = str(description_pkg / "config" / "geometry.yaml")
+    if (description_pkg / "config" / "legacy" / "noir_camera.yaml").is_file():
+        out["legacy_noir_file"] = str(description_pkg / "config" / "legacy" / "noir_camera.yaml")
+    return out
+
+
 def expand(xacro_file: Path, mappings: dict[str, str]) -> str:
     import xacro
 
@@ -126,7 +137,7 @@ def run_ros_checks(repo_root: Path, description_pkg: Path, overlay_dir: Path, ca
     active: dict[str, Urdf] = {}
     try:
         for name, args in ACTIVE_ARG_SETS.items():
-            active[name] = parse_urdf(expand(description_pkg / "urdf" / "billiebot.urdf.xacro", args))
+            active[name] = parse_urdf(expand(description_pkg / "urdf" / "billiebot.urdf.xacro", {**args, **description_mappings(description_pkg)}))
         checks.append(Check("ROS-01", "ROS integration", "Active robot description expands (baseline)", PASS,
                             f"expanded with arg sets {list(ACTIVE_ARG_SETS)}; defaults: {len(active['defaults'].links)} links, {len(active['defaults'].joints)} joints"))
     except Exception as exc:  # noqa: BLE001 - report any xacro failure

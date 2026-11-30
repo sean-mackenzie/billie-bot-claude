@@ -1,6 +1,14 @@
 # Where the current BillieBot software defines geometry that the CAD baseline can replace.
 # Used only by `compare` (read-only). Frame poses are located via frame_mapping.yaml `existing`.
 #
+# Repository architectures (see existing.py):
+#   legacy      no billiebot_description/config/geometry.yaml: every `locations` entry is read.
+#   integrated  geometry.yaml present (after `apply`): `operational` (a dotted path in that file) is
+#               the current software value; `yaml_key` locations (ROS parameter files) are still read;
+#               xacro locations are superseded (the xacro reads geometry.yaml).
+#   legacy_only: true      parameter exists only in the pre-application architecture.
+#   integrated_only: true  parameter exists only after application.
+#
 # kind:
 #   yaml_key            dotted key path in a ROS parameter YAML
 #   xacro_link_geometry geometry attribute of a link's <visual>/<collision> in a xacro file
@@ -12,6 +20,7 @@ parameters:
   - id: wheel_radius
     component: Drive wheels
     unit: m
+    operational: drive_geometry.wheel_radius.value
     locations:
       - {kind: yaml_key, file: billiebot_ws/src/billiebot_base/config/base_driver.yaml, key: base_bridge.ros__parameters.wheel_radius, role: operational}
       - {kind: xacro_link_geometry, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, link: left_wheel, element: visual, shape: cylinder, attribute: radius, role: description}
@@ -20,24 +29,29 @@ parameters:
   - id: wheel_separation
     component: Drive wheels
     unit: m
+    operational: drive_geometry.wheel_separation.value
     locations:
       - {kind: yaml_key, file: billiebot_ws/src/billiebot_base/config/base_driver.yaml, key: base_bridge.ros__parameters.wheel_separation, role: operational}
   - id: wheel_width
     component: Drive wheels
     unit: m
+    operational: drive_geometry.wheel_width.value
     locations:
       - {kind: xacro_link_geometry, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, link: left_wheel, element: visual, shape: cylinder, attribute: length, role: description}
   - id: caster_radius
     component: Caster
     unit: m
+    operational: collision_geometry.primitives.caster_wheel_collision.radius
     locations:
       - {kind: xacro_link_geometry, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, link: caster_wheel, element: collision, shape: sphere, attribute: radius, role: description}
   - id: chassis_box_size
+    legacy_only: true    # replaced by the five-primitive model / chassis-allocated inertials (D-5, D-7)
     component: Chassis
     unit: m
     locations:
       - {kind: xacro_link_geometry, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, link: chassis, element: collision, shape: box, attribute: size, role: description}
   - id: chassis_box_center
+    legacy_only: true    # replaced by the five-primitive model / chassis-allocated inertials (D-5, D-7)
     component: Chassis
     unit: m
     locations:
@@ -45,19 +59,23 @@ parameters:
   - id: chassis_mass
     component: Chassis
     unit: kg
+    legacy_only: true    # integrated: the full per-link inertial (mass, COM, tensor) is compared from geometry.yaml
     locations:
       - {kind: xacro_link_inertial, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, link: chassis, role: simulation}
   - id: laser_frame_mass
+    legacy_only: true    # replaced by the five-primitive model / chassis-allocated inertials (D-5, D-7)
     component: RPLidar A1
     unit: kg
     locations:
       - {kind: xacro_link_inertial, file: billiebot_ws/src/billiebot_description/urdf/lidar.xacro, link: laser_frame, role: simulation}
   - id: oakd_link_mass
+    legacy_only: true    # replaced by the five-primitive model / chassis-allocated inertials (D-5, D-7)
     component: OAK-D Lite
     unit: kg
     locations:
       - {kind: xacro_link_inertial, file: billiebot_ws/src/billiebot_description/urdf/oakd_lite.xacro, link: oakd_link, role: simulation}
   - id: mic_link_mass
+    legacy_only: true    # replaced by the five-primitive model / chassis-allocated inertials (D-5, D-7)
     component: ReSpeaker XVF3800
     unit: kg
     locations:
@@ -65,11 +83,13 @@ parameters:
   - id: wheel_mass
     component: Drive wheels
     unit: kg
+    legacy_only: true    # integrated: the full per-link inertial (mass, COM, tensor) is compared from geometry.yaml
     locations:
       - {kind: xacro_link_inertial, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, link: left_wheel, role: simulation}
   - id: caster_mass
     component: Caster
     unit: kg
+    legacy_only: true    # integrated: the full per-link inertial (mass, COM, tensor) is compared from geometry.yaml
     locations:
       - {kind: xacro_link_inertial, file: billiebot_ws/src/billiebot_description/urdf/robot_core.xacro, link: caster_wheel, role: simulation}
   - id: robot_radius
@@ -83,3 +103,11 @@ parameters:
     unit: m
     locations:
       - {kind: yaml_key, file: billiebot_ws/src/billiebot_navigation/config/nav2_params.yaml, key: local_costmap.local_costmap.ros__parameters.footprint, role: operational, optional: true}
+      - {kind: yaml_key, file: billiebot_ws/src/billiebot_navigation/config/nav2_params.yaml, key: global_costmap.global_costmap.ros__parameters.footprint, role: operational, optional: true}
+  - id: footprint_padding
+    component: Nav2 costmaps
+    unit: m
+    integrated_only: true
+    locations:
+      - {kind: yaml_key, file: billiebot_ws/src/billiebot_navigation/config/nav2_params.yaml, key: local_costmap.local_costmap.ros__parameters.footprint_padding, role: operational}
+      - {kind: yaml_key, file: billiebot_ws/src/billiebot_navigation/config/nav2_params.yaml, key: global_costmap.global_costmap.ros__parameters.footprint_padding, role: operational}

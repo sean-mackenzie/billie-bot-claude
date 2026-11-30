@@ -134,8 +134,10 @@ def test_part_cache_keys_are_case_safe():
     assert a.slug.lower() != b.slug.lower()
 
 
-def test_geometry_diff_handles_zero_and_missing(cfg):
-    ex = compute_extraction(synthetic.raw_data(), cfg)
+def test_geometry_diff_handles_zero_and_missing(legacy_cfg):
+    """Baseline: LEGACY repository (the original D-1..D-10 migration comparison)."""
+    ex = compute_extraction(synthetic.raw_data(), legacy_cfg)
+    assert ex.repo_mode == "legacy"
     rows = compare(ex)
     by = {r.parameter: r for r in rows}
     sep = next(r for r in rows if r.parameter.startswith("wheel_separation"))
@@ -167,13 +169,10 @@ def test_candidate_schema_validation_rejects_bad_data(cfg):
 
 @pytest.fixture
 def tmp_repo(tmp_path):
-    root = tmp_path / "repo"
-    for pkg in ("billiebot_description", "billiebot_bringup", "billiebot_perception"):
-        shutil.copytree(REPO / "billiebot_ws/src" / pkg, root / "billiebot_ws/src" / pkg, ignore=shutil.ignore_patterns("build", "install", "log"))
-    for rel in ("billiebot_ws/src/billiebot_base/config/base_driver.yaml", "billiebot_ws/src/billiebot_navigation/config/nav2_params.yaml"):
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(REPO / rel, root / rel)
-    return root
+    """Temporary repository in the LEGACY (pre-application) architecture, for candidate / apply tests."""
+    from conftest import build_repo
+
+    return build_repo(tmp_path / "repo", "legacy")
 
 
 def _candidate_text(cfg, ready=True):

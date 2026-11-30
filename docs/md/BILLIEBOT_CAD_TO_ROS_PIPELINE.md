@@ -596,6 +596,16 @@ Engineering approval of a nominal value is never counted as a calibration.
 
 ## 23. Procedure for a future CAD revision
 
+The pipeline supports both repository architectures. In a **legacy** repository (no operational
+`billiebot_description/config/geometry.yaml`), current software values come from the literal xacro
+and ROS parameter files. In an **integrated** repository (after `apply`), they come from the
+operational `geometry.yaml` (frames with calibration-aware nominal values, drive geometry, the five
+collision primitives, per-link inertials, hardware profile) plus `base_driver.yaml` and both Nav2
+costmaps; the stored candidate is never used as a substitute. Values that cannot be resolved are
+reported as unresolved (check CMP-01 fails), never as zero or a match. A comparison against the
+already-applied CAD version reports no changes and an empty apply plan; the lifecycle regression
+test (`tests/test_lifecycle.py`) exercises legacy → apply → integrated → new CAD version → apply.
+
 1. Edit the CAD, keeping the connector and plate part names, and create a new **Version**.
 2. Update `config/assembly.yaml` (`reference_id`, and move the old id to `previous_reference_ids`),
    or pass `--url`.

@@ -41,7 +41,7 @@ from .reports import (
     write_text,
 )
 from .manifest import DIFF_FILENAME, MANIFEST_FILENAME, binding_differences, build_manifest, dump_manifest, integration_diff
-from .model_checks import collision_checks, hardware_checks, mass_model_checks, navigation_checks, noir_runtime_checks, urdf_checks
+from .model_checks import collision_checks, existing_checks, hardware_checks, mass_model_checks, navigation_checks, noir_runtime_checks, urdf_checks
 from .ros_check import container_result, launch_inventory_result, run_ros_checks, sim_results
 from .validation import FAIL, NA, PASS, WARN, Check, integration_ready, run_validation, summarize
 
@@ -220,7 +220,7 @@ def _analyse(args, cfg: Config, with_previous: bool = True) -> dict[str, Any]:
         sha = sha256_text(cand_text)
         plan, notes = plan_apply(cfg.repo_root, cand_text, overlay, cfg.path("description_package"), sha, cfg.path("ros_workspace_src"))
         occlusion = occlusion_analyse(ex, urdfs["defaults"]) if "defaults" in urdfs else []
-        extra = (ros + hardware_checks(ex) + noir_runtime_checks(cfg.repo_root, overlay) + collision_checks(ex) + mass_model_checks(ex)
+        extra = (ros + existing_checks(ex) + hardware_checks(ex) + noir_runtime_checks(cfg.repo_root, overlay) + collision_checks(ex) + mass_model_checks(ex)
                  + urdf_checks(ex, candidate, urdfs) + navigation_checks(ex, candidate, plan) + _occlusion_checks(occlusion))
         checks = run_validation(ex, ros_integration=extra)
         schema_problems = validate_geometry_schema(yaml.safe_load(cand_text))

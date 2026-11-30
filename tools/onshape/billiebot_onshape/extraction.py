@@ -10,7 +10,7 @@ import numpy as np
 from .assembly import AssemblyModel
 from .collision import CollisionModel, build_collision_model
 from .config import Config
-from .existing import ExistingValue, existing_parameters, frame_pose
+from .existing import ExistingValue, existing_parameters, frame_pose, load_operational_geometry, operational_frame
 from .fetch import RawData
 from .frames import FrameResult, InventoryRow, connector_inventory, resolve_frames, transform_to_base
 from .geometry import ComponentRecord, Mobility, build_components, derive_mobility
@@ -38,6 +38,10 @@ class Extraction:
     problems: list[str] = field(default_factory=list)
     collision: CollisionModel | None = None
     inertia_conventions: dict | None = None
+    # Current software architecture: "legacy" (no operational geometry.yaml) or "integrated".
+    repo_mode: str = "legacy"
+    operational_geometry: dict | None = None
+    operational_problem: str | None = None
 
 
 def cad_quantities(frames: dict[str, FrameResult]) -> dict[str, float | int | None]:
@@ -86,11 +90,19 @@ def compute_extraction(raw: RawData, config: Config) -> Extraction:
 
     quantities = cad_quantities(frames)
     sensor_params = build_sensor_catalog(config.repo_root, config.sensors, quantities)
-    existing_frames = {spec.key: (frame_pose(config.repo_root, spec.existing) if spec.existing else None) for spec in config.frames}
-    existing_params = existing_parameters(config.repo_root, config.existing)
+    operational, operational_problem = load_operational_geometry(config.repo_root)
+    integrated = operational is not None or operational_problem is not None
+    if integrated:
+        # Current software values come from the operational geometry.yaml (the xacro reads it).
+        existing_frames = {spec.key: (operational_frame(config.repo_root, operational, spec.ros_frame)
+                                      if operational is not None and spec.ros_frame else None) for spec in config.frames}
+    else:
+        existing_frames = {spec.key: (frame_pose(config.repo_root, spec.existing) if spec.existing else None) for spec in config.frames}
+    existing_params = existing_parameters(config.repo_root, config.existing, (operational or {}) if integrated else None)
     return Extraction(
         config=config, raw=raw, model=model, frames=frames, inventory=inventory, components=components,
         mobility=mobility, mass=mass, sensor_params=sensor_params, existing_frames=existing_frames,
         existing_params=existing_params, cad_quantities=quantities, T_B_G=T_B_G, problems=problems,
         collision=collision, inertia_conventions=conventions,
+        repo_mode="integrated" if integrated else "legacy", operational_geometry=operational, operational_problem=operational_problem,
     )

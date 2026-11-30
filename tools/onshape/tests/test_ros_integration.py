@@ -14,7 +14,8 @@ from billiebot_onshape.extraction import compute_extraction
 from billiebot_onshape.generate import build_candidate, dump_yaml
 import yaml
 
-from billiebot_onshape.ros_check import ACTIVE_ARG_SETS, ARG_SETS, Urdf, expand, parse_urdf, run_ros_checks, tree_problems, xacro_available
+from billiebot_onshape.ros_check import (ACTIVE_ARG_SETS, ARG_SETS, Urdf, description_mappings, expand, parse_urdf, run_ros_checks,
+                                         tree_problems, xacro_available)
 
 pytestmark = [pytest.mark.ros, pytest.mark.skipif(not xacro_available(), reason="xacro not installed (pip install -e '.[ros]')")]
 
@@ -23,9 +24,13 @@ OVERLAY = REPO / "tools/onshape/ros_overlay"
 FRAME_IDS = ["imu_link", "laser_frame", "oakd_link_optical", "thermal_link_optical"]   # NoIR excluded (D-2)
 
 
-def test_active_description_is_a_valid_tree():
+@pytest.mark.parametrize("state", ["legacy", "integrated"])
+def test_active_description_is_a_valid_tree(state, legacy_repo, integrated_repo):
+    desc = (legacy_repo if state == "legacy" else integrated_repo) / "billiebot_ws/src/billiebot_description"
+    maps = description_mappings(desc)
+    assert bool(maps) == (state == "integrated")   # the integrated xacro reads config/geometry.yaml
     for args in ACTIVE_ARG_SETS.values():
-        u = parse_urdf(expand(DESC / "urdf" / "billiebot.urdf.xacro", args))
+        u = parse_urdf(expand(desc / "urdf" / "billiebot.urdf.xacro", {**args, **maps}))
         assert tree_problems(u) == []
 
 
@@ -33,16 +38,19 @@ def _candidate(cfg, mutate=None):
     ex = compute_extraction(synthetic.raw_data(mutate), cfg)
     text = dump_yaml(build_candidate(ex, True, []))
     urdfs: dict[str, str] = {}
-    checks = {c.id: c for c in run_ros_checks(REPO, DESC, OVERLAY, text, FRAME_IDS, urdf_out=urdfs)}
+    desc = cfg.repo_root / "billiebot_ws/src/billiebot_description"
+    checks = {c.id: c for c in run_ros_checks(cfg.repo_root, desc, OVERLAY, text, FRAME_IDS, urdf_out=urdfs)}
     return ex, yaml.safe_load(text), urdfs, checks
 
 
-def test_candidate_from_synthetic_cad(cfg):
-    _, _, urdfs, checks = _candidate(cfg)
+@pytest.mark.parametrize("state", ["legacy", "integrated"])
+def test_candidate_from_synthetic_cad(state, legacy_cfg, integrated_cfg):
+    _, _, urdfs, checks = _candidate(legacy_cfg if state == "legacy" else integrated_cfg)
     for cid in ("ROS-01", "ROS-02", "ROS-03", "ROS-04", "ROS-05", "ROS-06", "ROS-07", "ROS-09"):
         assert checks[cid].status == "PASS", (cid, checks[cid].detail)
-    assert checks["ROS-08"].status == "NOT TESTED"
-    assert "base_footprint" in checks["ROS-04"].detail
+    assert checks["ROS-08"].status == "NOT TESTED"   # synthetic candidate: never credited with container evidence
+    # legacy: the candidate adds base_footprint (D-1); integrated: it already exists, nothing is added
+    assert ("base_footprint" in checks["ROS-04"].detail) == (state == "legacy")
     assert set(urdfs) == set(ARG_SETS)
 
 

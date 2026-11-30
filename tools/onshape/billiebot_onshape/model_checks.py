@@ -94,6 +94,35 @@ def noir_runtime_checks(repo_root: Path, overlay_dir: Path) -> list[Check]:
     return checks
 
 
+def existing_checks(ex: Extraction) -> list[Check]:
+    """CMP-01: the current software values the comparison relies on were resolved (no silent gaps)."""
+    checks: list[Check] = []
+    title = f"Current software geometry resolved ({ex.repo_mode} repository)"
+    problems = []
+    if ex.operational_problem:
+        problems.append(ex.operational_problem)
+    for spec in ex.config.frames:
+        if not spec.ros_frame or spec.excluded or spec.urdf not in ("consumed", "new"):
+            continue
+        val = ex.existing_frames.get(spec.key)
+        if val is not None and val.unresolved:
+            problems.append(f"{spec.ros_frame}: {val.unresolved}")
+        elif val is None and ex.repo_mode == "integrated":
+            problems.append(f"{spec.ros_frame}: missing from the operational geometry")
+    mandatory = ("wheel_radius", "wheel_separation") + (("footprint", "footprint_padding") if ex.repo_mode == "integrated" else ())
+    for pid in mandatory:
+        vals = ex.existing_params.get(pid) or []
+        if not vals:
+            problems.append(f"{pid}: no current value found")
+        problems += [f"{pid} ({v.locator}): {v.unresolved}" for v in vals if v.unresolved]
+    _c(checks, "CMP-01", "Comparison", title, FAIL if problems else PASS,
+       "; ".join(problems) if problems else
+       ("frames, drive geometry, collision primitives, inertials and hardware profile read from the operational geometry.yaml; "
+        "wheel values from base_driver.yaml and footprints/padding from nav2_params.yaml" if ex.repo_mode == "integrated" else
+        "literal xacro and ROS parameter values (pre-application architecture)"))
+    return checks
+
+
 # --------------------------------------------------------------------------------------------
 # Collision model (extraction level)
 # --------------------------------------------------------------------------------------------
@@ -485,9 +514,12 @@ def navigation_checks(ex: Extraction, geom: dict[str, Any], plan: list[FileChang
         _c(checks, "NAV-05", cat, "Chassis plate collision boxes vs the physical footprint polygon", PASS if worst <= 1e-6 else WARN,
            "; ".join(rows) + ". The polygon is the physical envelope; it is not adjusted to the collision boxes.")
     new_nav = next((c.new for c in plan if c.path.as_posix().endswith(NAV2_FILE)), None)
-    if new_nav is None:
-        _c(checks, "NAV-06", cat, "Candidate nav2_params.yaml", NOT_TESTED, "nav2_params.yaml not in the apply plan")
-        return checks
+    if new_nav is None:   # nothing pending (e.g. already applied): the active file is what Nav2 runs
+        active = ex.config.repo_root / NAV2_FILE
+        if not active.is_file():
+            _c(checks, "NAV-06", cat, "Candidate nav2_params.yaml", FAIL, f"{NAV2_FILE} not found")
+            return checks
+        new_nav = active.read_text(encoding="utf-8")
     data = yaml.safe_load(new_nav)
     got = {}
     for cm in ("local_costmap", "global_costmap"):
@@ -497,7 +529,10 @@ def navigation_checks(ex: Extraction, geom: dict[str, Any], plan: list[FileChang
                    "inflation": (params.get("inflation_layer") or {}).get("inflation_radius")}
     loc, glo = got["local_costmap"], got["global_costmap"]
     same = loc["footprint"] == glo["footprint"] and loc["padding"] == glo["padding"]
-    matches = loc["footprint"] is not None and np.allclose(np.asarray(loc["footprint"], float), poly, atol=5e-5)
+    from .compare import polygon_distance
+
+    dist = None if loc["footprint"] is None else polygon_distance(np.asarray(loc["footprint"], float), poly)
+    matches = dist is not None and dist <= 5e-5
     _c(checks, "NAV-06", cat, "Local and global costmaps use the identical CAD polygon and padding", PASS if same and matches else FAIL,
        f"footprint {len(loc['footprint'] or [])} vertices in both; footprint_padding local {loc['padding']} / global {glo['padding']} m "
        f"(raw physical polygon + Nav2 padding; CAD margin {nav.get('margin_m')} m)")
