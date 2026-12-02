@@ -1,4 +1,9 @@
 # BillieBot dev container — ROS 2 Humble on Ubuntu 22.04 (multi-arch; arm64-native on Apple Silicon)
+#
+# Build with --pull so the apt layer is not served from a stale cached base image:
+#   docker build --pull -t billiebot-dev -f docker/Dockerfile docker
+# (Without --pull, BuildKit can reuse an old apt layer -- that is how the broken
+# behaviortree_cpp 4.9.1 of issue #55 survived; the guard below now fails such a build.)
 FROM ros:humble
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -38,6 +43,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     usbutils \
     sqlite3 \
     && rm -rf /var/lib/apt/lists/*
+
+# --- Guard: BehaviorTree.CPP must be consumable via find_package (issue #55) -----------
+# ros-humble-behaviortree-cpp 4.9.1-1jammy.20260725 installed libbehaviortree_cpp.so under
+# lib/<multiarch>/ while its exported ament CMake extras search only lib/ (NO_DEFAULT_PATH),
+# so find_package(behaviortree_cpp) hit FATAL_ERROR and billiebot_mission could not build.
+# 4.11.1-1jammy.20261117 installs to lib/ and works. The apt repo carries only the latest
+# build, so instead of an exact (soon-unavailable) version pin, fail the image build here if
+# an installed version cannot be found by CMake -- never discover it later in colcon.
+RUN mkdir -p /tmp/btprobe && cd /tmp/btprobe \
+    && printf 'cmake_minimum_required(VERSION 3.8)\nproject(btprobe NONE)\nfind_package(behaviortree_cpp REQUIRED)\n' > CMakeLists.txt \
+    && bash -c 'source /opt/ros/humble/setup.bash && cmake -S . -B build > /dev/null' \
+    || { echo "ERROR: find_package(behaviortree_cpp) fails with:"; dpkg -l ros-humble-behaviortree-cpp | tail -1; \
+         dpkg -L ros-humble-behaviortree-cpp | grep 'libbehaviortree_cpp.so'; echo 'See issue #55.'; exit 1; } \
+    && rm -rf /tmp/btprobe
 
 # --- Python packages used by the nodes (no requirements.txt exists in-repo) -
 # numpy is pinned to the 1.x ABI that tflite-runtime and depthai are built against;
