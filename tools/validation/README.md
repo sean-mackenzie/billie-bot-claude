@@ -76,6 +76,19 @@ working-tree `billiebot-onshape sync-check`, which compares against the working-
   `.github/workflows/`.
 - The guard checks repository state only. It does not prove that the robot runs these files.
 
+## Governance
+
+The policy anchor, the Tier 1/Tier 2 inventory, the protected fields and `enforced_mode`
+are governance-controlled. Changing any of them requires an **explicit owner-authorized
+governance procedure**. That procedure is not yet defined; it is deferred to the V2
+engineering baseline closeout. Until it is defined:
+
+- `enforced_mode` stays `ebr-strict`. The owner retained it on 2026-12-01 for the remaining
+  EBR documentation activities. `phase-minus-1` will be considered when substantive
+  operational software development begins.
+- The outline below describes the expected shape of a legitimate CAD revision. It is not an
+  approved procedure.
+
 ## Legitimate CAD changes
 
 Do not edit protected files by hand. A geometry revision goes through the CAD-to-ROS

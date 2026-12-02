@@ -1,9 +1,19 @@
 # BillieBot dev container — ROS 2 Humble on Ubuntu 22.04 (multi-arch; arm64-native on Apple Silicon)
 #
-# Build with --pull so the apt layer is not served from a stale cached base image:
-#   docker build --pull -t billiebot-dev -f docker/Dockerfile docker
-# (Without --pull, BuildKit can reuse an old apt layer -- that is how the broken
-# behaviortree_cpp 4.9.1 of issue #55 survived; the guard below now fails such a build.)
+# Build from the repository root (the build context is docker/; this file COPYs nothing).
+#
+# Normal rebuild (after editing this file):
+#   docker build --pull -t billiebot-dev:latest -f docker/Dockerfile docker
+#   --pull refreshes the ros:humble base image. It does NOT re-run cached apt layers whose
+#   instruction text is unchanged, so they can still carry stale packages.
+#
+# Corrective rebuild (stale or broken apt packages, e.g. issue #55):
+#   docker tag billiebot-dev:latest billiebot-dev:rollback-<date>   # keep a rollback
+#   docker build --pull --no-cache -t billiebot-dev:latest -f docker/Dockerfile docker
+#   --no-cache re-runs every layer, so apt installs the packages currently published.
+#
+# The BehaviorTree.CPP guard below fails any build, cached or not, whose BT.CPP package cannot
+# be found by CMake (the 4.9.1 packaging defect of issue #55).
 FROM ros:humble
 
 ENV DEBIAN_FRONTEND=noninteractive

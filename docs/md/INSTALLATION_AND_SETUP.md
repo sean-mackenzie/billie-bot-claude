@@ -215,8 +215,10 @@ Notes:
 
 ```bash
 host$ cd ~/billie-bot-claude
-host$ docker build -t billiebot-dev docker/
+host$ docker build --pull -t billiebot-dev:latest -f docker/Dockerfile docker
 ```
+
+For a **corrective rebuild** (stale cached apt packages, such as the broken BehaviorTree.CPP of issue #55), tag the old image for rollback first, then add `--no-cache`. See the header of `docker/Dockerfile`.
 
 **Verify:** `docker image inspect billiebot-dev --format '{{.Architecture}}'` prints `arm64`.
 

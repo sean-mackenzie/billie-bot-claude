@@ -73,8 +73,10 @@ unapproved geometry change, and the guard would (correctly) fail. For this reaso
 - `check-ownership` requires the in-file slots to stay `null`;
 - the pipeline code is **not** changed here.
 
-**Owner decision pending:** retire the in-file slots in a future CAD pipeline revision, or
-keep them as a documented "never used" schema field.
+**Owner decision (2026-12-01):** the in-file slots are **retained** and must remain empty
+(`null`), which `check-ownership` enforces. They are not removed, and the protected
+geometry files are not modified. This separate calibration layer is the intended approach;
+its runtime integration is deferred.
 
 ## Commands
 
