@@ -16,6 +16,10 @@
   <exec_depend>billiebot_audio</exec_depend>
   <exec_depend>billiebot_cognition</exec_depend>
   <exec_depend>billiebot_mission</exec_depend>
+  <!-- Started directly by Node(package=...) in 01_lidar / 03_ekf; previously only
+       transitively present (robot_localization) or undeclared (rplidar_ros) -->
+  <exec_depend>rplidar_ros</exec_depend>
+  <exec_depend>robot_localization</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

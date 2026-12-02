@@ -18,6 +18,8 @@
   <depend>std_msgs</depend>
   <depend>billiebot_interfaces</depend>
   <depend>pluginlib</depend>
+  <!-- mission_controller.py imports sensor_msgs (BatteryState) -->
+  <exec_depend>sensor_msgs</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

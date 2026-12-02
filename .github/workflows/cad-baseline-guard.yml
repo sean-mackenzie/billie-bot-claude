@@ -41,6 +41,8 @@ jobs:
         run: |
           python tools/calibration/calibration_layers.py check-ownership
           python -m pytest -q -p no:cacheprovider tools/calibration/tests
+      - name: Deployment-profile groundwork checks
+        run: python -m pytest -q -p no:cacheprovider tools/deployment/tests
       - name: CAD-to-ROS offline test suite
         working-directory: tools/onshape
         run: python -m pytest -q -p no:cacheprovider

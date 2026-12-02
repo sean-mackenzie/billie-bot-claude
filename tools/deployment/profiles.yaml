@@ -1,0 +1,73 @@
+# Deployment-profile groundwork (EBR corrective action T08; EBR-00 Finding #9, Option C).
+#
+# NOT a deployment mechanism and NOT a qualification. Each profile records the evidence-based
+# root packages and launch entry points, so the dependency closure can be computed from package.xml
+# (tools/deployment/profile_closure.py). The final package/host architecture belongs to the
+# approved V2 software design. A profile counts as qualified only after a clean-environment
+# install, build, test and launch on its target, without relying on previously installed project
+# dependencies.
+
+schema_version: 1
+workspace: billiebot_ws/src
+
+profiles:
+  jetson_operational:
+    host: Jetson (aarch64, Ubuntu 22.04 / ROS 2 Humble)
+    status: groundwork
+    evidence: 'billiebot_bringup/launch/jetson.launch.py ("Jetson-only nodes: base, lidar, nav2, OAK-D, mission")'
+    launch_entry_points: [billiebot_bringup/jetson.launch.py]
+    # Packages whose nodes / share content the entry point actually starts:
+    runtime_roots: [billiebot_bringup, billiebot_base, billiebot_description, billiebot_navigation,
+                    billiebot_perception, billiebot_mission]
+    config_assets:
+      - billiebot_base/config/base_driver.yaml
+      - billiebot_navigation/config/nav2_params.yaml
+      - billiebot_description/config/geometry.yaml
+      - billiebot_bringup/config/cyclonedds.xml
+    external_non_rosdep: [depthai==2.32.0.0 (pip), numpy==1.26.4 (pip)]
+    firmware: [firmware/motor_nano/RevB (Motor Interconnect PCB RevA)]
+
+  pi_operational:
+    host: Raspberry Pi (aarch64)
+    status: groundwork
+    evidence: 'billiebot_bringup/launch/pi.launch.py ("Raspberry Pi-only nodes: thermal, audio, cognition")'
+    launch_entry_points: [billiebot_bringup/pi.launch.py]
+    runtime_roots: [billiebot_bringup, billiebot_perception, billiebot_audio, billiebot_cognition]
+    config_assets:
+      - billiebot_bringup/config/cyclonedds.xml
+    external_non_rosdep: [adafruit-circuitpython-mlx90640 + board (pip), picamera2 (legacy NoIR only, Raspberry Pi OS apt),
+                          sounddevice (pip), pyusb (pip), tflite-runtime (pip), YAMNet model files (not in repo),
+                          fastapi, uvicorn, jinja2, markdown, matplotlib (pip)]
+
+  jetson_commissioning:
+    host: Jetson
+    status: groundwork
+    evidence: 'operational profile + bench/integration test packages; commissioning launch architecture not yet designed'
+    launch_entry_points: [billiebot_bringup/01_lidar.launch.py ... 13_mission.launch.py (bring-up ladder rungs)]
+    runtime_roots: [billiebot_bringup, billiebot_base, billiebot_description, billiebot_navigation,
+                    billiebot_perception, billiebot_mission, billiebot_sensor_tests, billiebot_tests]
+    open_points: [host of each sensor bench (OAK-D bench is Jetson-attached; others unestablished)]
+
+  pi_commissioning:
+    host: Raspberry Pi
+    status: groundwork
+    evidence: operational profile + billiebot_sensor_tests benches for thermal / NoIR / XVF3800 / Sensor Nano
+    launch_entry_points: [billiebot_sensor_tests/*_bench.launch.py]
+    runtime_roots: [billiebot_bringup, billiebot_perception, billiebot_audio, billiebot_cognition, billiebot_sensor_tests]
+    open_points: [Sensor Nano host attachment unestablished; billiebot_sensor_tests pulls billiebot_mission (UT-BAT-02/02B)]
+
+  development:
+    host: macOS developer host via docker/Dockerfile (billiebot-dev), any arch
+    status: in use
+    evidence: 'docker/Dockerfile; full-workspace colcon build/test (11 packages)'
+    launch_entry_points: [any]
+    runtime_roots: [ALL]
+    build: "docker build --pull -t billiebot-dev -f docker/Dockerfile docker; colcon build; colcon test"
+
+  ci_simulation:
+    host: GitHub Actions ubuntu-latest (no ROS today) / billiebot-sim image (tools/onshape/sim/Dockerfile.sim, Gazebo Fortress)
+    status: partial
+    evidence: '.github/workflows/cad-baseline-guard.yml (offline CAD/guard/calibration checks only); tools/onshape/sim/run_sim_tests.sh (local)'
+    launch_entry_points: [billiebot_description/description.launch.py use_sim:=true]
+    runtime_roots: [billiebot_description, billiebot_interfaces, billiebot_tests]
+    open_points: [no ROS build/test job in CI yet; simulation launch not in repository CI]
