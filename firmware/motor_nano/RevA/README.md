@@ -1,5 +1,21 @@
 # BillieBot Motor Nano Firmware - RevA
 
+> **⚠ HISTORICAL — DO NOT FLASH onto a Motor Nano fitted to the Motor Interconnect PCB
+> RevA.** This firmware targets the pre-PCB hand-wired Motor Nano. It is **not** a
+> fallback for RevB. On PCB RevA it would:
+>
+> - drive the right encoder's A line (D6) as a PWM output;
+> - put a pull-up on L298N IN1 (D3), which may command the left motor with no command sent;
+> - drive the wrong motors in the wrong directions (D9 → IN2, D10 → IN3);
+> - run its PID loops without valid encoder feedback (left loop reads D2/D3, so it can wind
+>   up to full PWM).
+>
+> The only compatible Motor Nano firmware for PCB RevA is `firmware/motor_nano/RevB`. See
+> [`firmware/README.md`](../../README.md) for the compatibility matrix and evidence, and
+> its [Motor power isolation rule](../../README.md#motor-power-isolation-rule), which applies to
+> any Motor Nano flashing or startup. The
+> documentation below is retained as historical reference only.
+
 ## RevA Firmware Modifications: Arduino ROSArduinoBridge — Watchdog Timer Change
 
 ### RESOLVED: Required Change (GAP 3 — SYS-PLT-5)
