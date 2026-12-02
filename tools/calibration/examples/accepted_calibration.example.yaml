@@ -1,0 +1,26 @@
+# ILLUSTRATIVE TEMPLATE: shows the record format only. It contains NO measured values, and the
+# resolver refuses it as a real layer (illustrative: true). A real accepted-calibration file is
+# created only after a calibration procedure has been run on the robot and the owner accepts it.
+schema_version: 1
+layer: accepted_calibration
+illustrative: true
+baseline_tag: billiebot-cad-ros-baseline-v1.0.0   # baseline the measurements were made against
+entries:
+  drive.wheel_separation:
+    value: null                 # effective track width from the procedure (m)
+    unit: m
+    procedure: CAL-ODOM-02
+    method: "<rotation test description, e.g. N in-place turns against a floor reference>"
+    uncertainty: null           # optional, same unit
+    measured_utc: null          # e.g. 2027-01-15T14:00:00Z
+    evidence: "<repository path or issue/PR reference to the raw data and analysis>"
+    accepted_by: "<owner>"
+    accepted_utc: null
+  frames.imu_link.rpy:
+    value: null                 # [roll, pitch, yaw] in rad
+    unit: rad
+    procedure: CAL-IMU-01
+    measured_utc: null
+    evidence: "<reference>"
+    accepted_by: "<owner>"
+    accepted_utc: null

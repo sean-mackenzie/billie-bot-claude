@@ -15,6 +15,9 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
+    # Without this, colcon falls back to `setup.py test` (unittest discovery with no
+    # test_suite) and silently runs 0 tests; with it, colcon runs pytest on test/.
+    tests_require=['pytest'],
     maintainer='billie',
     maintainer_email='billie@todo.todo',
     description='Integration and acceptance tests for BillieBot',

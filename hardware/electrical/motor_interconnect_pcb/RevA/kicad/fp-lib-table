@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "BillieBot") (type "KiCad") (uri "${KIPRJMOD}/BillieBot.pretty") (options "") (descr ""))
+)

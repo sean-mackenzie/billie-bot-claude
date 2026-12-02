@@ -1,0 +1,14 @@
+# ILLUSTRATIVE TEMPLATE: the format of a site-local temporary override. Real override files are
+# never committed. Keep them outside the repository (point $BILLIEBOT_CALIBRATION_OVERRIDE at
+# them) or name them *.calibration-override.yaml, which is gitignored. Every override expires.
+schema_version: 1
+layer: temporary_override
+illustrative: true
+entries:
+  drive.wheel_radius:
+    value: null
+    unit: m
+    reason: "<why the override is needed, e.g. trial value during a CAL-ODOM-01 session>"
+    author: "<who>"
+    created_utc: 2027-01-01T09:00:00Z
+    expires_utc: 2027-01-01T18:00:00Z
