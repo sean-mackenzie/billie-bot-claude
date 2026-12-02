@@ -1,0 +1,49 @@
+# CAD-to-ROS baseline protection (EBR corrective action T06; EBR-00 Finding #3, Option C+).
+# Offline only: no Onshape credentials, no network CAD access, no hardware.
+name: cad-baseline-guard
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # the guard reads the anchor commit's objects
+          fetch-tags: true    # ... and verifies the annotated baseline tag
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install offline tooling (PyYAML, xacro, pytest; CAD pipeline with dev+ros extras)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "tools/onshape[dev,ros]"
+      - name: Ensure the baseline tag is present (fail, never skip)
+        run: git rev-parse --verify "refs/tags/$(python -c "import yaml;print(yaml.safe_load(open('tools/validation/cad_baseline_policy.yaml'))['anchor']['tag'])")"
+      - name: CAD baseline guard (enforced mode from the policy)
+        run: |
+          BASE_ARG=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_ARG="--base-ref origin/${{ github.base_ref }}"
+          fi
+          python tools/validation/cad_baseline_guard.py $BASE_ARG --json guard-result.json
+      - name: Guard mutation tests
+        run: python -m pytest -q -p no:cacheprovider tools/validation/tests
+      - name: CAD-to-ROS offline test suite
+        working-directory: tools/onshape
+        run: python -m pytest -q -p no:cacheprovider
+      - name: Upload guard result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cad-baseline-guard-result
+          path: guard-result.json
+          if-no-files-found: ignore

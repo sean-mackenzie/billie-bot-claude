@@ -1,0 +1,96 @@
+# CAD-to-ROS baseline protection policy (EBR corrective action T06, EBR-00 Finding #3, Option C+).
+#
+# Checked by tools/validation/cad_baseline_guard.py. Every reference value is read from Git objects
+# at the anchor commit, never from the working tree. Editing a protected file together with a
+# "locally stored expected value" (approval_record.yaml, geometry.yaml, this file) cannot make the
+# check pass.
+#
+# CHANGING THIS FILE IS A GOVERNANCE ACTION. The guard's --base-ref option (used in CI) fails if
+# the anchor, the enforced mode, the file inventory or the semantic field specification differs
+# from the base branch. A legitimate CAD revision uses the CAD-to-ROS pipeline
+# (docs/md/BILLIEBOT_CAD_TO_ROS_PIPELINE.md §23). The owner then creates a new annotated tag
+# `billiebot-cad-ros-baseline-v<semver>` and this anchor is re-pointed in a reviewed PR.
+
+schema_version: 1
+
+# ebr-strict    : all 18 approved operational files must be byte-identical to the anchor.
+#                 This is the policy for the Engineering Baseline Refresh corrective actions.
+# phase-minus-1 : Tier 1 files byte-identical; Tier 2 files may carry non-geometric software
+#                 changes, provided every protected geometry field is unchanged (semantic check).
+# Switching the enforced mode is an owner decision.
+enforced_mode: ebr-strict
+
+anchor:
+  tag: billiebot-cad-ros-baseline-v1.0.0
+  tag_object: 8b01361975231bbe02eddc7615b4ec06aefdc3ca   # annotated tag object
+  commit: 96348de285a8f4d65502acbede5bbe376d88e2a6       # PR #58 merge commit
+  approval_record: hardware/geometry/approved/approval_record.yaml
+  approval_sha256: eb6a6e2b0780dacaf0f47cbd192b453ff9f1038211dcde1886642f6c7319aa6b
+
+# Tier 1: pure CAD-derived / generated files. Whole-file SHA-256 in every mode.
+tier1:
+  - billiebot_ws/src/billiebot_description/config/geometry.yaml
+  - billiebot_ws/src/billiebot_description/urdf/cad_macros.xacro
+  - billiebot_ws/src/billiebot_description/urdf/gazebo_sim.xacro
+  - billiebot_ws/src/billiebot_description/urdf/robot_core.xacro
+  - billiebot_ws/src/billiebot_description/urdf/oakd_lite.xacro
+  - billiebot_ws/src/billiebot_description/urdf/thermal.xacro
+  - billiebot_ws/src/billiebot_description/urdf/mic_array.xacro
+  - billiebot_ws/src/billiebot_description/urdf/lidar.xacro
+  - billiebot_ws/src/billiebot_description/config/legacy/noir_camera.yaml
+  - billiebot_ws/src/billiebot_description/CMakeLists.txt
+
+# Tier 2: mixed geometry/software files. Byte-identical in ebr-strict; semantic in phase-minus-1.
+tier2:
+  - billiebot_ws/src/billiebot_base/config/base_driver.yaml
+  - billiebot_ws/src/billiebot_navigation/config/nav2_params.yaml
+  - billiebot_ws/src/billiebot_description/urdf/billiebot.urdf.xacro
+  - billiebot_ws/src/billiebot_description/urdf/imu.xacro
+  - billiebot_ws/src/billiebot_description/launch/description.launch.py
+  - billiebot_ws/src/billiebot_bringup/launch/14_full_bringup.launch.py
+  - billiebot_ws/src/billiebot_bringup/launch/pi.launch.py
+  - billiebot_ws/src/billiebot_perception/launch/perception.launch.py
+
+# Protected geometry fields for the phase-minus-1 semantic check. Anything not listed is software
+# configuration and may change.
+semantic:
+  base_driver:
+    path: billiebot_ws/src/billiebot_base/config/base_driver.yaml
+    node: base_bridge
+    # Nominal drive geometry. It must also equal geometry.yaml drive_geometry at the anchor.
+    # Calibrated (effective) values belong to the separate calibration layer, never here.
+    numeric: [wheel_radius, wheel_separation]
+    exact: [odom_frame, base_frame, left_joint_name, right_joint_name]
+  nav2:
+    path: billiebot_ws/src/billiebot_navigation/config/nav2_params.yaml
+    costmaps: [local_costmap, global_costmap]
+    polygon: [footprint]
+    numeric: [footprint_padding]
+    exact: [robot_base_frame, global_frame]
+    absent: [robot_radius]            # retired by the CAD footprint polygon (D-4)
+    controller_plugin: FollowPath
+    critics_required: [ObstacleFootprint]
+    critics_forbidden: [BaseObstacle]
+  urdf:
+    entry: billiebot_ws/src/billiebot_description/urdf/billiebot.urdf.xacro
+    description_package: billiebot_ws/src/billiebot_description
+    description_launch: billiebot_ws/src/billiebot_description/launch/description.launch.py
+    # xacro argument sets expanded in both trees. "launch_defaults" is derived from the
+    # DeclareLaunchArgument defaults in description.launch.py (anchor vs working tree), so a
+    # changed launch default that alters the robot description is detected.
+    arg_sets:
+      launch_defaults: {}
+      all_sensors_and_imu: {use_imu: "true"}
+      no_sensors: {use_lidar: "false", use_oakd: "false", use_noir: "false", use_thermal: "false", use_mic: "false", use_imu: "false"}
+      sim: {use_sim: "true"}
+  launch:
+    files:
+      - billiebot_ws/src/billiebot_description/launch/description.launch.py
+      - billiebot_ws/src/billiebot_bringup/launch/14_full_bringup.launch.py
+      - billiebot_ws/src/billiebot_bringup/launch/pi.launch.py
+      - billiebot_ws/src/billiebot_perception/launch/perception.launch.py
+    # Launch arguments / parameters that select or alter the robot geometry.
+    geometry_keys: [use_sim, use_lidar, use_oakd, use_noir, use_thermal, use_mic, use_imu, geometry_file, legacy_noir_file,
+                    robot_description, wheel_radius, wheel_separation, footprint, footprint_padding, robot_radius]
+    # Nodes whose presence or arguments define TF geometry.
+    geometry_executables: [robot_state_publisher, static_transform_publisher, joint_state_publisher]
