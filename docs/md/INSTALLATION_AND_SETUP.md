@@ -442,8 +442,15 @@ If you use VS Code: install it (`brew install --cask visual-studio-code`) plus t
 >
 > The only compatible Motor Nano firmware is `firmware/motor_nano/RevB`. Before any
 > flashing or motor operation, read [`firmware/README.md`](../../firmware/README.md), which
-> holds the compatibility matrix and the outstanding physical checks. Flashing and powered
-> motor tests are separately authorized physical activities.
+> holds the compatibility matrix, the outstanding physical checks and the
+> [Motor power isolation rule](../../firmware/README.md#motor-power-isolation-rule):
+>
+> - motor power stays isolated during flashing, reset, bootloader and USB enumeration;
+> - suspended wheels are an extra precaution, not a substitute for isolation.
+>
+> The step below (`m 30 30` with motor power connected during bringup) is **not** an
+> approved procedure. Flashing and powered motor tests are separately authorized physical
+> activities.
 
 The motor-controller firmware is the ROSArduinoBridge fork at
 `reference_my_bot/diff-drive-motor-controller/arduino-nano-firmware/ROSArduinoBridge/`. One modification is **required** (per `firmware/README.md`, safety requirement SYS-PLT-5).

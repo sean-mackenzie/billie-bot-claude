@@ -114,11 +114,18 @@ been changed here.
 Physical verification of RevB on PCB RevA is still outstanding. Complete the checks in
 [`firmware/README.md`](../../README.md#physical-verification-still-required-before-motor-operation)
 first: board and firmware identity, Nano seating, harness order, L298N jumpers and
-power-up states. Motor operation is a separately authorized physical activity.
+power-up states. Motor operation is a separately authorized physical activity. Follow the
+[Motor power isolation rule](../../README.md#motor-power-isolation-rule):
+
+- keep motor power isolated while flashing, resetting and USB-enumerating;
+- apply it only after verified RevB is running and the hardware configuration is recorded.
+
+The pin-map match with the PCB is not physical qualification.
 
 Then verify encoder direction **before** ever sending `m`. Open a serial terminal at
-57600 baud with a carriage-return line ending, put the robot on blocks (wheels off the
-ground), and:
+57600 baud with a carriage-return line ending. As an additional precaution (not a
+substitute for the isolation rule), put the robot on blocks with the wheels off the
+ground. Then:
 
 1. `r` — reset both encoder counts to zero (also resets the PID state).
 2. `o 100 100` — drive both motors at raw PWM 100. `o` sets `moving = 0`, which bypasses

@@ -11,7 +11,9 @@
 >   up to full PWM).
 >
 > The only compatible Motor Nano firmware for PCB RevA is `firmware/motor_nano/RevB`. See
-> [`firmware/README.md`](../../README.md) for the compatibility matrix and evidence. The
+> [`firmware/README.md`](../../README.md) for the compatibility matrix and evidence, and
+> its [Motor power isolation rule](../../README.md#motor-power-isolation-rule), which applies to
+> any Motor Nano flashing or startup. The
 > documentation below is retained as historical reference only.
 
 ## RevA Firmware Modifications: Arduino ROSArduinoBridge — Watchdog Timer Change

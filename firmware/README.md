@@ -74,8 +74,8 @@ R back D5, left encoder D2/D3, right encoder A4/A5. On the PCB RevA nets that me
 | `setup()` makes D3 an input with the internal pull-up (left encoder B) | D3 = `IN1` | L298N IN1 is pulled weakly high (~20–50 kΩ) while IN2 (D9) is driven LOW at idle. With ENA jumpered, that can command the **left motor forward with no command sent**, depending on the undocumented module input circuitry |
 | `analogWrite(9, …)` as `RIGHT_MOTOR_FORWARD` | D9 = `IN2` (channel A = **left** motor, reverse) | A right-forward command drives the left motor backward |
 | `analogWrite(10, …)` as `LEFT_MOTOR_FORWARD` | D10 = `IN3` (channel B = **right** motor, reverse) | A left-forward command drives the right motor |
-| `analogWrite(5, …)` as `RIGHT_MOTOR_BACKWARD` | D5 not routed | Command has no effect |
-| D11 never configured | D11 = `IN4` | IN4 floats (PCB has no pull-downs) |
+| `analogWrite(5, …)` as `RIGHT_MOTOR_BACKWARD` | D5 (J8.8) not routed to any L298N input | The right-reverse command reaches no motor input |
+| D11 never configured (it stays a high-impedance input after reset) | D11 = `IN4` (J8.2 → J3.4) | Nothing drives IN4. The PCB has no pull-down on it, so its logic state depends on the installed module's input circuitry, which is undocumented |
 | Left encoder read on D2/D3 | D2 not routed; D3 = `IN1` | The left PID loop has no wheel feedback. Under `m` its output winds up to `MAX_PWM` (255) on D10, so the **right motor runs at full PWM** |
 | Right encoder read on A4/A5 | A4/A5 = **left** wheel encoder | The right PID loop actuates the left motor (via IN2) and reads the left encoder. Its feedback sign depends on the as-built encoder phasing, which is unverified, so a positive-feedback runaway cannot be excluded |
 
@@ -107,16 +107,39 @@ the first powered rotation:
    intended state from the design record before power-up. Also unrecorded: whether the
    module has input pull-downs.
 6. **Power-up and reset states:** the PCB has no pull-downs on IN1–IN4 (EBR-00 CD-023).
-   Whenever VMOT is present but RevB `setup()` is not running, the L298N inputs float:
+   Whenever VMOT is present but RevB `setup()` is not running, the Nano does not drive the
+   L298N inputs:
    - Nano unplugged or unpowered;
    - reset or bootloader running;
-   - USB enumerating.
-   Keep the wheels off the ground, or VMOT isolated, until the Nano is running verified
-   RevB.
+   - USB enumerating;
+   - firmware being installed.
+   Motor power must stay isolated in all of these conditions. See
+   [Motor power isolation rule](#motor-power-isolation-rule).
 7. **Encoder output type** (open-collector or push-pull) and correct pull-up behaviour.
 8. **Direction and count sign:** follow the bench procedure in `motor_nano/RevB/README.md`.
-   With the wheels off the ground and low raw PWM (`o`), each wheel must turn forward and
+   This is a separately authorized motor test, performed under the
+   [Motor power isolation rule](#motor-power-isolation-rule). With the wheels suspended as
+   an additional precaution, and with low raw PWM (`o`), each wheel must turn forward and
    count up before `m` is ever used.
+
+## Motor power isolation rule
+
+This rule applies to every Motor Nano firmware and every board revision. The other firmware
+READMEs and `docs/md/INSTALLATION_AND_SETUP.md` refer to it.
+
+1. **Motor power (VMOT, the 12 V feed to J5/J6 and the L298N) must be electrically isolated**
+   during any unverified startup, reset, bootloader execution, USB enumeration or firmware
+   installation. The Nano does not drive the L298N inputs in those states. Isolation means
+   the 12 V motor supply is disconnected, not just that no command is sent.
+2. **Suspending the wheels** (robot on blocks) is an *additional* precaution during an
+   explicitly authorized motor test. It is **not** a substitute for electrical isolation.
+3. **Motor power may be applied only after** two things are established and recorded under
+   the applicable commissioning procedure:
+   - the hardware configuration (checks 1–7 above);
+   - the safe electrical states: verified RevB running, inputs driven LOW, auto-stop active.
+4. **The RevB pin-map compatibility finding is not physical qualification.** Agreement
+   between the firmware and the schematic does not show that the installed hardware is
+   safe to energize.
 
 The hardware and electrical findings above feed the forthcoming V2 hardware/electrical design
 document. Until that document is approved, this file is the firmware-to-board
