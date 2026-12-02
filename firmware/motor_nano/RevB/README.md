@@ -5,31 +5,50 @@ a ROSArduinoBridge derivative that takes single-letter serial commands from the 
 host over USB and drives two JGA25-371 quadrature encoder-motors through an L298N
 module in sign-magnitude mode (two PWM channels per motor, one per direction).
 
-**RevB differs from RevA in pin assignment only** — no functional, behavioral, or
-protocol change. RevA put the left encoder on D2/D3 and the right on A4/A5, which forced
-the encoder harnesses to cross the board, and it split the four motor channels across
-Timer0 (D5/D6) and Timer1 (D9/D10) at two different PWM frequencies. RevB routes each
-encoder to the header on its own side of the Nano, puts IN1–IN4 in ascending order on
-the D2–D12 header, and runs all four motor channels at a uniform 490 Hz. RevA remains
-the known-good fallback; if RevB misbehaves on the bench, reflash RevA.
+> **⚠ RevB is the only Motor Nano firmware compatible with the Motor Interconnect PCB
+> RevA.** RevA firmware is **not** a fallback. On PCB RevA it drives the right encoder's A
+> line (D6) as a PWM output, pulls up L298N IN1 (D3), crosses the motor channels and runs
+> its PID without valid feedback. **Never reflash RevA onto a Motor Nano on PCB RevA.** If
+> RevB misbehaves, power down and investigate. See [`firmware/README.md`](../../README.md)
+> for the compatibility matrix, the evidence and the physical checks still required before
+> motor operation.
+
+RevB keeps RevA's serial protocol, PID and watchdog. It differs from RevA in two ways:
+
+- **Pin assignment.** It matches the Motor Interconnect PCB RevA. RevA put the left
+  encoder on D2/D3 and the right on A4/A5, and split the four motor channels across
+  Timer0 (D5/D6) and Timer1 (D9/D10) at two PWM frequencies. RevB puts each encoder on the
+  header on its own side of the Nano, puts IN1–IN4 on D3/D9/D10/D11, and runs all four
+  motor channels at a uniform 490 Hz.
+- **Left encoder sign.** The left encoder count is negated (`left_enc_pos -= …`,
+  `3292ff0`), so a forward-turning left wheel counts up.
+
+**Verification status.** As designed, the RevB pin map agrees with the PCB RevA netlist
+and silkscreen. Commit `3292ff0` (2026-11-25) corrected the motor/encoder mapping after
+bench observations of the pre-fix build. **No post-correction physical test is recorded.**
+Motor direction, encoder sign, harness order and the installed firmware are still to be
+verified on the robot.
 
 ## Pin assignment
 
-| Signal | Nano pin | Port bit | L298N terminal | Notes |
-|---|---|---|---|---|
-| IN1 — right motor forward | D3 | — | IN1 → OUT1/OUT2 (channel A, ENA) | Timer2 (OC2B), 490 Hz |
-| IN2 — right motor backward | D9 | — | IN2 → OUT1/OUT2 (channel A, ENA) | Timer1 (OC1A), 490 Hz |
-| IN3 — left motor forward | D10 | — | IN3 → OUT3/OUT4 (channel B, ENB) | Timer1 (OC1B), 490 Hz |
-| IN4 — left motor backward | D11 | — | IN4 → OUT3/OUT4 (channel B, ENB) | Timer2 (OC2A), 490 Hz |
-| Right encoder A | D6 | PD6 | — | `PCINT2_vect` |
-| Right encoder B | D7 | PD7 | — | `PCINT2_vect` |
-| Left encoder A | A4 | PC4 | — | `PCINT1_vect` |
-| Left encoder B | A5 | PC5 | — | `PCINT1_vect` |
+Verified against `motor_driver.h` / `encoder_driver.h` and the PCB RevA netlist (as
+designed; not physically verified).
 
-The right encoder-motor is the L298N's channel A (OUT1/OUT2), the left is channel B
-(OUT3/OUT4). Note that A4/A5 keep the pins they had in RevA but now serve the **left**
-encoder: the two encoders swapped ports, left moving PORTD → PORTC and right PORTC →
-PORTD.
+| Signal | Nano pin | Port bit | PCB RevA path | Notes |
+|---|---|---|---|---|
+| IN1 — **left** motor forward (`LEFT_MOTOR_FORWARD`) | D3 | — | J8.10 → J3.1 → L298N IN1 (channel A, ENA) | Timer2 (OC2B), 490 Hz |
+| IN2 — **left** motor backward (`LEFT_MOTOR_BACKWARD`) | D9 | — | J8.4 → J3.2 → L298N IN2 (channel A, ENA) | Timer1 (OC1A), 490 Hz |
+| IN3 — **right** motor backward (`RIGHT_MOTOR_BACKWARD`) | D10 | — | J8.3 → J3.3 → L298N IN3 (channel B, ENB) | Timer1 (OC1B), 490 Hz |
+| IN4 — **right** motor forward (`RIGHT_MOTOR_FORWARD`) | D11 | — | J8.2 → J3.4 → L298N IN4 (channel B, ENB) | Timer2 (OC2A), 490 Hz |
+| Right encoder A | D6 | PD6 | J8.7 → J2.3 | `PCINT2_vect` |
+| Right encoder B | D7 | PD7 | J8.6 → J2.4 | `PCINT2_vect` |
+| Left encoder A | A4 | PC4 | J7.8 → J1.3 | `PCINT1_vect`; count negated |
+| Left encoder B | A5 | PC5 | J7.9 → J1.4 | `PCINT1_vect`; count negated |
+
+The **left** encoder-motor is the L298N's channel A (OUT1/OUT2 → J4.4/J4.2 → J1 LEFT MOTOR).
+The **right** is channel B (OUT3/OUT4 → J4.1/J4.3 → J2 RIGHT MOTOR). Note that A4/A5 keep
+the pins they had in RevA but now serve the **left** encoder: the two encoders swapped
+ports, left moving PORTD → PORTC and right PORTC → PORTD.
 
 Pin defines live in `ROSArduinoBridge/motor_driver.h` and `ROSArduinoBridge/encoder_driver.h`.
 
@@ -68,8 +87,8 @@ Within those rules the only remaining PORTC pair is A0–A3 and the only remaini
 pair is D4/D5 (D0/D1 are the USB serial pins). `PCMSK` bit numbering coincides with port
 bit numbering in all three banks, which is why `PCMSK2 |= (1 << PD6)` is correct — these
 are not to be "corrected" to `PCINT22`-style names. Internal pull-ups stay enabled on
-all four encoder pins in `setup()`; the encoders are open-collector and will not work
-without them.
+all four encoder pins in `setup()`. The encoders are assumed to be open-collector and to
+depend on them; the actual encoder output type has not been verified (Rev2 F-47).
 
 ## Vestigial enable pins (D12/D13)
 
@@ -86,14 +105,20 @@ either removing the jumpers or fighting them.
 
 `USE_SERVOS` is undefined and must stay that way. If it is ever enabled, note that
 `servos.h` declares `byte servoPins[N_SERVOS] = { 3, 4 }` — **pin 3 is now IN1**, the
-right motor's forward channel. Attaching a `Servo` object to D3 takes over Timer2 and
+left motor's forward channel. Attaching a `Servo` object to D3 takes over Timer2 and
 would break motor PWM. Change `servoPins` before enabling servos; nothing about it has
 been changed here.
 
 ## Bench bringup
 
-After rewiring, verify encoder direction **before** ever sending `m`. Open a serial
-terminal at 57600 baud with a carriage-return line ending, put the robot on blocks, and:
+Physical verification of RevB on PCB RevA is still outstanding. Complete the checks in
+[`firmware/README.md`](../../README.md#physical-verification-still-required-before-motor-operation)
+first: board and firmware identity, Nano seating, harness order, L298N jumpers and
+power-up states. Motor operation is a separately authorized physical activity.
+
+Then verify encoder direction **before** ever sending `m`. Open a serial terminal at
+57600 baud with a carriage-return line ending, put the robot on blocks (wheels off the
+ground), and:
 
 1. `r` — reset both encoder counts to zero (also resets the PID state).
 2. `o 100 100` — drive both motors at raw PWM 100. `o` sets `moving = 0`, which bypasses
@@ -107,12 +132,23 @@ closes on raw encoder counts and requires `sign(PWM output) == sign(encoder delt
 `m` against an inverted encoder and the loop is in positive feedback — the error grows
 with every correction and the motor pins at `MAX_PWM` almost immediately.
 
-If a wheel drives forward but counts down, fix it in the **wiring**: swap that encoder's
-A and B leads, or swap that motor's two output leads on the L298N. The ROS-layer signs
-in `billiebot_ws/src/billiebot_base/config/base_driver.yaml`
-(`left_motor_sign`, `right_motor_sign`, `left_encoder_sign`, `right_encoder_sign`)
-correct odometry and command direction *as ROS sees them* — they cannot fix this,
-because the PID loop closes inside the Nano on counts ROS never touches.
+If a wheel turns the wrong way, or turns forward but counts down, **stop and record it as a
+nonconformance. Do not rewire ad hoc, and do not reflash RevA.** On PCB RevA the motor and
+encoder harnesses use keyed connectors, and the as-designed polarity is already set:
+
+- left forward = OUT1 high (J1.6 +);
+- right forward = OUT4 high (J2.1 +);
+- left encoder negated in firmware (`3292ff0`).
+
+A mismatch therefore points to a harness, connector, module or firmware-identity
+discrepancy that must be found first. Rev2 proposed (AD-04) that polarity is owned by
+firmware constants rather than harness rewiring. Any firmware change is a separately
+authorized change.
+
+The ROS-layer signs in `billiebot_ws/src/billiebot_base/config/base_driver.yaml`
+(`left_motor_sign`, `right_motor_sign`, `left_encoder_sign`, `right_encoder_sign`) correct
+odometry and command direction *as ROS sees them*. They cannot fix this, because the PID
+loop closes inside the Nano on counts ROS never touches.
 
 ## Serial command reference
 
@@ -124,7 +160,7 @@ list in `ROSArduinoBridge/commands.h`; the ones that matter here:
 | `e` | Print current encoder counts: left, then right |
 | `r` | Reset both encoder counts to 0 and reset the PID |
 | `o <pwm_l> <pwm_r>` | Raw PWM, −255…255. Bypasses the PID (`moving = 0`) |
-| `m <cpl_l> <cpl_r>` | Closed-loop speed in counts per PID frame (PID runs at 30 Hz) |
+| `m <cpl_l> <cpl_r>` | Closed-loop speed in counts per PID frame (`PID_RATE` 30 Hz; the integer `PID_INTERVAL` = 1000 / 30 = 33 ms, so the effective frame rate is ≈ 30.3 Hz) |
 | `u <Kp>:<Kd>:<Ki>:<Ko>` | Update PID gains (note the order: P, D, I, O) |
 
 Motors auto-stop **500 ms** after the last motor command — BillieBot's watchdog value,
@@ -133,7 +169,9 @@ from the host drops. Keep sending commands to keep moving.
 
 ## Free pins after RevB
 
-D2, D4, D5, D8, D12, D13, A0–A3, A6, A7.
+D2, D4, D5, D8, D12, D13, A0–A3, A6, A7. None of these is routed on PCB RevA, so using
+any of them needs a board change. In particular **A0 is not connected to the battery
+divider** on the Motor Nano; the divider is on the Sensor Nano.
 
 **A4/A5 are now committed to the left encoder, so the Nano's hardware I2C is spent.**
 Any I2C peripheral (an IMU, for instance) needs either a software I2C implementation on
@@ -144,4 +182,5 @@ encoder can simply be moved off A4/A5.
 
 The original upstream ROSArduinoBridge documentation is preserved in
 `firmware/motor_nano/RevA/README.md`. It is not repeated here: its pin tables describe
-the upstream wiring, not RevB.
+the upstream wiring, not RevB, and the RevA firmware it accompanies must not be flashed
+onto PCB RevA.

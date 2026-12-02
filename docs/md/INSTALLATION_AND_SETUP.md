@@ -431,6 +431,20 @@ If you use VS Code: install it (`brew install --cask visual-studio-code`) plus t
 
 ## 1.9 Flash the Arduino firmware from the Mac
 
+> **⚠ SUPERSEDED: do not follow this section on the V2 robot.** It flashes the pre-PCB
+> (`reference_my_bot` / RevA-equivalent) sketch. That sketch is **unsafe on the Motor
+> Interconnect PCB RevA**:
+>
+> - it drives a right-encoder line as a PWM output;
+> - it pulls up L298N IN1;
+> - it crosses the motor channels;
+> - its `m` PID can wind up to full PWM.
+>
+> The only compatible Motor Nano firmware is `firmware/motor_nano/RevB`. Before any
+> flashing or motor operation, read [`firmware/README.md`](../../firmware/README.md), which
+> holds the compatibility matrix and the outstanding physical checks. Flashing and powered
+> motor tests are separately authorized physical activities.
+
 The motor-controller firmware is the ROSArduinoBridge fork at
 `reference_my_bot/diff-drive-motor-controller/arduino-nano-firmware/ROSArduinoBridge/`. One modification is **required** (per `firmware/README.md`, safety requirement SYS-PLT-5).
 
