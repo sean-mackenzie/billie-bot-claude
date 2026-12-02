@@ -231,3 +231,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Site-local calibration overrides (tools/calibration): never committed
+*.calibration-override.yaml

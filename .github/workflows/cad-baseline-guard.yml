@@ -37,6 +37,10 @@ jobs:
           python tools/validation/cad_baseline_guard.py $BASE_ARG --json guard-result.json
       - name: Guard mutation tests
         run: python -m pytest -q -p no:cacheprovider tools/validation/tests
+      - name: Calibration layer groundwork checks
+        run: |
+          python tools/calibration/calibration_layers.py check-ownership
+          python -m pytest -q -p no:cacheprovider tools/calibration/tests
       - name: CAD-to-ROS offline test suite
         working-directory: tools/onshape
         run: python -m pytest -q -p no:cacheprovider
