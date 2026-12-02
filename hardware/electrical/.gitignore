@@ -1,0 +1,12 @@
+# KiCad per-user and generated local state (never commit)
+*.kicad_prl
+*-backups/
+_autosave-*
+*.lck
+~*.lck
+fp-info-cache
+*.kicad_sch-bak
+*.kicad_pcb-bak
+# The board's stored plot settings write here (kicad/Fabrication/...). The fabricated
+# release lives in ../manufacturing/ and is never regenerated in place.
+**/kicad/Fabrication/

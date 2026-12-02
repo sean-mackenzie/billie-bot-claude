@@ -1,0 +1,3 @@
+# The fabricated manufacturing release must stay byte-identical to what was sent to the
+# fabricator (SHA256SUMS). Never let Git normalize its line endings.
+**/manufacturing/** -text
