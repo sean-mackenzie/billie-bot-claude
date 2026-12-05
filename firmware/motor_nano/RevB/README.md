@@ -23,11 +23,16 @@ RevB keeps RevA's serial protocol, PID and watchdog. It differs from RevA in two
 - **Left encoder sign.** The left encoder count is negated (`left_enc_pos -= …`,
   `3292ff0`), so a forward-turning left wheel counts up.
 
-**Verification status.** As designed, the RevB pin map agrees with the PCB RevA netlist
-and silkscreen. Commit `3292ff0` (2026-11-25) corrected the motor/encoder mapping after
-bench observations of the pre-fix build. **No post-correction physical test is recorded.**
-Motor direction, encoder sign, harness order and the installed firmware are still to be
-verified on the robot.
+**Verification status.** As designed, the RevB pin map agrees with the PCB RevA KiCad
+netlist and with the silkscreen at the Nano sockets; RevB is the applicable firmware family
+for PCB RevA. The **J4 output silkscreen legend is erroneous**: the V2 J4 harness was first
+wired from it and has since been rewired by the owner to match the copper (see
+[`firmware/README.md`](../../README.md#j4-output-legend-and-harness-correction)). Commit
+`3292ff0` (2026-11-25) corrected the motor/encoder mapping after bench observations of the
+pre-fix build, made with the **previous** J4 wiring. **No post-correction physical test is
+recorded**, and RevB's direction behaviour has **not been requalified with the corrected
+harness**. Motor direction, encoder sign, harness continuity and the installed firmware are
+still to be verified on the robot.
 
 ## Pin assignment
 
@@ -140,17 +145,17 @@ closes on raw encoder counts and requires `sign(PWM output) == sign(encoder delt
 with every correction and the motor pins at `MAX_PWM` almost immediately.
 
 If a wheel turns the wrong way, or turns forward but counts down, **stop and record it as a
-nonconformance. Do not rewire ad hoc, and do not reflash RevA.** On PCB RevA the motor and
-encoder harnesses use keyed connectors, and the as-designed polarity is already set:
-
-- left forward = OUT1 high (J1.6 +);
-- right forward = OUT4 high (J2.1 +);
-- left encoder negated in firmware (`3292ff0`).
-
-A mismatch therefore points to a harness, connector, module or firmware-identity
-discrepancy that must be found first. Rev2 proposed (AD-04) that polarity is owned by
-firmware constants rather than harness rewiring. Any firmware change is a separately
-authorized change.
+nonconformance. Do not rewire ad hoc, and do not reflash RevA.** The J4 harness must follow
+the KiCad copper (J4.1 OUT3, J4.2 OUT2, J4.3 OUT4, J4.4 OUT1), never the J4 silkscreen legend.
+The PCB nets fix which motor pin RevB drives high (forward: IN1 → `OUT1` → J1.6 for the left
+motor; IN4 → `OUT4` → J2.1 for the right), but **no direction convention is established for
+the corrected harness**: the `3292ff0` constants and the left-encoder negation were set
+against the previous, legend-wired J4 harness. If nothing else changed, the correction is
+expected to reverse both wheels for a given command, which this check would show as a wheel
+turning backward on `o 100 100`. Do not reverse encoder signs or direction constants merely
+because the J4 wiring was corrected: determine them from this test. Rev2 proposed (AD-04)
+that polarity is owned by firmware constants rather than harness rewiring. Any firmware
+change is a separately authorized change.
 
 The ROS-layer signs in `billiebot_ws/src/billiebot_base/config/base_driver.yaml`
 (`left_motor_sign`, `right_motor_sign`, `left_encoder_sign`, `right_encoder_sign`) correct
