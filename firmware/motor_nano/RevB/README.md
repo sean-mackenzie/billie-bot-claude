@@ -21,7 +21,8 @@ RevB keeps RevA's serial protocol, PID and watchdog. It differs from RevA in two
   header on its own side of the Nano, puts IN1–IN4 on D3/D9/D10/D11, and runs all four
   motor channels at a uniform 490 Hz.
 - **Left encoder sign.** The left encoder count is negated (`left_enc_pos -= …`,
-  `3292ff0`), so a forward-turning left wheel counts up.
+  `3292ff0`). It was set so that a forward-turning left wheel counts up **with the previous
+  (legend-wired) J4 harness**; with the corrected harness this is unverified.
 
 **Verification status.** As designed, the RevB pin map agrees with the PCB RevA KiCad
 netlist and with the silkscreen at the Nano sockets; RevB is the applicable firmware family
@@ -41,10 +42,10 @@ designed; not physically verified).
 
 | Signal | Nano pin | Port bit | PCB RevA path | Notes |
 |---|---|---|---|---|
-| IN1 — **left** motor forward (`LEFT_MOTOR_FORWARD`) | D3 | — | J8.10 → J3.1 → L298N IN1 (channel A, ENA) | Timer2 (OC2B), 490 Hz |
-| IN2 — **left** motor backward (`LEFT_MOTOR_BACKWARD`) | D9 | — | J8.4 → J3.2 → L298N IN2 (channel A, ENA) | Timer1 (OC1A), 490 Hz |
-| IN3 — **right** motor backward (`RIGHT_MOTOR_BACKWARD`) | D10 | — | J8.3 → J3.3 → L298N IN3 (channel B, ENB) | Timer1 (OC1B), 490 Hz |
-| IN4 — **right** motor forward (`RIGHT_MOTOR_FORWARD`) | D11 | — | J8.2 → J3.4 → L298N IN4 (channel B, ENB) | Timer2 (OC2A), 490 Hz |
+| IN1 — left channel, firmware name `LEFT_MOTOR_FORWARD` | D3 | — | J8.10 → J3.1 → L298N IN1 (channel A, ENA) | Timer2 (OC2B), 490 Hz |
+| IN2 — left channel, firmware name `LEFT_MOTOR_BACKWARD` | D9 | — | J8.4 → J3.2 → L298N IN2 (channel A, ENA) | Timer1 (OC1A), 490 Hz |
+| IN3 — right channel, firmware name `RIGHT_MOTOR_BACKWARD` | D10 | — | J8.3 → J3.3 → L298N IN3 (channel B, ENB) | Timer1 (OC1B), 490 Hz |
+| IN4 — right channel, firmware name `RIGHT_MOTOR_FORWARD` | D11 | — | J8.2 → J3.4 → L298N IN4 (channel B, ENB) | Timer2 (OC2A), 490 Hz |
 | Right encoder A | D6 | PD6 | J8.7 → J2.3 | `PCINT2_vect` |
 | Right encoder B | D7 | PD7 | J8.6 → J2.4 | `PCINT2_vect` |
 | Left encoder A | A4 | PC4 | J7.8 → J1.3 | `PCINT1_vect`; count negated |
@@ -123,11 +124,18 @@ power-up states. Motor operation is a separately authorized physical activity. F
 [Motor power isolation rule](../../README.md#motor-power-isolation-rule):
 
 - keep motor power isolated while flashing, resetting and USB-enumerating;
-- apply it only after verified RevB is running and the hardware configuration is recorded.
+- apply it only after verified RevB is running and the hardware configuration is recorded;
+- connect or disconnect J5/J6 only with the circuit de-energized and its safe state
+  established; they are not switches or emergency stops. With the as-built hardware, motor
+  power cannot be applied after RevB starts without an independent isolation method, which
+  is not yet established (hardware design document §19.4, DD-01).
 
 The pin-map match with the PCB is not physical qualification.
 
-Then verify encoder direction **before** ever sending `m`. Open a serial terminal at
+The steps below outline a **future, separately authorized** test. They do not authorize
+running the motors now, and they do not supersede the electrical safety prerequisites in
+the hardware design document (§19.4). The test verifies wheel identity, physical direction
+and encoder sign **before** `m` is ever sent. Open a serial terminal at
 57600 baud with a carriage-return line ending. As an additional precaution (not a
 substitute for the isolation rule), put the robot on blocks with the wheels off the
 ground. Then:
@@ -136,10 +144,12 @@ ground. Then:
 2. `o 100 100` — drive both motors at raw PWM 100. `o` sets `moving = 0`, which bypasses
    the PID entirely, so an inverted encoder cannot run away here. The 500 ms
    `AUTO_STOP_INTERVAL` means you must re-send `o` to keep the wheels turning.
-3. `e` — read the counts (left first, then right). **Both must count up** while driving
-   forward, and each wheel must physically turn forward.
+3. `e` — read the counts (left first, then right). Record, for each wheel, which wheel
+   moved, its physical direction of rotation and the sign of its count change.
 
-Only once both wheels drive forward and count up should you try `m`. The firmware PID
+Proceed to `m` only once each wheel is shown to turn in the intended physical direction
+for the command sign and to count with the matching sign (negative feedback). The firmware
+names (`LEFT_MOTOR_FORWARD`, …) are symbolic and do not establish physical direction. The firmware PID
 closes on raw encoder counts and requires `sign(PWM output) == sign(encoder delta)`; run
 `m` against an inverted encoder and the loop is in positive feedback — the error grows
 with every correction and the motor pins at `MAX_PWM` almost immediately.

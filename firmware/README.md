@@ -57,6 +57,12 @@ orientation assumed below. The board also carries "REQUIRES FIRMWARE: REV B".
 | `GND` | Nano GND | J7.14, J8.12 | J5.2, J6.2, J1.2, J2.2; TP3 | — |
 | Not routed | D2, D4, D5, D8, D12, D13, A0–A3, A6, A7, D0/D1, RST, AREF, 3V3, VIN | — | — | D12/D13 "enable" writes are vestigial. **A0 is unconnected**, so a Motor Nano analog read of A0 is not battery voltage |
 
+The firmware role names (`LEFT_MOTOR_FORWARD`, `RIGHT_MOTOR_BACKWARD`, …) are **symbolic
+identifiers in the source**. They fix which L298N input each pin drives, not which way a wheel
+turns. With the corrected J4 harness, the physical wheel direction each produces is **not yet
+verified**; "Left motor" / "Right motor" follow the PCB connector labels, and wheel identity is
+also still to be confirmed physically.
+
 ### J4 output legend and harness correction
 
 - **The J4 silkscreen output legend is erroneous** (a known artwork defect of PCB RevA). Its
@@ -140,12 +146,16 @@ the first powered rotation:
    Motor power must stay isolated in all of these conditions. See
    [Motor power isolation rule](#motor-power-isolation-rule).
 7. **Encoder output type** (open-collector or push-pull) and correct pull-up behaviour.
-8. **Direction and count sign:** follow the bench procedure in `motor_nano/RevB/README.md`.
-   This is a separately authorized motor test, performed under the
-   [Motor power isolation rule](#motor-power-isolation-rule). With the wheels suspended as
-   an additional precaution, and with low raw PWM (`o`), each wheel must turn forward and
-   count up before `m` is ever used. Earlier direction results were obtained with the previous
-   (legend-wired) J4 harness and do not qualify the corrected harness.
+8. **Wheel identity, direction and count sign:** a future, separately authorized motor test
+   (outline in `motor_nano/RevB/README.md`). It is performed only under the
+   [Motor power isolation rule](#motor-power-isolation-rule) and after the electrical safety
+   prerequisites in the hardware design document (§19.4: a suitable independent motor-power
+   isolation method, power-protection suitability) are established. Nothing in this file
+   authorizes running the motors now. Using low raw PWM (`o`), with the wheels suspended as an
+   additional precaution, the test establishes wheel identity, the physical direction produced
+   by each command sign, encoder identity and the encoder feedback sign, before `m` is ever
+   used. Earlier direction results were obtained with the previous (legend-wired) J4 harness
+   and do not qualify the corrected harness.
 
 ## Motor power isolation rule
 
@@ -165,6 +175,20 @@ READMEs and `docs/md/INSTALLATION_AND_SETUP.md` refer to it.
 4. **The RevB pin-map compatibility finding is not physical qualification.** Agreement
    between the firmware and the schematic does not show that the installed hardware is
    safe to energize.
+5. **Connectors are not switches.** Connect or disconnect J5, J6 or any other motor-power
+   connection only after the circuit has been de-energized (master switch open or battery
+   disconnected) and its safe state established. A stationary motor does not show that its
+   supply is off or carrying no current. Consider stored energy (PCB C5 470 µF and the
+   module's 220 µF bulk capacitor) and alternate paths: a back-driven motor feeds the L298N
+   supply through the module's flyback diodes, and `+5V_LOGIC` (J6.1, encoder supplies) stays
+   live from the Motor Nano's USB power. The Micro-Fit connectors are not load-break,
+   isolation-switching or emergency-stop devices. Never unplug one in response to a hazard.
+6. **The master switch is not an emergency stop.** It removes all battery power, including
+   the computers; it is not a qualified, independent emergency-stop mechanism. Because it
+   energizes the computers and the motor branch together, the as-built robot has no way to
+   apply motor power after RevB has started. A suitable independent motor-power isolation
+   method must therefore be established before powered motor commissioning (hardware design
+   document §19.4, DD-01).
 
 The hardware and electrical findings above feed the V2 hardware and electrical design
 document (`docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md`, in draft). Until that
