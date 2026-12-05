@@ -20,13 +20,17 @@ BillieBot V2. The board revision and the firmware revision are named independent
 
 | Firmware | Motor Interconnect PCB RevA | Pre-PCB hand wiring (RevA-era) | Sensor Nano board |
 |---|---|---|---|
-| Motor Nano **RevB** (HEAD, incl. `3292ff0`) | **Compatible as designed** (pin map agrees with the KiCad netlist and the PCB silkscreen). **Not yet physically verified** after the `3292ff0` correction | Not compatible | **Do not flash** |
+| Motor Nano **RevB** (HEAD, incl. `3292ff0`) | **Compatible as designed** (MCU pin map agrees with the KiCad netlist; RevB is the applicable firmware family). **Not yet physically verified** after the `3292ff0` correction, and its motor direction behaviour is **not requalified** with the corrected J4 harness ([J4 output legend](#j4-output-legend-and-harness-correction)) | Not compatible | **Do not flash** |
 | Motor Nano **RevA** | **DO NOT USE: hazardous** | Historical target (no current hardware) | **Do not flash** |
 | Sensor Nano | **Do not flash** | n/a | Compatible (bench evidence only) |
 
-"Compatible as designed" means that the firmware pin definitions, the PCB RevA schematic
-netlist and the PCB silkscreen agree. It does **not** mean the installed robot is
-qualified. The physical checks below are still outstanding.
+"Compatible as designed" means that the firmware pin definitions agree with the PCB RevA
+schematic netlist (the copper connectivity), and with the silkscreen at the Nano sockets
+J7/J8. One silkscreen legend is wrong: the **J4 output legend** next to the L298N output
+connector does not match the copper (see
+[J4 output legend and harness correction](#j4-output-legend-and-harness-correction)). The rest
+of the silkscreen is not implicated. "Compatible as designed" does **not** mean the installed
+robot is qualified. The physical checks below are still outstanding.
 
 ## Motor Nano pin map: RevB firmware on PCB RevA (as designed)
 
@@ -53,14 +57,38 @@ orientation assumed below. The board also carries "REQUIRES FIRMWARE: REV B".
 | `GND` | Nano GND | J7.14, J8.12 | J5.2, J6.2, J1.2, J2.2; TP3 | — |
 | Not routed | D2, D4, D5, D8, D12, D13, A0–A3, A6, A7, D0/D1, RST, AREF, 3V3, VIN | — | — | D12/D13 "enable" writes are vestigial. **A0 is unconnected**, so a Motor Nano analog read of A0 is not battery voltage |
 
-As-designed polarity, assuming L298N channel A = IN1/IN2 → OUT1/OUT2 and channel B =
-IN3/IN4 → OUT3/OUT4 (standard L298N module; **the installed module is undocumented**):
+The firmware role names (`LEFT_MOTOR_FORWARD`, `RIGHT_MOTOR_BACKWARD`, …) are **symbolic
+identifiers in the source**. They fix which L298N input each pin drives, not which way a wheel
+turns. With the corrected J4 harness, the physical wheel direction each produces is **not yet
+verified**; "Left motor" / "Right motor" follow the PCB connector labels, and wheel identity is
+also still to be confirmed physically.
 
-- Left forward drives `OUT1` high: J1.6 (+), J1.1 (−).
-- Right forward drives `OUT4` high: J2.1 (+), J2.6 (−).
+### J4 output legend and harness correction
 
-The opposite connector polarity and the negated left encoder are consistent with mirrored
-left/right motor mounting. That is an inference from the design, not a measurement.
+- **The J4 silkscreen output legend is erroneous** (a known artwork defect of PCB RevA). Its
+  rows are inverted relative to the pads. Build and check the J4 harness from the KiCad copper
+  connectivity and the connector's circuit numbers: J4.1 = `OUT3`, J4.2 = `OUT2`,
+  J4.3 = `OUT4`, J4.4 = `OUT1`. Never wire J4 from the legend.
+- The V2 J4 harness was first wired from the legend. **The owner has since rewired it to match
+  the copper** (Molex circuit colours: brown J4.1 → OUT3, yellow J4.2 → OUT2, white J4.3 → OUT4,
+  green J4.4 → OUT1). Its continuity is not yet recorded.
+- **The previous motor-direction results were obtained with the earlier (legend-wired)
+  harness**, which reversed each motor's output pair. RevB's direction constants and the left
+  encoder negation (`3292ff0`) were set against that wiring. If nothing else changed, the
+  correction reverses both motors' rotation for a given command, so RevB "forward" may now turn
+  the wheels backward while the encoder signs are unchanged. That would make closed-loop `m`
+  commands a positive-feedback runaway.
+- No polarity convention is established for the corrected harness. The PCB nets fix which motor
+  pin goes high (IN1 high → `OUT1` → J1.6; IN4 high → `OUT4` → J2.1), but which way the wheel
+  then turns depends on the motor and its cable. **Motor direction and encoder feedback must be
+  re-verified before any closed-loop operation** (check 8). Do not reverse encoder signs or
+  direction constants merely because the J4 wires were corrected. Firmware changes, if the
+  results require them, are a separately authorized step.
+- The [Motor power isolation rule](#motor-power-isolation-rule) applies unchanged, and RevA
+  firmware remains incompatible with PCB RevA.
+
+See `docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md` §8.3 and §9.5 (approved Revision 1) for the
+analysis.
 
 ## Why RevA firmware is unsafe on PCB RevA
 
@@ -98,14 +126,16 @@ the first powered rotation:
    pin and not reversed (otherwise 5V/GND land on signal pins).
 4. **Harness continuity and order:**
    - J3.1–4 → L298N IN1–IN4;
-   - J4.4/J4.2 → OUT1/OUT2 and J4.1/J4.3 → OUT3/OUT4;
+   - J4.4/J4.2 → OUT1/OUT2 and J4.1/J4.3 → OUT3/OUT4 (KiCad copper; do **not** use the J4
+     silkscreen legend). The V2 harness has been rewired to this mapping by the owner;
+     continuity is still to be recorded;
    - J6.1 → L298N +5V, J6.2 → GND, J6.3 → +12V;
    - J1/J2 motor leads, encoder A/B, VCC and GND.
-5. **L298N configuration:** ENA/ENB jumpers installed (RevB assumes it). The on-module
-   5 V regulator-enable jumper state is also unrecorded. If it is installed, the module's
-   regulator back-feeds `+5V_LOGIC` and the Nano 5 V rail (EBR-00 CD-024). Establish the
-   intended state from the design record before power-up. Also unrecorded: whether the
-   module has input pull-downs.
+5. **L298N configuration:** ENA/ENB jumpers installed (RevB assumes it) and the on-module
+   5 V regulator-enable jumper (5V_Enable) **removed**: this is the owner-confirmed V2
+   configuration; confirm it at inspection. If 5V_Enable were installed, the module's
+   regulator would back-feed `+5V_LOGIC` and the Nano 5 V rail (EBR-00 CD-024). The module's
+   reference schematic (Handson Technology MDU-1049) shows no input pull-downs.
 6. **Power-up and reset states:** the PCB has no pull-downs on IN1–IN4 (EBR-00 CD-023).
    Whenever VMOT is present but RevB `setup()` is not running, the Nano does not drive the
    L298N inputs:
@@ -116,11 +146,16 @@ the first powered rotation:
    Motor power must stay isolated in all of these conditions. See
    [Motor power isolation rule](#motor-power-isolation-rule).
 7. **Encoder output type** (open-collector or push-pull) and correct pull-up behaviour.
-8. **Direction and count sign:** follow the bench procedure in `motor_nano/RevB/README.md`.
-   This is a separately authorized motor test, performed under the
-   [Motor power isolation rule](#motor-power-isolation-rule). With the wheels suspended as
-   an additional precaution, and with low raw PWM (`o`), each wheel must turn forward and
-   count up before `m` is ever used.
+8. **Wheel identity, direction and count sign:** a future, separately authorized motor test
+   (outline in `motor_nano/RevB/README.md`). It is performed only under the
+   [Motor power isolation rule](#motor-power-isolation-rule) and after the electrical safety
+   prerequisites in the hardware design document (§19.4: a suitable independent motor-power
+   isolation method, power-protection suitability) are established. Nothing in this file
+   authorizes running the motors now. Using low raw PWM (`o`), with the wheels suspended as an
+   additional precaution, the test establishes wheel identity, the physical direction produced
+   by each command sign, encoder identity and the encoder feedback sign, before `m` is ever
+   used. Earlier direction results were obtained with the previous (legend-wired) J4 harness
+   and do not qualify the corrected harness.
 
 ## Motor power isolation rule
 
@@ -140,7 +175,24 @@ READMEs and `docs/md/INSTALLATION_AND_SETUP.md` refer to it.
 4. **The RevB pin-map compatibility finding is not physical qualification.** Agreement
    between the firmware and the schematic does not show that the installed hardware is
    safe to energize.
+5. **Connectors are not switches.** Connect or disconnect J5, J6 or any other motor-power
+   connection only after the circuit has been de-energized (master switch open or battery
+   disconnected) and its safe state established. A stationary motor does not show that its
+   supply is off or carrying no current. Consider stored energy (PCB C5 470 µF and the
+   module's 220 µF bulk capacitor) and alternate paths: a back-driven motor feeds the L298N
+   supply through the module's flyback diodes, and `+5V_LOGIC` (J6.1, encoder supplies) stays
+   live from the Motor Nano's USB power. The Micro-Fit connectors are not load-break,
+   isolation-switching or emergency-stop devices. Never unplug one in response to a hazard.
+6. **The master switch is not an emergency stop.** It removes all battery power, including
+   the computers; it is not a qualified, independent emergency-stop mechanism. Because it
+   energizes the computers and the motor branch together, the as-built robot has no way to
+   apply motor power after RevB has started. A suitable independent motor-power isolation
+   method must therefore be established before powered motor commissioning (hardware design
+   document §19.4, DD-01).
 
-The hardware and electrical findings above feed the forthcoming V2 hardware/electrical design
-document. Until that document is approved, this file is the firmware-to-board
-compatibility record.
+The hardware and electrical findings above are incorporated in the approved V2 hardware and
+electrical design (`docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md`, Revision 1). That
+document is the authoritative hardware description; this file remains the firmware-to-board
+compatibility record and the home of the Motor power isolation rule. Approval of the design
+document is not physical verification or commissioning approval: the checks above remain
+outstanding.

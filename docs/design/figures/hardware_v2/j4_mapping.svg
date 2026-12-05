@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640" font-family="Helvetica, Arial, sans-serif" font-size="14">
+  <title>J4 L298 OUT: copper pads, erroneous silkscreen legend, previous and corrected H-J4 harness (Rev 1)</title>
+  <rect x="0" y="0" width="960" height="640" fill="#ffffff"/>
+
+  <!-- Panel A: PCB top view -->
+  <text x="20" y="30" font-size="17" font-weight="bold">A. PCB top view: copper per KiCad RevA (authoritative)</text>
+  <text x="20" y="50" fill="#555">Board coordinates in mm, y increases toward the board edge (down)</text>
+
+  <!-- printed legend reproduction -->
+  <rect x="60" y="70" width="340" height="78" fill="#fdf6d8" stroke="#b7950b"/>
+  <text x="70" y="90" font-size="12" fill="#7d6608">Silkscreen legend as printed: ERRONEOUS (y = 50.5 / 51.5)</text>
+  <text x="95" y="114" font-family="Courier New, monospace" font-size="16">OUT2</text>
+  <text x="185" y="114" font-family="Courier New, monospace" font-size="16">OUT3</text>
+  <text x="95" y="136" font-family="Courier New, monospace" font-size="16">OUT1</text>
+  <text x="185" y="136" font-family="Courier New, monospace" font-size="16">OUT4</text>
+
+  <!-- pads -->
+  <text x="60" y="190" font-size="12" fill="#555">inner row, y = 53.08</text>
+  <text x="60" y="290" font-size="12" fill="#555">edge row, y = 56.08</text>
+  <circle cx="130" cy="215" r="24" fill="#d4ac0d" stroke="#7d6608" stroke-width="2"/>
+  <text x="130" y="220" text-anchor="middle" font-weight="bold">4</text>
+  <text x="130" y="258" text-anchor="middle" font-family="Courier New, monospace">OUT1</text>
+  <circle cx="230" cy="215" r="24" fill="#d4ac0d" stroke="#7d6608" stroke-width="2"/>
+  <text x="230" y="220" text-anchor="middle" font-weight="bold">3</text>
+  <text x="230" y="258" text-anchor="middle" font-family="Courier New, monospace">OUT4</text>
+  <circle cx="130" cy="315" r="24" fill="#d4ac0d" stroke="#7d6608" stroke-width="2"/>
+  <text x="130" y="320" text-anchor="middle" font-weight="bold">2</text>
+  <text x="130" y="358" text-anchor="middle" font-family="Courier New, monospace">OUT2</text>
+  <rect x="206" y="291" width="48" height="48" fill="#d4ac0d" stroke="#7d6608" stroke-width="2"/>
+  <text x="230" y="320" text-anchor="middle" font-weight="bold">1</text>
+  <text x="230" y="358" text-anchor="middle" font-family="Courier New, monospace">OUT3</text>
+  <text x="130" y="385" text-anchor="middle" font-size="12" fill="#555">x = 50.5</text>
+  <text x="230" y="385" text-anchor="middle" font-size="12" fill="#555">x = 53.5</text>
+  <line x1="40" y1="400" x2="330" y2="400" stroke="#000" stroke-width="3"/>
+  <text x="185" y="418" text-anchor="middle" font-size="12">board edge (y = 65), connector opening faces this way</text>
+  <text x="300" y="235" font-size="12" fill="#c0392b">legend rows are</text>
+  <text x="300" y="251" font-size="12" fill="#c0392b">inverted vs pads</text>
+  <text x="300" y="267" font-size="12" fill="#c0392b">(DX-02): known</text>
+  <text x="300" y="283" font-size="12" fill="#c0392b">artwork defect</text>
+
+  <!-- Panel B: receptacle face -->
+  <text x="500" y="30" font-size="17" font-weight="bold">B. H-J4 receptacle, mating-face view</text>
+  <text x="500" y="50" fill="#555">Molex 2451320405, drawing 2014400088; latch at the bottom</text>
+  <rect x="580" y="80" width="240" height="220" rx="10" fill="#f2f3f4" stroke="#333" stroke-width="2"/>
+  <rect x="660" y="300" width="80" height="22" fill="#d5d8dc" stroke="#333"/>
+  <text x="700" y="316" text-anchor="middle" font-size="12">latch</text>
+  <rect x="615" y="110" width="70" height="70" fill="#f4d03f" stroke="#333"/>
+  <text x="650" y="145" text-anchor="middle" font-weight="bold">2</text>
+  <text x="650" y="170" text-anchor="middle" font-size="12">yellow</text>
+  <rect x="715" y="110" width="70" height="70" fill="#8b5a2b" stroke="#333"/>
+  <text x="750" y="145" text-anchor="middle" font-weight="bold" fill="#fff">1</text>
+  <text x="750" y="170" text-anchor="middle" font-size="12" fill="#fff">brown</text>
+  <rect x="615" y="210" width="70" height="70" fill="#27ae60" stroke="#333"/>
+  <text x="650" y="245" text-anchor="middle" font-weight="bold" fill="#fff">4</text>
+  <text x="650" y="270" text-anchor="middle" font-size="12" fill="#fff">green</text>
+  <rect x="715" y="210" width="70" height="70" fill="#ffffff" stroke="#333"/>
+  <text x="750" y="245" text-anchor="middle" font-weight="bold">3</text>
+  <text x="750" y="270" text-anchor="middle" font-size="12">white</text>
+  <text x="500" y="350" font-size="12" fill="#555">Colours per manufacturer drawing (1:1 cable, same colour both ends).</text>
+  <text x="500" y="366" font-size="12" fill="#555">Owner-confirmed as-built wiring uses these colours;</text>
+  <text x="500" y="382" font-size="12" fill="#555">the drawing is not a continuity measurement (VO-03).</text>
+
+  <!-- Panel C: termination table -->
+  <text x="20" y="455" font-size="17" font-weight="bold">C. L298N terminal for each H-J4 conductor</text>
+  <text x="20" y="478" font-weight="bold">J4 circuit / colour</text>
+  <text x="185" y="478" font-weight="bold">PCB net (copper)</text>
+  <text x="335" y="478" font-weight="bold">Legend read as pad map</text>
+  <text x="535" y="478" font-weight="bold">Previous harness</text>
+  <text x="725" y="478" font-weight="bold">Corrected harness</text>
+  <text x="535" y="494" font-size="12" fill="#555">HISTORICAL (2026-08-25 test)</text>
+  <text x="725" y="494" font-size="12" fill="#1e8449">OWNER-CONFIRMED AS-BUILT</text>
+  <text x="20" y="516">1 brown</text><text x="185" y="516">OUT3</text><text x="335" y="516" fill="#c0392b">OUT4</text><text x="535" y="516" fill="#7f8c8d">OUT4</text><text x="725" y="516" fill="#1e8449" font-weight="bold">OUT3</text>
+  <text x="20" y="536">2 yellow</text><text x="185" y="536">OUT2</text><text x="335" y="536" fill="#c0392b">OUT1</text><text x="535" y="536" fill="#7f8c8d">OUT1</text><text x="725" y="536" fill="#1e8449" font-weight="bold">OUT2</text>
+  <text x="20" y="556">3 white</text><text x="185" y="556">OUT4</text><text x="335" y="556" fill="#c0392b">OUT3</text><text x="535" y="556" fill="#7f8c8d">OUT3</text><text x="725" y="556" fill="#1e8449" font-weight="bold">OUT4</text>
+  <text x="20" y="576">4 green</text><text x="185" y="576">OUT1</text><text x="335" y="576" fill="#c0392b">OUT2</text><text x="535" y="576" fill="#7f8c8d">OUT2</text><text x="725" y="576" fill="#1e8449" font-weight="bold">OUT1</text>
+  <text x="20" y="604" font-size="12" fill="#333">The previous harness followed the legend: it reversed the output pair polarity within each channel (no bridge mixing).</text>
+  <text x="20" y="622" font-size="12" fill="#333">The corrected harness matches the copper. Motor direction and encoder sign must be re-verified before closed-loop operation (VO-06).</text>
+</svg>
