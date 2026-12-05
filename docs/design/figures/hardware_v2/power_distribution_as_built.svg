@@ -1,0 +1,286 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1200" viewBox="0 0 1500 1200" font-family="Helvetica, Arial, sans-serif">
+<title>BillieBot V2 as-built power distribution wiring diagram (Rev 1, owner-confirmed)</title>
+<rect x="0" y="0" width="1500" height="1200" rx="0" fill="#ffffff" stroke="none" stroke-width="0"/>
+<text x="20" y="32" font-size="18" text-anchor="start" fill="#000" font-weight="bold">BillieBot V2 — as-built power distribution (owner-confirmed, Rev 1). Conventional wiring diagram; not to scale.</text>
+<text x="20" y="54" font-size="12" text-anchor="start" fill="#444" font-weight="normal">Each terminal-block position is one electrical node: its side A and side B terminals are internally connected. No cross-position connection exists except the drawn jumpers.</text>
+<rect x="40" y="120" width="170" height="200" rx="4" fill="#fbfcfc" stroke="#000" stroke-width="1.5"/>
+<text x="125" y="142" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">BATTERY (HW-16)</text>
+<text x="125" y="160" font-size="12" text-anchor="middle" fill="#000" font-weight="normal">OVONIC 3S LiPo</text>
+<text x="125" y="176" font-size="11" text-anchor="middle" fill="#000" font-weight="normal">5000 mAh, 120C (advertised)</text>
+<text x="125" y="192" font-size="11" text-anchor="middle" fill="#000" font-weight="normal">11.1 V nom. / 12.6 V full</text>
+<line x1="70" y1="215" x2="70" y2="255" stroke="#000" stroke-width="2"/>
+<line x1="82" y1="225" x2="82" y2="245" stroke="#000" stroke-width="5"/>
+<line x1="82" y1="235" x2="110" y2="235" stroke="#000" stroke-width="1.5"/>
+<line x1="110" y1="215" x2="110" y2="255" stroke="#000" stroke-width="2"/>
+<line x1="122" y1="225" x2="122" y2="245" stroke="#000" stroke-width="5"/>
+<line x1="122" y1="235" x2="150" y2="235" stroke="#000" stroke-width="1.5"/>
+<line x1="150" y1="215" x2="150" y2="255" stroke="#000" stroke-width="2"/>
+<line x1="162" y1="225" x2="162" y2="245" stroke="#000" stroke-width="5"/>
+<text x="64" y="270" font-size="14" text-anchor="start" fill="#000" font-weight="normal">+</text>
+<text x="160" y="270" font-size="14" text-anchor="start" fill="#000" font-weight="normal">−</text>
+<text x="125" y="292" font-size="11" text-anchor="middle" fill="#000" font-weight="normal">XT60 → XT60 lead set</text>
+<text x="125" y="308" font-size="11" text-anchor="middle" fill="#000" font-weight="normal">(red / black 14 AWG)</text>
+<circle cx="210" cy="160" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="210" cy="260" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="380" y="123" font-size="12" text-anchor="middle" fill="#000" font-weight="bold">BLOCK #1 (2-pos, dual row)</text>
+<rect x="330" y="135" width="100" height="50" rx="4" fill="#fdedec" stroke="#000" stroke-width="1.5"/>
+<line x1="345" y1="160" x2="415" y2="160" stroke="#555" stroke-width="3"/>
+<circle cx="345" cy="160" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="345" y="150" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">1A</text>
+<circle cx="415" cy="160" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="415" y="150" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">1B</text>
+<rect x="330" y="235" width="100" height="50" rx="4" fill="#eaeded" stroke="#000" stroke-width="1.5"/>
+<line x1="345" y1="260" x2="415" y2="260" stroke="#555" stroke-width="3"/>
+<circle cx="345" cy="260" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="345" y="250" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">2A</text>
+<circle cx="415" cy="260" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="415" y="250" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">2B</text>
+<polyline points="216,160 339,160" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="272" y="152" font-size="9" text-anchor="middle" fill="#c0392b" font-weight="normal">BAT+ red 14 AWG</text>
+<polyline points="216,260 339,260" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="272" y="252" font-size="9" text-anchor="middle" fill="#000" font-weight="normal">BAT− black 14 AWG</text>
+<polyline points="421,160 520,160" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="475" y="152" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">red 16 AWG</text>
+<rect x="520" y="145" width="90" height="30" rx="4" fill="#fef9e7" stroke="#000" stroke-width="1.5"/>
+<line x1="515" y1="160" x2="615" y2="160" stroke="#000" stroke-width="1.5"/>
+<text x="565" y="136" font-size="12" text-anchor="middle" fill="#000" font-weight="bold">F_MAIN</text>
+<text x="565" y="72" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">12 A fast-blow, 5 × 20 mm glass,</text>
+<text x="565" y="85" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">inline screw holder; 250 VDC owner-reported</text>
+<text x="565" y="98" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">DC breaking capacity UNKNOWN</text>
+<text x="565" y="111" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">holder current rating UNKNOWN</text>
+<text x="750" y="123" font-size="12" text-anchor="middle" fill="#000" font-weight="bold">BLOCK #2 (4-pos, dual row)</text>
+<rect x="700" y="135" width="100" height="50" rx="4" fill="#fdedec" stroke="#000" stroke-width="1.5"/>
+<line x1="715" y1="160" x2="785" y2="160" stroke="#555" stroke-width="3"/>
+<circle cx="715" cy="160" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="715" y="150" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">1A</text>
+<circle cx="785" cy="160" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="785" y="150" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">1B</text>
+<rect x="700" y="205" width="100" height="50" rx="4" fill="#eaeded" stroke="#000" stroke-width="1.5"/>
+<line x1="715" y1="230" x2="785" y2="230" stroke="#555" stroke-width="3"/>
+<circle cx="715" cy="230" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="715" y="220" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">2A</text>
+<circle cx="785" cy="230" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="785" y="220" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">2B</text>
+<rect x="700" y="275" width="100" height="50" rx="4" fill="#fdedec" stroke="#000" stroke-width="1.5"/>
+<line x1="715" y1="300" x2="785" y2="300" stroke="#555" stroke-width="3"/>
+<circle cx="715" cy="300" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="715" y="290" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">3A</text>
+<circle cx="785" cy="300" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="785" y="290" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">3B</text>
+<rect x="700" y="345" width="100" height="50" rx="4" fill="#eaeded" stroke="#000" stroke-width="1.5"/>
+<line x1="715" y1="370" x2="785" y2="370" stroke="#555" stroke-width="3"/>
+<circle cx="715" cy="370" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="715" y="360" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">4A</text>
+<circle cx="785" cy="370" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="785" y="360" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">4B</text>
+<polyline points="610,160 709,160" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="655" y="152" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">red 16 AWG</text>
+<polyline points="421,260 470,260 470,230 709,230" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="585" y="222" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">black 14 AWG (negative bypasses fuse)</text>
+<polyline points="791,230 830,230 830,370 791,370" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="836" y="335" font-size="10" text-anchor="start" fill="#333" font-weight="normal">black 14 AWG</text>
+<text x="836" y="348" font-size="10" text-anchor="start" fill="#333" font-weight="normal">jumper 2B→4B</text>
+<rect x="930" y="120" width="270" height="250" rx="4" fill="#fbfcfc" stroke="#555" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="1065" y="140" font-size="12" text-anchor="middle" fill="#000" font-weight="bold">S_MASTER (illuminated toggle)</text>
+<text x="1065" y="156" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">supplier rating 12 VDC, 20 A; model UNVERIFIED</text>
+<circle cx="970" cy="200" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="970" y="188" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">IN</text>
+<circle cx="970" cy="300" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="970" y="324" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">OUT</text>
+<line x1="970" y1="206" x2="1005" y2="290" stroke="#000" stroke-width="2.5"/>
+<circle cx="970" cy="294" r="3" fill="#000"/>
+<text x="1030" y="342" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">SPST; opens the positive conductor only</text>
+<circle cx="1130" cy="300" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1092" y="304" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">LAMP GND</text>
+<circle cx="1130" cy="240" r="14" fill="#fff" stroke="#000" stroke-width="1.5" stroke-dasharray="3 2"/>
+<line x1="1120" y1="230" x2="1140" y2="250" stroke="#000" stroke-width="1.2"/>
+<line x1="1140" y1="230" x2="1120" y2="250" stroke="#000" stroke-width="1.2"/>
+<polyline points="1130,254 1130,294" fill="none" stroke="#555" stroke-width="1.2" stroke-dasharray="3 2" stroke-linejoin="round"/>
+<polyline points="1116,240 1050,240 1050,200 976,200" fill="none" stroke="#555" stroke-width="1.2" stroke-dasharray="3 2" stroke-linejoin="round"/>
+<text x="1065" y="174" font-size="10" text-anchor="middle" fill="#555" font-weight="normal">internal lamp circuit UNVERIFIED (dashed)</text>
+<text x="1030" y="358" font-size="10" text-anchor="middle" fill="#333" font-weight="normal">connections soldered (owner)</text>
+<polyline points="791,160 880,160 880,200 964,200" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="905" y="192" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">red 14</text>
+<polyline points="964,300 880,300 791,300" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="870" y="292" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">red 14 AWG</text>
+<polyline points="1130,306 1130,395 850,395 850,230 830,230" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="1010" y="389" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">black 14 AWG (lamp ground from 2B)</text>
+<circle cx="830" cy="230" r="4" fill="#000"/>
+<text x="290" y="538" font-size="12" text-anchor="start" fill="#000" font-weight="bold">BLOCK #3 — main distribution bus (12-pos, dual row). Odd positions = GND; even positions = VBAT_SW (switched, UNREGULATED battery voltage, 9–12.6 V class; owner name "12 V bus").</text>
+<text x="290" y="556" font-size="11" text-anchor="start" fill="#333" font-weight="normal">Side B: daisy-chained 18 AWG jumpers (red: 2→4→6→8→10→12; black: 1→3→5→7→9→11). Side A: incoming feeds and outgoing branches.</text>
+<rect x="290" y="650" width="80" height="80" rx="4" fill="#eaeded" stroke="#000" stroke-width="1.5"/>
+<line x1="330" y1="673" x2="330" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="330" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="330" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="352" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">1</text>
+<text x="316" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="316" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="385" y="650" width="80" height="80" rx="4" fill="#fdedec" stroke="#000" stroke-width="1.5"/>
+<line x1="425" y1="673" x2="425" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="425" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="425" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="447" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">2</text>
+<text x="411" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="411" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="480" y="650" width="80" height="80" rx="4" fill="#eaeded" stroke="#000" stroke-width="1.5"/>
+<line x1="520" y1="673" x2="520" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="520" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="520" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="542" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">3</text>
+<text x="506" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="506" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="575" y="650" width="80" height="80" rx="4" fill="#fdedec" stroke="#000" stroke-width="1.5"/>
+<line x1="615" y1="673" x2="615" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="615" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="615" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="637" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">4</text>
+<text x="601" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="601" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="670" y="650" width="80" height="80" rx="4" fill="#eaeded" stroke="#000" stroke-width="1.5"/>
+<line x1="710" y1="673" x2="710" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="710" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="710" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="732" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">5</text>
+<text x="696" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="696" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="765" y="650" width="80" height="80" rx="4" fill="#fdedec" stroke="#000" stroke-width="1.5"/>
+<line x1="805" y1="673" x2="805" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="805" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="805" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="827" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">6</text>
+<text x="791" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="791" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="860" y="650" width="80" height="80" rx="4" fill="#eaeded" stroke="#000" stroke-width="1.5"/>
+<line x1="900" y1="673" x2="900" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="900" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="900" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="922" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">7</text>
+<text x="886" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="886" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="955" y="650" width="80" height="80" rx="4" fill="#fdedec" stroke="#000" stroke-width="1.5"/>
+<line x1="995" y1="673" x2="995" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="995" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="995" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1017" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">8</text>
+<text x="981" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="981" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="1050" y="650" width="80" height="80" rx="4" fill="#eaeded" stroke="#000" stroke-width="1.5"/>
+<line x1="1090" y1="673" x2="1090" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="1090" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="1090" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1112" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">9</text>
+<text x="1076" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="1076" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="1145" y="650" width="80" height="80" rx="4" fill="#fdedec" stroke="#000" stroke-width="1.5"/>
+<line x1="1185" y1="673" x2="1185" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="1185" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="1185" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1207" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">10</text>
+<text x="1171" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="1171" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="1240" y="650" width="80" height="80" rx="4" fill="#eaeded" stroke="#000" stroke-width="1.5"/>
+<line x1="1280" y1="673" x2="1280" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="1280" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="1280" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1302" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">11</text>
+<text x="1266" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="1266" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<rect x="1335" y="650" width="80" height="80" rx="4" fill="#fdedec" stroke="#000" stroke-width="1.5"/>
+<line x1="1375" y1="673" x2="1375" y2="707" stroke="#555" stroke-width="3"/>
+<circle cx="1375" cy="667" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<circle cx="1375" cy="713" r="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1397" y="694" font-size="13" text-anchor="middle" fill="#000" font-weight="bold">12</text>
+<text x="1361" y="671" font-size="9" text-anchor="end" fill="#555" font-weight="normal">B</text>
+<text x="1361" y="717" font-size="9" text-anchor="end" fill="#555" font-weight="normal">A</text>
+<polyline points="425,661 425,598 615,598 615,661" fill="none" stroke="#c0392b" stroke-width="2" stroke-linejoin="round"/>
+<text x="520.0" y="591" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">red 18 AWG: I(2→4) = IJ+IG+ID+IM</text>
+<polyline points="615,661 615,598 805,598 805,661" fill="none" stroke="#c0392b" stroke-width="2" stroke-linejoin="round"/>
+<text x="710.0" y="591" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">red 18 AWG: I(4→6) = IG+ID+IM</text>
+<polyline points="805,661 805,598 995,598 995,661" fill="none" stroke="#c0392b" stroke-width="2" stroke-linejoin="round"/>
+<text x="900.0" y="591" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">red 18: I(6→8) = ID+IM</text>
+<polyline points="995,661 995,598 1185,598 1185,661" fill="none" stroke="#c0392b" stroke-width="2" stroke-linejoin="round"/>
+<text x="1090.0" y="591" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">red 18: I(8→10) = IM</text>
+<polyline points="1185,661 1185,598 1375,598 1375,661" fill="none" stroke="#c0392b" stroke-width="2" stroke-linejoin="round"/>
+<text x="1280.0" y="591" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">red 18: I(10→12) = IM</text>
+<polyline points="330,661 330,628 520,628 520,661" fill="none" stroke="#1b1b1b" stroke-width="2" stroke-linejoin="round"/>
+<polyline points="520,661 520,628 710,628 710,661" fill="none" stroke="#1b1b1b" stroke-width="2" stroke-linejoin="round"/>
+<polyline points="710,661 710,628 900,628 900,661" fill="none" stroke="#1b1b1b" stroke-width="2" stroke-linejoin="round"/>
+<polyline points="900,661 900,628 1090,628 1090,661" fill="none" stroke="#1b1b1b" stroke-width="2" stroke-linejoin="round"/>
+<polyline points="1090,661 1090,628 1280,628 1280,661" fill="none" stroke="#1b1b1b" stroke-width="2" stroke-linejoin="round"/>
+<text x="431" y="643" font-size="9" text-anchor="start" fill="#333" font-weight="normal">black 18 AWG</text>
+<text x="621" y="643" font-size="9" text-anchor="start" fill="#333" font-weight="normal">black 18 AWG</text>
+<text x="811" y="643" font-size="9" text-anchor="start" fill="#333" font-weight="normal">black 18 AWG</text>
+<text x="1001" y="643" font-size="9" text-anchor="start" fill="#333" font-weight="normal">black 18 AWG</text>
+<text x="1191" y="643" font-size="9" text-anchor="start" fill="#333" font-weight="normal">black 18 AWG</text>
+<text x="290" y="576" font-size="10" text-anchor="start" fill="#555" font-weight="normal">Crossings without a dot are not connected.</text>
+<polyline points="709,300 250,300 250,745 425,745 425,719" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="280" y="470" font-size="10" text-anchor="start" fill="#c0392b" font-weight="normal">red 14 AWG: 2.3A → 3.2A (switched +)</text>
+<polyline points="709,370 270,370 270,713 324,713" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="278" y="440" font-size="10" text-anchor="start" fill="#000" font-weight="normal">black 14 AWG: 2.4A → 3.1A</text>
+<polyline points="520,719 520,830" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="615,719 615,830" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="516" y="790" font-size="9" text-anchor="end" fill="#333" font-weight="normal">16 AWG</text>
+<text x="619" y="790" font-size="9" text-anchor="start" fill="#c0392b" font-weight="normal">16 AWG</text>
+<rect x="475" y="830" width="185" height="132" rx="4" fill="#f8f9f9" stroke="#000" stroke-width="1.5"/>
+<text x="567.5" y="848" font-size="12" text-anchor="middle" fill="#000" font-weight="bold">JETSON ORIN NANO DEV KIT</text>
+<text x="567.5" y="865" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">DC5525 male barrel (5.5 × 2.5 mm)</text>
+<text x="567.5" y="879" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">16 AWG, ≈ 0.8 ft (0.24 m)</text>
+<text x="567.5" y="893" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">no separate regulator</text>
+<text x="567.5" y="907" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">input range per NVIDIA:</text>
+<text x="567.5" y="921" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">to be confirmed (§6.8)</text>
+<text x="520" y="822" font-size="13" text-anchor="middle" fill="#000" font-weight="normal">−</text>
+<text x="615" y="822" font-size="13" text-anchor="middle" fill="#000" font-weight="normal">+</text>
+<polyline points="710,719 710,830" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="805,719 805,830" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="706" y="790" font-size="9" text-anchor="end" fill="#333" font-weight="normal">blk 18</text>
+<text x="809" y="790" font-size="9" text-anchor="start" fill="#c0392b" font-weight="normal">red 18</text>
+<rect x="665" y="830" width="185" height="132" rx="4" fill="#f8f9f9" stroke="#000" stroke-width="1.5"/>
+<text x="757.5" y="848" font-size="12" text-anchor="middle" fill="#000" font-weight="bold">GEEEKPI EP-0225 PD BOARD</text>
+<text x="757.5" y="865" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">3.5 × 1.35 mm male DC jack</text>
+<text x="757.5" y="879" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">18 AWG, 100 mm</text>
+<text x="757.5" y="893" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">input 9–24 V (mfr)</text>
+<text x="757.5" y="907" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">USB-C → Raspberry Pi 5</text>
+<text x="757.5" y="921" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">5.1 V @ 5 A rating</text>
+<text x="710" y="822" font-size="13" text-anchor="middle" fill="#000" font-weight="normal">−</text>
+<text x="805" y="822" font-size="13" text-anchor="middle" fill="#000" font-weight="normal">+</text>
+<polyline points="900,719 900,830" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="995,719 995,830" fill="none" stroke="#c0392b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="896" y="790" font-size="9" text-anchor="end" fill="#333" font-weight="normal">blk 18</text>
+<text x="999" y="790" font-size="9" text-anchor="start" fill="#c0392b" font-weight="normal">red 18</text>
+<rect x="855" y="830" width="185" height="132" rx="4" fill="#f8f9f9" stroke="#000" stroke-width="1.5"/>
+<text x="947.5" y="848" font-size="12" text-anchor="middle" fill="#000" font-weight="bold">SENSOR NANO DIVIDER</text>
+<text x="947.5" y="865" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">perfboard rows 2 (GND) / 1 (+)</text>
+<text x="947.5" y="879" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">18 AWG, 220 mm</text>
+<text x="947.5" y="893" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">R1 46.73 kΩ / R2 9.94 kΩ</text>
+<text x="947.5" y="907" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">≈ 0.16–0.22 mA</text>
+<text x="947.5" y="921" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">see Figure E2</text>
+<text x="900" y="822" font-size="13" text-anchor="middle" fill="#000" font-weight="normal">−</text>
+<text x="995" y="822" font-size="13" text-anchor="middle" fill="#000" font-weight="normal">+</text>
+<text x="1090" y="760" font-size="10" text-anchor="middle" fill="#555" font-weight="normal">unused</text>
+<text x="1090" y="773" font-size="9" text-anchor="middle" fill="#555" font-weight="normal">(no conductor)</text>
+<text x="1185" y="760" font-size="10" text-anchor="middle" fill="#555" font-weight="normal">unused</text>
+<text x="1185" y="773" font-size="9" text-anchor="middle" fill="#555" font-weight="normal">(no conductor)</text>
+<polyline points="1280,719 1280,830" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/>
+<polyline points="1375,719 1375,830" fill="none" stroke="#1b1b1b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="1276" y="790" font-size="9" text-anchor="end" fill="#333" font-weight="normal">blk 18</text>
+<text x="1379" y="790" font-size="9" text-anchor="start" fill="#333" font-weight="normal">blk 18 (+)</text>
+<rect x="1235" y="830" width="185" height="132" rx="4" fill="#f8f9f9" stroke="#000" stroke-width="1.5"/>
+<text x="1327.5" y="848" font-size="12" text-anchor="middle" fill="#000" font-weight="bold">MOTOR PCB RevA J5</text>
+<text x="1327.5" y="865" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">Molex Micro-Fit 3.0, 2-circuit</text>
+<text x="1327.5" y="879" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">12A → J5.1 (+12V net)</text>
+<text x="1327.5" y="893" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">11A → J5.2 (GND net)</text>
+<text x="1327.5" y="907" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">both conductors black 18 AWG:</text>
+<text x="1327.5" y="921" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">polarity by pin, not colour</text>
+<text x="1327.5" y="935" font-size="10" text-anchor="middle" fill="#000" font-weight="normal">→ J6.3 → L298N VS (motors)</text>
+<text x="1280" y="822" font-size="13" text-anchor="middle" fill="#000" font-weight="normal">−</text>
+<text x="1375" y="822" font-size="13" text-anchor="middle" fill="#000" font-weight="normal">+</text>
+<text x="1327.5" y="949" font-size="10" text-anchor="middle" fill="#c0392b" font-weight="normal">no branch fuse / motor cutoff</text>
+<text x="20" y="1000" font-size="13" text-anchor="start" fill="#000" font-weight="bold">Notes</text>
+<text x="20" y="1020" font-size="11" text-anchor="start" fill="#222" font-weight="normal">1. VBAT_SW is the system net name for the switched, unregulated battery voltage on Block #3 even positions. It is NOT a regulated 12 V rail. "+12V" remains the Motor Interconnect PCB net name only.</text>
+<text x="20" y="1038" font-size="11" text-anchor="start" fill="#222" font-weight="normal">2. Positive path: BAT+ → 1.1A/1.1B → F_MAIN → 2.1A/2.1B → S_MASTER → 2.3B/2.3A → 3.2A/3.2B → red jumpers. The master switch opens the positive conductor only; the ground return bypasses both fuse and switch.</text>
+<text x="20" y="1056" font-size="11" text-anchor="start" fill="#222" font-weight="normal">3. There are no branch fuses. F_MAIN (12 A) is the only overcurrent device between the battery and every load, including the 18 AWG jumpers and J5.</text>
+<text x="20" y="1074" font-size="11" text-anchor="start" fill="#222" font-weight="normal">4. The first jumper on each side (3.2B→3.4B and 3.3B→3.1B) carries the combined current of all branches. Ground-side currents are nominal: part of the return can flow through USB and sensor grounds (§6.11).</text>
+<text x="20" y="1092" font-size="11" text-anchor="start" fill="#222" font-weight="normal">5. Ratings of the terminal strips, fuse holder and switch at 12.6 V DC, and the fuse DC breaking capacity, are UNKNOWN (verification obligations, Appendix A).</text>
+<text x="20" y="1110" font-size="11" text-anchor="start" fill="#222" font-weight="normal">6. Conductor colours, gauges and lengths are as described by the owner; lengths not given are not drawn to scale and are not assumed here. Owner description, not a continuity measurement.</text>
+<text x="20" y="1128" font-size="11" text-anchor="start" fill="#222" font-weight="normal">Line key: red = positive conductor (red insulation); black = ground conductor; black with "(+)" = positive conductor with black insulation; dashed = unverified internal circuit.</text>
+</svg>
