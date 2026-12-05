@@ -1,16 +1,21 @@
 # BillieBot V2 — Hardware and Electrical Design
 
-**Status: Revision 1 — Revised Draft for Final Owner Review**
+**Status: Revision 1 — Approved Hardware and Electrical Design** (owner approval, 2026-12-05; PR #61)
 
-> **This is a revised draft, not an approved design.** Revision 1 integrates the owner-confirmed
-> as-built configuration, the owner's disposition of the Revision 0 findings, design decision
-> **DD-01** and the independent review actions HR-01 to HR-12. The owner has decided to
-> **retain the as-built V2 hardware**; this document describes it, records its limitations and
-> lists the verification that remains. It is not a redesign.
+> Revision 1 is approved by the owner as the authoritative description of the BillieBot V2 hardware
+> and electrical design, following resolution of the final independent engineering review actions
+> HRF-01 through HRF-06. Approval establishes the documented hardware baseline and authorizes its use
+> as the basis for the V2 system and software design. It does **not** establish physical
+> verification, electrical qualification, commissioning approval or authorization to energize or
+> operate the hardware. Outstanding verification obligations (Appendix A) and applicable safety
+> prerequisites (§19.4) remain binding.
 >
-> Approval of this document, when it comes, approves a design description. It is **not**
-> commissioning approval. Nothing here authorizes energizing hardware, flashing firmware, changing
-> configuration or modifying the PCB. The **Motor power isolation rule** in
+> Revision 1 integrates the owner-confirmed as-built configuration, the owner's disposition of the
+> Revision 0 findings, design decision **DD-01** and the independent review actions HR-01 to HR-12
+> and HRF-01 to HRF-06. The owner has decided to **retain the as-built V2 hardware**; this document
+> describes it, records its limitations and lists the verification that remains. It is not a
+> redesign. Nothing here authorizes energizing hardware, flashing firmware, changing configuration
+> or modifying the PCB. The **Motor power isolation rule** in
 > [`firmware/README.md`](../../firmware/README.md#motor-power-isolation-rule) remains in force.
 
 ---
@@ -56,14 +61,15 @@
 | Field | Value |
 |---|---|
 | Document | `docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md` |
-| Revision | **1 — Revised Draft for Final Owner Review** (not approved) |
-| Date | 2026-12-05 |
+| Revision | **1 — Approved Hardware and Electrical Design** |
+| Date | 2026-12-05 (approved) |
 | Repository baseline | `main` at `284df1e` (PR #60 merged); Revision 0 at `d532584` |
 | CAD-to-ROS baseline | tag `billiebot-cad-ros-baseline-v1.0.0` → `96348de`; Onshape "BillieBot – ROS Geometry Mass Baseline V2.1"; guard mode `ebr-strict` (all unchanged) |
 | PCB | Motor Interconnect PCB **RevA** (KiCad 10.0.5 source in [`hardware/electrical/motor_interconnect_pcb/RevA/`](../../hardware/electrical/motor_interconnect_pcb/RevA/README.md)); owner-confirmed installed |
 | Firmware | Motor Nano **RevB** family ([`firmware/motor_nano/RevB/`](../../firmware/motor_nano/RevB/README.md)); Sensor Nano [`firmware/sensor_nano/sensor_nano.ino`](../../firmware/sensor_nano/README.md) |
 | Supersedes | Revision 0. The V1 documents (`docs/md/BillieBot_System_Design.md`, the V1 wiring PDFs) remain **Historical** inputs; they are neither archived nor modified |
-| Approval | **None.** Final owner review follows. Approval of the design is not commissioning approval |
+| Approval | **Approved by the owner on 2026-12-05**, under the owner's conditional authorization (Prompt 2C), after resolution of the final independent review actions HRF-01 to HRF-06; recorded and merged through PR #61. This is the owner's document approval; it is not an independent GitHub reviewer approval |
+| Approval scope | The authoritative description of the V2 hardware and electrical design and the basis for the V2 system and software design. **Not** physical verification, electrical qualification, commissioning approval, or authorization to energize or operate the hardware. Appendix A obligations and the §19.4 prerequisites remain open and binding |
 
 ### 1.2 Scope
 
@@ -142,7 +148,8 @@ it becomes a discrepancy (§22).
 | Rev | Date | Change |
 |---|---|---|
 | 0 | 2026-12-01 | First draft for owner review (`d532584`) |
-| 1 | 2026-12-05 | Owner-confirmed as-built configuration integrated: battery, three-block power distribution (`VBAT_SW`), fuse and switch, Jetson and GeeekPi supplies, host allocation (both Nanos on the Jetson), Sensor Nano circuit (rows 1–5, schematic, 30-pin table), corrected J4 harness, L298N reference module and jumper states, motor identification (JGA25-371 DC12V130RPM). DD-01 applied. Power budget rebuilt per branch with scenarios and cumulative bus-jumper currents. HR-01 to HR-12 addressed. Appendix A questionnaire replaced by verification obligations. Out-of-scope hardware removed. New figures E1 (power distribution) and E2 (Sensor Nano schematic); S3 (J4) revised |
+| 1 (draft) | 2026-12-05 | Revised draft for final owner review (`d8012d7`). Owner-confirmed as-built configuration integrated: battery, three-block power distribution (`VBAT_SW`), fuse and switch, Jetson and GeeekPi supplies, host allocation (both Nanos on the Jetson), Sensor Nano circuit (rows 1–5, schematic, 30-pin table), corrected J4 harness, L298N reference module and jumper states, motor identification (JGA25-371 DC12V130RPM). DD-01 applied. Power budget rebuilt per branch with scenarios and cumulative bus-jumper currents. HR-01 to HR-12 addressed. Appendix A questionnaire replaced by verification obligations. Out-of-scope hardware removed. New figures E1 (power distribution) and E2 (Sensor Nano schematic); S3 (J4) revised |
+| 1 (approved) | 2026-12-05 | Final independent review actions HRF-01 to HRF-06 resolved: motor-isolation and connector-handling instructions (Figure 18 revised); protection prerequisites apply to battery-powered bench tests; F1 current excludes the Motor Nano's own consumption; combined stress scenario S7 and switch-lamp current; Sensor Nano partial-power and fault-detection limits; inventory, battery-voltage, ERC/DRC, internal-reference, §24 and firmware README consistency corrections. **Approved by the owner** (PR #61). The revision number is retained: these corrections complete the first approved release |
 
 ---
 
@@ -2500,6 +2507,7 @@ motion limits are safe or achievable.
 | EV-14 | `+5V_LOGIC` under load; distribution drops; currents | — | — | **Not performed** | VO-16, VO-19, VO-20 |
 | EV-15 | IMU orientation | — | — | **Not performed** | VO-25 |
 | EV-16 | Software regression at the baseline | Repository consistency, not hardware | 2026-12-01 | Verified (software); not rerun for this documentation-only revision | EBR-CA closeout |
+| EV-17 | Owner approval of this document | Approval of the design description only (§1.1); not physical verification | 2026-12-05 | Approved (document) | PR #61 |
 
 ---
 
@@ -2941,4 +2949,4 @@ V<sub>F1</sub> = 66.6 mA × 0.50 Ω = 33 mV to 78.6 mA × 1.17 Ω = 92 mV. `+5V_
 
 ---
 
-*End of Revision 1 — Revised Draft for Final Owner Review.*
+*End of Revision 1 — Approved Hardware and Electrical Design.*

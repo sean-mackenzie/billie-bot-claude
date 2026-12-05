@@ -87,7 +87,7 @@ also still to be confirmed physically.
 - The [Motor power isolation rule](#motor-power-isolation-rule) applies unchanged, and RevA
   firmware remains incompatible with PCB RevA.
 
-See `docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md` §8.3 and §9.5 (draft) for the
+See `docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md` §8.3 and §9.5 (approved Revision 1) for the
 analysis.
 
 ## Why RevA firmware is unsafe on PCB RevA
@@ -190,6 +190,9 @@ READMEs and `docs/md/INSTALLATION_AND_SETUP.md` refer to it.
    method must therefore be established before powered motor commissioning (hardware design
    document §19.4, DD-01).
 
-The hardware and electrical findings above feed the V2 hardware and electrical design
-document (`docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md`, in draft). Until that
-document is approved, this file is the firmware-to-board compatibility record.
+The hardware and electrical findings above are incorporated in the approved V2 hardware and
+electrical design (`docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md`, Revision 1). That
+document is the authoritative hardware description; this file remains the firmware-to-board
+compatibility record and the home of the Motor power isolation rule. Approval of the design
+document is not physical verification or commissioning approval: the checks above remain
+outstanding.
