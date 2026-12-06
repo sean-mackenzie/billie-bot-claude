@@ -107,17 +107,18 @@ def sw11():
         ("Dog state stale", "supervisor: condition C12", 1.0, 0.17, BLUE),
         ("Operator link lost", "supervisor: condition C1", T_HB, 0.17, BLUE),
     ]
-    W, H = 980, 540
-    s = Svg(W, H, "Figure SW-11: layered command time-outs and worst-case response",
-            "Bar chart of the worst-case time from each failure to a zero motor command, with the "
+    W, H = 980, 560
+    s = Svg(W, H, "Figure SW-11: layered command time-outs and estimated response",
+            "Bar chart of the estimated time from each failure to a zero motor command (conditional "
+            "analytical estimates, not worst-case bounds or stopping times), with the "
             "ordering of command freshness 0.25 s, lease validity 0.30 s and firmware auto-stop 0.50 s.")
     x0, x1, y0 = 300, 860, 96
     tmax = 2.4
     sx = (x1 - x0) / tmax
     rh = 40
-    s.text(20, 28, "Figure SW-11 — Layered command time-outs and worst-case response", 15, weight="bold")
-    s.text(20, 48, "Time from the event to a zero command at the firmware. Proposed design; host-side values "
-                   "provisional; nothing measured.", 12, GRAY)
+    s.text(20, 28, "Figure SW-11 — Layered command time-outs and estimated response", 15, weight="bold")
+    s.text(20, 48, "Conditional analytical estimates of the time from the event to a zero command at the firmware "
+                   "(sums of nominal periods). Not worst-case bounds; not stopping times.", 12, GRAY)
     ybot = y0 + rh * len(rows)
     for t in [0, 0.5, 1.0, 1.5, 2.0]:
         s.line(x0 + t * sx, y0 - 6, x0 + t * sx, ybot + 4, LIGHT, 1)
@@ -158,6 +159,8 @@ def sw11():
                         "running, bridge inputs undriven, HF-06).", 12, RED)
     s.text(20, yn + 36, "Braking distance after the zero command is not included and is not known. Network and "
                         "browser latency before the request reaches the Jetson is not included.", 12, GRAY)
+    s.text(20, yn + 54, "Distances are travelled before the zero command only. Serial blocking, scheduling jitter "
+                        "and message delay can lengthen every bar (section 23.8).", 12, GRAY)
     return s.save("sw11_command_timing.svg")
 
 
@@ -176,7 +179,8 @@ def sw22():
     FOV_DET = 38.9                                      # derived (section 18.6)
     Z_MIN = 0.34                                        # derived minimum depth from the camera
     R_CIRC = 0.311
-    W, H = 980, 790
+    BILLIE_STAND, BILLIE_LIE, BILLIE_BODY = 0.254, 0.127, 0.406   # approximate owner measurements
+    W, H = 980, 810
     s = Svg(W, H, "Figure SW-22: sensor coverage and blind regions",
             "Side view and plan view, to scale, of the lidar scan plane 0.252 m above the floor, the stereo "
             "depth field and the detector field, with the regions in which a low object is not sensed.")
@@ -229,7 +233,15 @@ def sw22():
     s.text(46, Z(LIDAR_Z) + 30, "not seen by the lidar,", 11, GRAY)
     s.text(46, Z(LIDAR_Z) + 43, "all around the robot", 11, GRAY)
     s.text(X(1.36), Z(0.455), "stereo depth field (conditional source)", 11, BLUE, "middle", halo=True)
-    s.text(X(1.25), Z(0.10), "detector field: class dog only", 11, GREEN, "middle", halo=True)
+    # Billie, approximate owner measurements, side-on
+    s.rect(X(0.70), Z(BILLIE_STAND), BILLIE_BODY * k, BILLIE_STAND * k, "none", PURPLE, 1.4, 1.0, 6, "5 3")
+    s.text(X(0.70 + BILLIE_BODY / 2), Z(0.17), "Billie standing", 11, PURPLE, "middle", "bold", halo=True)
+    s.text(X(0.70 + BILLIE_BODY / 2), Z(0.17) + 13, "back ≈ 0.254 m (approx.)", 10.5, PURPLE, "middle", halo=True)
+    s.text(X(0.70 + BILLIE_BODY / 2), Z(0.17) + 26, "at the plane: not assured", 10.5, PURPLE, "middle", halo=True)
+    s.rect(X(1.18), Z(BILLIE_LIE), BILLIE_BODY * k, BILLIE_LIE * k, "none", PURPLE, 1.4, 1.0, 6, "5 3")
+    s.text(X(1.18 + BILLIE_BODY / 2), Z(0.075), "Billie lying ≈ 0.127 m", 10.5, PURPLE, "middle", "bold", halo=True)
+    s.text(X(1.18 + BILLIE_BODY / 2), Z(0.075) + 13, "below the plane", 10.5, PURPLE, "middle", halo=True)
+    s.text(X(1.40), Z(0.20), "detector field: class dog only", 11, GREEN, "middle", halo=True)
     for xv in [0.0, 0.5, 1.0, 1.5]:
         s.line(X(xv), oy, X(xv), oy + 6, INK, 1)
         s.text(X(xv), oy + 20, f"{xv:.1f} m", 11, GRAY, "middle")
@@ -287,6 +299,8 @@ def sw22():
     s.text(PX(-0.80), yb - 8, "0.5 m", 11, INK, "middle")
     s.text(20, by + bh + 22, "Regions B, C and D are blind for any object lower than 0.252 m. Objects that reach "
                              "the scan plane are seen by the lidar in every direction.", 12)
+    s.text(20, by + bh + 40, "Billie (approximate owner measurements): standing back ≈ 0.254 m, within posture and "
+                             "mounting variation of the plane, so intersection is not assumed; lying ≈ 0.127 m.", 12)
     return s.save("sw22_sensor_coverage.svg")
 
 
@@ -385,7 +399,7 @@ def sw38():
     N_CAND = 16
     FOV_DET = 38.9
     FP = (-0.040, 0.281, 0.168)          # footprint x rear, x front, half width
-    Wd, Hd = 980, 800
+    Wd, Hd = 980, 816
     k = 108.0
     cx, cy = 400.0, 400.0
     P = lambda x, y: (cx + x * k, cy - y * k)
@@ -455,9 +469,10 @@ def sw38():
 
     # dog estimate
     s.circle(cx, cy, 7, INK, INK, 1, 1.0)
-    s.add(f'<ellipse cx="{cx}" cy="{cy}" rx="{0.12 * k:.1f}" ry="{0.06 * k:.1f}" fill="none" stroke="{INK}" '
-          f'stroke-width="1" stroke-dasharray="3 2"/>')
+    s.add(f'<ellipse cx="{cx}" cy="{cy}" rx="{0.305 * k:.1f}" ry="{0.076 * k:.1f}" fill="none" stroke="{PURPLE}" '
+          f'stroke-width="1.2" stroke-dasharray="3 2"/>')
     s.text(cx, cy - 20, "dog position estimate", 11.5, INK, "middle", halo=True)
+    s.text(cx, cy + 22, "Billie ≈ 0.61 × 0.15 m (approx.)", 10, PURPLE, "middle", halo=True)
     # selected pose, current pose, path
     body(sxp, syp, hdg, BLUE, BLUE, 0.55)
     X, Y = P(sxp, syp)
@@ -503,6 +518,8 @@ def sw38():
                         "they do not guarantee a view or a clear floor.", 11.5, GRAY)
     s.text(180, yb + 14, "The goal is never the dog position and is not updated while the robot moves "
                          "(no pursuit). At most two repositionings per observation.", 11.5, GRAY)
+    s.text(180, yb + 30, "Line of sight ends at the keep-out radius: the dog and her keep-out are the target, not an "
+                         "obstacle. No feasible candidate means no motion.", 11.5, GRAY)
     return s.save("sw38_observation_pose.svg")
 
 

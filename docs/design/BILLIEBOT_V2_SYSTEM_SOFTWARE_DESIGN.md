@@ -1,6 +1,6 @@
 # BillieBot V2 — System and Software Design
 
-**Status: Revision 0 — Draft for Owner Review** (proposed design; not approved, not implemented, not verified, not qualified)
+**Status: Revision 1 — Revised Draft for Independent Review and Owner Review** (proposed design; not approved, not implemented, not verified, not qualified)
 
 > This document proposes the BillieBot V2 system and software design. It is a **design and
 > documentation deliverable only**. Nothing in it has been implemented, built, deployed, tested on
@@ -78,16 +78,17 @@
 | Field | Value |
 |---|---|
 | Document | `docs/design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md` |
-| Revision | **0 — Draft for Owner Review** |
-| Date | 2026-12-05 |
-| Assignment | Engineering Baseline Refresh (EBR) Prompt 3 |
+| Revision | **1 — Revised Draft for Independent Review and Owner Review** |
+| Date | 2026-12-06 (Revision 0: 2026-12-05) |
+| Assignment | Engineering Baseline Refresh (EBR) Prompt 3; revised under Prompt 3B (owner dispositions of the independent review, §3.4) |
+| Revision baseline | Revision 0 draft commit `044ff641687d90dcaed87c49a8e91d31f161668a` on branch `ebr/v2-system-software-design` (draft PR #62). Revision 1 is a targeted revision of that draft, not a regeneration |
 | Source-inspection commit | `d85090dff6fcf5b85a97d888ebbfbef2354b5efe` (`main`, identical to `origin/main`, clean working tree when inspected). All "AS IMPLEMENTED" statements and all file/line citations refer to this commit |
 | Hardware baseline | [`BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md`](BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md), Revision 1 — Approved (approval commit `5b1fc48`, merged by PR #61 at `d85090d`). Cited here as **HW §n** |
 | CAD-to-ROS baseline | tag `billiebot-cad-ros-baseline-v1.0.0` → `96348de`; guard mode `ebr-strict`; 18 protected operational files (§16.6) |
 | Firmware inspected | Motor Nano **RevB** source `firmware/motor_nano/RevB/ROSArduinoBridge/`; Sensor Nano `firmware/sensor_nano/sensor_nano.ino`. The firmware build installed on the Motor Nano is **not established** (VO-01) |
 | Figures | Inline Mermaid; SVG figures and their editable source in [`figures/software_v2/`](figures/software_v2/) |
 | Supersedes | Nothing. The V1 documents under `docs/md/` and the Pre-Hardware Integration Plan Rev 2 remain historical reference inputs; they are neither modified nor archived by this work |
-| Approval | **None.** Draft for independent engineering review and owner review |
+| Approval | **None.** Revised draft for independent engineering review and owner review. The owner dispositions recorded in §3.4 settle review findings; they do not approve this document |
 
 ### 1.2 What this revision is and is not
 
@@ -123,6 +124,7 @@ well-evidenced and still unverified.
 | **[APP]** | Approved | Established by the approved hardware design, the approved CAD baseline or an accepted owner decision |
 | **[IMP]** | As implemented | Present in source or committed configuration at the inspection commit. Says nothing about correctness or about what runs on the robot |
 | **[HIS]** | Historically demonstrated | Shown by a recorded test, valid only for the tested hardware and software configuration |
+| **[OWN]** | Owner-reported | A measurement or observation reported by the owner whose primary record (raw data, manifest, report) is not in the repository. Used as stated, with its provenance; never upgraded to [HIS] |
 | **[DER]** | Analytically derived | Computed in this document from stated inputs; not a measurement |
 | **[PRO]** | Proposed | Design proposed here; awaiting review and approval; not implemented |
 | **[PRV]** | Provisional | A value placed to make the design concrete. Not an acceptance value; needs characterization before use |
@@ -164,7 +166,10 @@ under `billiebot_ws/src/`; that prefix is omitted in running text after first us
 | `FLT-…` | Software fault conditions | §23.6 |
 | `DG-nn` | Degraded-operation cases | §29.3 |
 | `IG-nnn` | Implementation gaps (temporary, for Prompt 4) | §35 |
-| `TD-nn`, `PC-nn`, `OQ-nn`, `DB-nn`, `ERR-HW-01` | Technical decisions resolved here; proposed choices awaiting approval; consequential owner questions; design blockers; hardware-document erratum | §36 |
+| `TD-nn`, `PC-nn`, `OQ-nn`, `DB-nn`, `ERR-HW-01`, `ERR-HW-02` | Technical decisions resolved here; proposed design choices and their dispositions; owner questions and their resolutions; design blockers; hardware-document errata (Figure 18; battery evidence) | §36 |
+| `SR-nn` | Findings of the independent review of Revision 0, with the owner's dispositions | §3.4 |
+| `DFR-nn` | Deferred engineering refinements (not initial V2 requirements) | §36.9 |
+| `PQR` | Physical qualification record (the versioned record that connects physical qualification to motion authorization) | §23.9 |
 | `SC-nn`, `MV-01` | Characterization needs created by this design; the end-to-end mission validation scenario | §36.5, §32.6 |
 | `Figure SW-nn` | Figures of this document | Appendix B |
 
@@ -217,7 +222,8 @@ limitations; design consequences; outstanding characterization.
 
 | Rev | Date | Change |
 |---|---|---|
-| 0 | 2026-12-05 | First draft for independent engineering review and owner review |
+| 0 | 2026-12-05 | First draft for independent engineering review and owner review (commit `044ff64`) |
+| 1 | 2026-12-06 | Prompt 3B targeted revision. Battery evidence reconciled (measured historical error ≈ +0.19 V / +1.7 % distinguished from the hypothetical +15.1 % nominal-configuration bias; ERR-HW-02 proposed). Owner dispositions of SR-01 to SR-12, PC-01 to PC-11 and OQ-01 to OQ-06 incorporated (§3.4): physical qualification record and activity-specific commissioning permissions; battery calibration as a motion precondition and removal of the 10 s invalid-data allowance; relaxed connectivity-based supervision; lease limitations stated; timing estimates classified; Billie's approximate dimensions; observation-pose consistency corrections; mission cancellation revokes motion authority first; override expiry during operation; dependency closures recomputed; `STATIONARY` redefined; conservative degraded-operation policy. Deferred refinements registered (§36.9). Full-document consistency review |
 
 ---
 
@@ -250,7 +256,7 @@ This document defines the system and software that would do so: requirements (§
 | Barking-episode and loud-noise detection | §20 |
 | Deterministic multimodal observation fusion; basic motion classification | §21 |
 | Selective observation-pose selection and repositioning; passive stationary monitoring | §22 |
-| Active operator supervision; mission cancellation; explicit mission outcomes | §22, §25 |
+| Connectivity-based operator supervision with the owner nearby; mission cancellation; explicit mission outcomes | §22, §25 |
 | Independent software safety supervision | §23 |
 | Structured persistence and automated daily reporting | §24 |
 | Health monitoring and diagnostics | §29 |
@@ -275,7 +281,7 @@ depend on any of them (V2-SYS-010, V2-SYS-015).
 | Behavioural intervention, speech, audio playback, treat dispensing | `Speak`, `DispenseTreat`, `speaker_node`, `Retreat` are excluded (§10.4) |
 | Behaviour AI, reinforcement learning, custom multimodal models | No placeholders are designed (§8.6) |
 | Operational retention of raw audio, video, thermal frames or image snapshots | Snapshot path removed; engineering capture is a separate controlled mode (§24.10) |
-| Unsupervised missions for initial acceptance | Supervision session is a motion precondition (§23, §25) |
+| Unattended or unsupervised missions | A supervision session with a live connection to the operator workstation is a motion precondition (§23, §25.4) |
 | Docking, charging, mandatory return-to-home | Not designed |
 | Comprehensive web dashboards; cloud control; external AI services | The operator console is a single local page (§25) |
 | Excluded hardware: Pi Camera Module 3 NoIR, speaker, amplifier, treat dispenser | `noir_cam_node`, `speaker_node`, `speak_server`, `dispense_treat_server` are not part of any operational profile |
@@ -285,13 +291,13 @@ depend on any of them (V2-SYS-010, V2-SYS-015).
 | ID | Assumption | Status | If false |
 |---|---|---|---|
 | AS-01 | One dog lives in the operating environment | [APP] V2D-MD-03 | Multiple-detection handling flags ambiguity (§21.5); reports are marked |
-| AS-02 | Missions run with an operator actively supervising | [APP] V2D-AD-05 | Not permitted for initial acceptance |
+| AS-02 | Missions run only while the owner is physically nearby and supervising, by direct observation of the robot, telemetry (Foxglove, the console) or both. The software does not verify presence or attention; it verifies only the connection to the operator workstation (§25.4) | [APP] V2D-AD-05 as clarified by OQ-02 (§3.4) | Operation without a nearby supervisor is outside the operating concept and not permitted |
 | AS-03 | Jetson and Pi communicate over the external Wi-Fi router only; there is no wired link | [APP] HW §16 | — |
 | AS-04 | The Jetson runs Ubuntu 22.04 (JetPack 6) with native ROS 2 Humble; the Pi 5 runs ROS 2 Humble inside an Ubuntu 22.04 container | [UNV] documented in `docs/md/INSTALLATION_AND_SETUP.md`; installed state not established | §28.2, §30 |
 | AS-05 | The operating environment is a single-level indoor residence with a 2-D occupancy map | [UNV] | Navigation design assumes planar motion |
-| AS-06 | The operator workstation has a current web browser on the robot's local network | [PRO] OQ-03 | Console delivery changes (§25.3) |
-| AS-07 | Billie's dimensions are unknown to the design | [N/P] OQ-01 | Coverage and standoff analyses are parametric (§17.7, §22.8) |
-| AS-08 | The local network is a private home network whose participants are trusted; DDS traffic and the console are not exposed beyond it | [UNV] | Message authentication and transport encryption, which V2 does not provide, would become necessary (§23.10, §25.3) |
+| AS-06 | The operator workstation is the owner's MacBook Pro, the sole intended workstation, with a current web browser on the robot's local network | [APP] OQ-03 (§3.4) | Console delivery changes (§25.3) |
+| AS-07 | Billie's approximate dimensions are the owner's measurements: standing height to back ≈ 254 mm (10 in), lying height ≈ 127 mm (5 in), body length ≈ 406 mm (16 in), body width ≈ 152 mm (6 in), nose-to-tail ≈ 610 mm (24 in) (P-ENV-01 to P-ENV-05) | [OWN] OQ-01 (§3.4); approximate, not qualified maximum dimensions | Coverage and standoff analyses remain parametric (§17.7, §22.8); more accurate measurements may replace these |
+| AS-08 | The local network is a controlled private home network whose participants are trusted, and the owner's MacBook Pro is the only operator workstation; DDS traffic and the console are not exposed beyond it | [UNV] operating assumption (SR-09, §3.4) | Message authentication and transport encryption, which V2 does not provide, would become necessary (§23.10, §25.3); additional hardening is a deferred refinement (DFR-05) |
 
 ### 2.5 Constraints inherited from the hardware design
 
@@ -306,7 +312,13 @@ constraints that shape the architecture most are:
 - **Closed-loop motor commands are blocked** until wheel identity, direction and encoder sign are
   verified with the corrected J4 harness [APP, HF-03, VO-06].
 - **The Sensor Nano is the sole battery measurement source** and measures pack voltage only
-  [APP, HF-08, HF-09, HF-11].
+  [APP, HF-08, HF-09, HF-11]. Its historical bench characterization showed an over-reading of
+  ≈ +0.19 V (≈ +1.7 %) with the characterized divider ratio; the often-quoted ≈ +15.1 % is a
+  **predicted** bias that the nominal constants would produce, not a measured error (§15.4). No
+  V2 battery calibration is accepted yet.
+- **Physical qualification is a record, not an inference** (§23.9): motor direction, encoder sign,
+  installed firmware, start-up behaviour and electrical prerequisites are established by physical
+  activities and recorded; successful software start-up establishes none of them.
 - **Opening a serial port resets a Nano** [APP, HF-06]; both Nanos use CH340 bridges that may be
   indistinguishable by USB identity (HF-07, VO-11).
 - **Nominal geometry**: wheel radius 0.034 m, wheel separation 0.310 m [APP]; 2000 counts per wheel
@@ -335,7 +347,7 @@ review), a permission (X) and a conditional capability (C).
 | V2D-AD-02 | A | Fixed sequential waypoint search | M | §22.5 | V2-MSN-005, -018 |
 | V2D-AD-03 | B | Select suitable observation poses; reposition only when justified | M | §22.7, §22.8 | V2-MSN-007, -008, -009 |
 | V2D-AD-04 | B | Passive stationary sensing, classification and structured logging | M | §22.6, §29.4 | V2-MSN-006; V2-OPS-005 |
-| V2D-AD-05 | A | Active operator supervision for initial V2 acceptance | M | §23.5, §25.4 | V2-SYS-009; V2-SAF-006, -009; V2-HMI-002 |
+| V2D-AD-05 | A | Active operator supervision for initial V2 acceptance | M | Realized as the connectivity-based supervision contract with the owner nearby (OQ-02 resolution, §3.4): §23.5, §25.4 | V2-SYS-009; V2-SAF-006, -009; V2-HMI-002 |
 | V2D-AD-06 | A | Stop at a suitable permitted location and return to idle after normal termination | M | §22.9 | V2-MSN-015, -016 |
 | V2D-PD-01 | A | Valid RGB dog detection is primary; thermal and audio are supporting evidence | M | §21.3 | V2-COG-003, -004 |
 | V2D-PD-02 | B | Thermal candidate detection plus spatial and temporal corroboration of RGB detections | M | §19, §21.3 | V2-PER-011, -012; V2-COG-005 |
@@ -358,7 +370,8 @@ review), a permission (X) and a conditional capability (C).
 
 **Compliance statement.** Neither architectural preference is departed from. V2D-SA-02 and V2D-SA-05
 were each evaluated by trade study (§8.5, TS-01 and TS-02) and are followed. No owner decision is
-weakened, extended or reinterpreted.
+weakened, extended or reinterpreted. The Prompt 3B owner dispositions (§3.4) clarify how some of
+these decisions are realized — notably V2D-AD-05 — and do not replace any of them.
 
 **Interpretations fixed by the owner and preserved here:**
 
@@ -378,9 +391,16 @@ weakened, extended or reinterpreted.
 **Recovery of original conditions.** The dispositions below were recovered from the Prompt 3
 assignment, the local EBR-00 baseline refresh plan (Rev 1) and the local Corrective Actions Report
 (Prompt 1/1B). The original independent-review record that numbered these findings and its
-"Sections 11, 12 and 14" **was not located** among the available local records. The dispositions
-below are therefore the known dispositions; no additional conditions have been invented, and where
-a condition could not be recovered that is stated.
+"Sections 11, 12 and 14" **was not located** among the available local records. The owner supplied
+additional recovered context for Findings #6, #9 and #10 with the Prompt 3B assignment; it is
+incorporated in the rows for EBR-F06, EBR-F09 and EBR-F10 and marked as such. A further focused
+search of the repository and the local EBR record folders (2026-12-06, §37.3) found no verbatim
+review conditions; it found only the Corrective Actions Report's carry-forward lists for these
+three findings, which are follow-on work items rather than conditions and are already reflected
+(Finding #6 items belong to the Integration Plan; Finding #9 items in §10, §30 and TS-15; Finding
+#10 items in §13.6–§13.8 and VO-07). The dispositions below are therefore the known dispositions;
+no additional conditions have been invented, and the verbatim historical conditions remain an
+acknowledged evidence limitation. These decisions are not reopened.
 
 | ID | Finding and accepted disposition | Conditions preserved | Effect on this design |
 |---|---|---|---|
@@ -389,11 +409,11 @@ a condition could not be recovered that is stated.
 | EBR-F03 | **Option C+** geometry and calibration architecture: `temporary_override > accepted_calibration > nominal` | Overrides are local, traceable and expiring; accepted calibration is approved and versioned; overrides cannot silently modify nominal geometry or bypass safety; effective values are consistent across consumers; conflicting, invalid, stale or incompatible calibration has defined handling; no historical candidate is promoted without approval; runtime realization is documented, not implemented | §26; V2-CFG-001…011 |
 | EBR-F04 | Duplicate engineering artifacts: dispositions and quarantine preserved | Not reopened | No duplicate or quarantined artifact is used as evidence |
 | EBR-F05 | Build and test-discovery corrective actions preserved | They do not qualify V2 | The recorded regression (11/11 packages, 502/502 tests, development container) is cited as [HIS] only (§32.5) |
-| EBR-F06 | Integration Plan disposition, Option C: a new V2 Integration Plan is written later; the Rev 2 plan is not revised | Original "Section 11" conditions not recovered | No sequence, work package or commissioning step is defined here (§32.1) |
-| EBR-F07 | Lean, public, single repository | No personal data, credentials, private residential map data, private engineering records or non-redistributable vendor material | §1.7; gaps IG-070 to IG-072 record existing violations without reproducing them |
+| EBR-F06 | Integration Plan disposition, Option C: a new V2 Integration Plan is written later; the Rev 2 plan is not revised | Recovered context (Prompt 3B): the Rev 2 plan is preserved as a historical reference; overlapping pre-hardware preparatory work may be absorbed into the EBR; applicable analyses and requirements are preserved; the reconciled V2 Integration Plan dispositions the original activities, obligations and acceptance criteria; completed work is not repeated unnecessarily. Verbatim "Section 11" text not recovered | No sequence, work package or commissioning step is defined here (§32.1); §32.5 and §36.5 identify completed work the Integration Plan can credit |
+| EBR-F07 | Lean, public, single repository | No credentials, private engineering records or non-redistributable vendor material. **Owner decision OQ-04 (Revision 1):** residential maps, site network configuration and personal filesystem paths are accepted in the public repository; no removal and no history rewrite is required for them. Secrets (credentials, passphrases, tokens, private keys) are never published | §1.7; §26.6; IG-070 and IG-071 closed by the decision; IG-072 retained as a portability gap |
 | EBR-F08 | Clean V2 baseline | V1 documents are not revised in place; V1 requirement and issue identifiers are not migrated | §7 uses new identifiers only |
-| EBR-F09 | Selective deployment, Option C: six profiles — Jetson operational, Pi operational, Jetson commissioning, Pi commissioning, development, CI/simulation | A closure calculation is not qualification; clean-environment install, build, test and launch evidence is required. Original "Section 14" conditions not recovered beyond these | §30; V2-DEP-001…011 |
-| EBR-F10 | Parameter-dependent motion limits, Option C | Limits derive from geometry, firmware timing, calibrated encoder resolution, motor capability and physical constraints; existing Nav2, approach and firmware limits are not automatically qualified. Original "Section 12" conditions not recovered beyond these | §13.6–§13.8; V2-MOB-002…005, -019; V2-NAV-016 |
+| EBR-F09 | Selective deployment, Option C: six profiles — Jetson operational, Pi operational, Jetson commissioning, Pi commissioning, development, CI/simulation | A closure calculation is not qualification; clean-environment install, build, test and launch evidence is required. Recovered context (Prompt 3B): preserve the correction of the deployment dependency architecture; validate the intended closures; defer substantive bringup restructuring and deployment implementation to the authorized implementation phase. Verbatim "Section 14" text not recovered | §30 (closures recomputed in Revision 1, §30.2); V2-DEP-001…011 |
+| EBR-F10 | Parameter-dependent motion limits, Option C | Limits derive from geometry, firmware timing, calibrated encoder resolution, motor capability and physical constraints; existing Nav2, approach and firmware limits are not automatically qualified. Recovered context (Prompt 3B): preserve the parameter-dependent motion-limit architecture and its calibration and verification requirements; motion limits are never qualified solely from historical configuration. Verbatim "Section 12" text not recovered | §13.6–§13.8; V2-MOB-002…005, -019; V2-NAV-016 |
 
 ### 3.3 Hardware decisions and the Figure 18 erratum
 
@@ -418,6 +438,43 @@ requirement here uses battery disconnection as a hazard response. The item is re
 narrowly scoped documentation erratum requiring a separately authorized correction of the hardware
 document (§36.6). The hardware document has not been edited.
 
+**ERR-HW-02 — battery reference wording (proposed, not applied).** The approved hardware design
+describes ≈ 4.573 V as the "characterized" or "measured" Sensor Nano ADC reference and presents
+the + 15.1 % figure without stating that it is a prediction for the nominal constants. The
+reconciled evidence (§15.2) distinguishes the measured rail (≈ 4.650 V), the inferred effective
+reference (≈ 4.573 V), the measured historical error (≈ + 0.19 V, + 1.7 %) and the hypothetical
+nominal-configuration bias (≈ + 15.1 %). A proposed erratum with exact wording is given in the
+Prompt 3B report for separate owner authorization; it is kept apart from ERR-HW-01 (§36.6). The
+hardware document has not been edited.
+
+### 3.4 Owner dispositions of the independent review (Prompt 3B)
+
+The independent review of Revision 0 raised findings SR-01 to SR-12. The owner dispositioned them,
+the degraded-operation choice PC-08, the owner questions OQ-01 to OQ-06 and the proposed design
+choices PC-01 to PC-11 in the Prompt 3B assignment [APP]. They are recorded once, here; other
+sections refer to this table. None reopens the 30 decisions of §3.1.
+
+| Item | Owner disposition | Where realized |
+|---|---|---|
+| SR-01 | Accepted. A lightweight, versioned physical qualification record, associated with configuration and checked for readiness; activity-specific commissioning permissions; qualification never inferred from software initialization; no new hardware feedback; DD-01 unchanged | §23.9, §23.10; V2-SAF-022, -023; V2-MOB-016; IF-FILE-04; IG-116 |
+| SR-02 | Accepted, with corrected battery evidence. Calibration, valid fresh data, established policy and power qualification are preconditions of all operational motion, manual included; the 10 s grace is removed; a conservative response; thresholds still by AN-07 | §15.2, §15.5–§15.7; V2-PWR-003, -009, -013; PC-07 |
+| SR-03 / OQ-02 | Relaxed, connectivity-based supervision: owner nearby; heartbeat 0.5 s and time-out 2.0 s provisional; no mandatory attention confirmation; no autonomous hold-to-enable; optional non-blocking reminder ≈ 300 s; browser throttling not relied on; connectivity loss inhibits and latches; restoration resumes nothing; separate link indicators | §5.3, §25.4, §23.5; V2-SYS-009, V2-SAF-009, V2-HMI-002; PC-02 |
+| SR-04 | Retain the first-pass ≈ 300 ms lease; acknowledge the limits of receipt-based timing; no elaborate epoch, replay or cryptographic mechanisms | §23.3; DFR-01 |
+| SR-05 | Timing results are conditional analytical estimates, not worst-case bounds or stopping times; detailed refinement deferred | §23.8; DFR-02 |
+| SR-06 / OQ-01 | Billie's approximate dimensions incorporated; lidar-plane intersection not inferred; refinements deferred | AS-07; §17.7 (AN-11), §18.6, §22.8; `P-ENV-01` to `-05`; DFR-03 |
+| SR-07 | Retain deterministic observation-pose selection with five consistency corrections (target occupancy versus intervening obstacles; one selection policy; no feasible candidate means no motion; safety cancellation regardless of goal state; keep-out lifecycle) | §22.7, §22.8, §17.6; DFR-04 |
+| SR-08 | Accepted. Cancellation revokes motion authority first, then cancels Nav2, then evaluates stop confirmation, then records the outcome | §22.10; Figure SW-20; V2-MSN-012 |
+| SR-09 | Retain the lightweight command and session architecture; distinguish logical ownership from enforcement; no secrets in the repository; hardening deferred | §23.10, §25.3; AS-08; DFR-05 |
+| SR-10 | Accepted. Override expiry during operation ends motion without changing values; precedence unchanged; dependency closures recomputed for all six profiles | §26.5, §10.3, §30.2; V2-CFG-012; TS-15 |
+| SR-11 | `STATIONARY` means no motion above the characterized threshold over a valid interval; reporting refinements deferred | §21.4, §21.6; V2-COG-008; DFR-06 to -08 |
+| SR-12 | A genuine end-to-end consistency review | Revision 1 as a whole; §7.18 |
+| PC-08 | Conservative degraded-operation policy (table in §29.3) | §29.3; V2-SAF-021 |
+| OQ-03 | The owner's MacBook Pro is the sole operator workstation; console, Foxglove and RViz may be used | AS-06; §25.3 |
+| OQ-04 | Residential maps, site network configuration and personal paths accepted in the public repository; no removal or history rewrite; secrets never published | §3.2 (EBR-F07), §26.6; IG-070, -071 closed |
+| OQ-05 | Hybrid governance: no protected-file change during the EBR; later, prefer new files and overlays where practical, change protected files only with explicit authorization and the required checks, keep the historical tag | §33.4; §36.7 |
+| OQ-06 / PC-09 | Approximately 180 days of structured record retention, provisional, with a size cap | §24.6; `P-DAT-01` |
+| PC-01 to PC-11 | Dispositions recorded in §36.3 | §36.3 |
+
 ---
 
 ## 4. System context and system boundaries
@@ -426,16 +483,18 @@ document (§36.6). The hardware document has not been edited.
 
 **Figure SW-01 — System context (AS DESIGNED).** The system of interest is the software on the
 Jetson and the Pi together with the two Nano firmwares as they exist. The operator workstation
-hosts only a browser and, for engineering, a visualization tool. Requirements: V2-SYS-001, -009,
--011, -012.
+(the owner's MacBook Pro, OQ-03) hosts the console in a browser, Foxglove for telemetry viewing and,
+for engineering, RViz. The owner supervises from nearby by direct observation, telemetry or both
+(§25.4). Requirements: V2-SYS-001, -009, -011, -012.
 
 ```mermaid
 flowchart LR
-  OP["Operator<br/>(supervising, present)"]
+  OP["Owner / operator<br/>(physically nearby, supervising)"]
   DOG["Billie<br/>(observed, never commanded)"]
   ENV["Indoor residence<br/>floors, furniture, people"]
-  subgraph WS["Operator workstation"]
+  subgraph WS["Operator workstation: owner's MacBook Pro"]
     BR["Browser: operator console page"]
+    FG["Foxglove: telemetry viewing"]
     VZ["RViz, engineering only"]
   end
   subgraph ROBOT["BillieBot V2"]
@@ -451,6 +510,7 @@ flowchart LR
   OP -->|"mission request, supervision,<br/>cancel, software stop, fault clearing"| BR
   BR <-->|"HTTP and WebSocket"| JET
   VZ -.->|"read-only ROS topics"| JET
+  FG -.->|"read-only telemetry"| JET
   JET <-->|"ROS 2 over CycloneDDS"| PI
   JET <-->|"USB serial 57600"| MN
   SN -->|"USB serial 115200, one-way"| JET
@@ -470,7 +530,7 @@ flowchart LR
 
 | Entity | Role | Interface | Notes |
 |---|---|---|---|
-| Operator | Starts, supervises and cancels missions; requests software stop; clears faults; reads reports | Operator console (§25) | Supervision is a motion precondition for initial acceptance |
+| Operator | The owner. Starts, supervises and cancels missions; requests software stop; clears faults; reads reports | Operator console (§25) on the owner's MacBook Pro; Foxglove and RViz for viewing | Remains physically nearby whenever the robot may move (AS-02). The software verifies only the workstation connection (§25.4) |
 | Billie | Observed | Sensors only | The robot has no means of, and no function for, influencing her |
 | Residence | Operating environment | Lidar, cameras, wheels | The map is private data and is not part of the public repository (EBR-F07) |
 | Router | Local network between Jetson, Pi and workstation | Wi-Fi | External infrastructure; no Internet dependence (V2-SYS-011) |
@@ -516,20 +576,26 @@ mission (V2-OPS-001).
 | OS-3 | Patrol | The operator requests a patrol of a named route. The robot visits the waypoints in order. If a dog is detected it stops, observes for a bounded time, optionally repositions once or twice if justified, then resumes the route. At the end it stops at the last waypoint and returns to `MONITORING` | §22.5 |
 | OS-4 | Search | The operator requests a search of a named route. The robot visits the waypoints in the configured order, scanning at each. A confirmed detection ends the search part and starts a bounded observation; the mission then ends as *found*. If the route is exhausted the mission ends as *not found on this route* — which is not a statement that Billie is absent | §22.5 |
 | OS-5 | Passive monitoring | With the robot stationary and no mission, sensing, dog-state estimation, acoustic episodes and logging continue wherever the sensors are valid | §29.4 |
-| OS-6 | Cancellation and software stop | The operator cancels a mission (orderly stop, outcome recorded) or requests a software stop (immediate inhibit, latched) | §22.10, §23.5 |
+| OS-6 | Cancellation and software stop | The operator cancels a mission (the mission's motion authority is revoked at once, navigation is cancelled, the stop is evaluated and the outcome recorded; not latched) or requests a software stop (immediate inhibit, latched) | §22.10, §23.5 |
 | OS-7 | Daily report | Once per day, and on demand, a deterministic report is generated from the structured records and can be read from the console | §24.9 |
 | OS-8 | Fault and re-authorization | After a latched fault the robot stays stopped. The operator reads the fault, resolves the cause, clears the latch and explicitly re-authorizes | §23.7, §25.5 |
 | OS-9 | Shutdown | The operator requests shutdown; motion is inhibited, records are flushed, hosts shut down in order. The battery bus stays energized until the master switch is opened; that physical step and its sequencing are outside the software (§29.5) | §29.5 |
 
 ### 5.3 Operator role and supervision
 
-For initial V2 acceptance every motion-capable mode requires an **active supervision session**
-(V2D-AD-05): an explicit operator action opens the session; the console sends a heartbeat while its
-page is open and connected; the operator confirms attention at a bounded interval. An open SSH
-connection or an RViz window does not establish supervision (§25.4). Supervision is a software
-precondition for motion. It does not make the software stop an emergency stop and does not replace
-the DD-01 physical prerequisites. The operator's physical responsibilities during powered operation
-are an Integration Plan matter and are not defined here.
+BillieBot operates only while the owner is physically nearby; it is never operated unattended
+(V2D-AD-05 as clarified by OQ-02, §3.4). The owner may watch the robot directly, view telemetry in
+Foxglove or the console, or step away from the workstation while staying nearby. The software does
+**not** verify the owner's presence or attention. What it requires is a **supervision session with a
+live connection to the operator workstation**: an explicit operator action opens the session, the
+console sends a heartbeat, and loss of that connection inhibits motion and ends or faults the active
+mission (§25.4). No periodic attention confirmation and no continuous hold-to-enable are required for
+autonomous missions; manual driving keeps its hold-to-run command freshness. An open SSH connection,
+an RViz window or a Foxglove session does not establish supervision. The supervision session is a
+software precondition for motion. It is not a hardware safety device, it does not make the software
+stop an emergency stop and it does not replace the DD-01 physical prerequisites. The operator's
+physical responsibilities during powered operation are an Integration Plan matter and are not
+defined here.
 
 ### 5.4 What the robot does not do
 
@@ -583,20 +649,20 @@ flowchart LR
 
 | Use case | Trigger | Preconditions | Main result | Requirements |
 |---|---|---|---|---|
-| UC-01 | Operator | Supervision session; `MANUAL` granted | A saved, identified map | V2-NAV-001, -002 |
+| UC-01 | Operator | Supervision session; physical qualification record authorizing `MANUAL`; `MANUAL` granted | A saved, identified map | V2-NAV-001, -002 |
 | UC-02 | Operator | Map selected | Localization valid; pose confirmed by the operator | V2-NAV-003, -004 |
-| UC-03 | Operator | Readiness; supervision; localization; route bound to the map | Route visited in order; outcome recorded | V2-MSN-001…004, -019 |
+| UC-03 | Operator | Readiness, including a physical qualification record and accepted battery calibration for operational motion (§23.9); supervision; localization; route bound to the map | Route visited in order; outcome recorded | V2-MSN-001…004, -019 |
 | UC-04 | Operator | As UC-03 | Found and observed, or route exhausted | V2-MSN-005 |
 | UC-05 | Confirmed detection inside UC-03/04 | Valid RGB detection | Bounded stationary observation; records | V2-MSN-006; V2-COG-008 |
 | UC-06 | Observation inadequate | Valid, fresh map position; budget left | At most a bounded number of repositionings | V2-MSN-007…010 |
-| UC-07 | Operator | Mission active | Stop confirmed; outcome `CANCELED` | V2-MSN-012 |
+| UC-07 | Operator | Mission active | Mission motion authority revoked at once; navigation cancelled; stop confirmation evaluated; outcome `CANCELED` | V2-MSN-012 |
 | UC-08 | Operator | Any | Motion inhibited and latched | V2-SAF-008 |
-| UC-09 | Operator | Console connected | Session active while heartbeat and attention confirmations continue | V2-HMI-002; V2-SAF-009 |
+| UC-09 | Operator | Console connected from the operator workstation | Session active while the workstation connection (heartbeat) continues; no attention confirmation is required | V2-HMI-002; V2-SAF-009 |
 | UC-10 | Operator | Fault latched | Latch cleared only if the cause is gone; motion only after explicit re-authorization | V2-SAF-007; V2-HMI-005 |
 | UC-11 | None (default) | Sensors valid | Dog state, acoustic episodes, coverage records | V2-OPS-005 |
 | UC-12 | Operator | Report exists | Report displayed | V2-DAT-017; V2-HMI-009 |
 | UC-13 | Operator | — | Readiness and health by capability | V2-HMI-004; V2-OPS-002 |
-| UC-14 | Operator | Supervision; `MANUAL` granted | Robot moves under operator command inside the manual envelope | V2-SAF-003 |
+| UC-14 | Operator | Supervision; physical qualification record authorizing `MANUAL`; `MANUAL` granted | Robot moves under operator command inside the manual envelope | V2-SAF-003 |
 | UC-15 | Operator | — | Orderly software shutdown | V2-OPS-008 |
 | UC-16 | Schedule or operator | Event store readable | Deterministic report file | V2-DAT-011, -016 |
 
@@ -703,13 +769,13 @@ Every requirement has one verification objective with the same suffix (`V2-MOB-0
 | V2-SYS-006 | Every reported observation and state shall carry validity, age (or acquisition time) and source; information that is unknown, unobserved, invalid, stale, ambiguous or unavailable shall be reported as such and never replaced by a default value | Prompt 3 §7.1, §12.9 | A | All producers (§11) | I, T | B | CF | NV |
 | V2-SYS-007 | The robot shall remain stationary while adequate observation is possible and shall move near the dog only for a bounded, justified repositioning | V2D-MD-02; V2D-AD-03, -04 | A | mission_manager | T, M | U | NI | NV |
 | V2-SYS-008 | Operational profiles shall persist structured records only; raw audio, video, thermal frames and image snapshots shall not be persisted | V2D-MD-06 | A | All producers; event_store | I, T | B | CF | NV |
-| V2-SYS-009 | For initial V2 acceptance, motion shall be possible only while an active operator supervision session exists | V2D-AD-05 | A | safety_supervisor; operator_gateway | T, D | Q | NI | NV |
+| V2-SYS-009 | Motion shall be possible only while a supervision session exists with a live connection to the designated operator workstation; the software shall not be required to verify the operator's presence or attention, which the operating concept assigns to the owner (AS-02) | V2D-AD-05; OQ-02 | A | safety_supervisor; operator_gateway | T, D | Q | NI | NV |
 | V2-SYS-010 | No required function shall depend on the NoIR camera, a speaker, an amplifier or a treat dispenser | HW §3; HF-16, HF-17 | A | All profiles | I | B | CF | NV |
 | V2-SYS-011 | All required functions shall operate on the local network without Internet access or any external service | Prompt 3 §8 | A | All | I, T | B | IU | NV |
 | V2-SYS-012 | The software shall conform to the approved hardware design and shall not assume any hardware function that the design states is not provided | Authority hierarchy; HF-01…HF-22 | A | All | I, A | B | CF | NV |
 | V2-SYS-013 | No software function, interface name, status value or operator text shall represent software inhibition as motor-power isolation, as a defined electrical start-up state or as an emergency stop | DD-01; HF-18, HF-20 | A | safety_supervisor; operator_gateway; interfaces | I | B | CF | NV |
 | V2-SYS-014 | Mission orchestration and observation fusion shall be deterministic and rule-based; no learned policy and no generative model shall determine behaviour, state or report content | V2D-PD-06; V2D-SA-05 | A | mission_manager; dog_state_estimator; daily_report | I, T | B | PI | NV |
-| V2-SYS-015 | Optional capabilities (direction of arrival, IMU fusion, magnetometer, barometer, depth-derived obstacle source, moving-robot motion classification) shall be individually disableable and shall not be prerequisites of any required function | Prompt 3 §8 | D | Configuration; all consumers | I, T | B | PI | NV |
+| V2-SYS-015 | Optional capabilities (direction of arrival, IMU fusion, magnetometer, barometer, depth-derived obstacle source, moving-robot motion classification) shall be individually disableable and shall not be prerequisites of any required function; where a validated optional capability would relax an operating restriction (for example a depth-derived low-obstacle source and the AN-11 restrictions, V2-NAV-013), the restriction shall apply whenever the capability is disabled, unvalidated or unavailable | Prompt 3 §8; AN-11 | D | Configuration; all consumers | I, T | B | PI | NV |
 
 ### 7.3 Mobility and motor control (V2-MOB)
 
@@ -722,7 +788,7 @@ Every requirement has one verification objective with the same suffix (`V2-MOB-0
 | V2-MOB-005 | The driver shall report, and shall not represent as executed, any non-zero wheel target that quantizes to zero or falls below the firmware's minimum effective target | AN-02 | D | motor_nano_driver | T | Q | NI | AN |
 | V2-MOB-006 | The Motor Nano port shall be opened once per driver lifetime; after every open the driver shall remain inhibited until the boot wait and role verification complete | HF-06 | A | motor_nano_driver | T, I | U | CF | NV |
 | V2-MOB-007 | The driver shall verify by protocol that the opened device behaves as the Motor Nano before issuing any motor command, and shall raise a role fault otherwise | HF-07; VO-11 | D | motor_nano_driver; serial_roles | T | B | NI | NV |
-| V2-MOB-008 | In operational profiles the host shall issue only the commands `m`, `e`, `r` and `b`; it shall never issue `a`, `c`, `d`, `p`, `w` or `x`; `o` and `u` shall be available only in the Jetson commissioning profile | HF-01 | A | motor_nano_driver | I, T | B | CF | NV |
+| V2-MOB-008 | In operational profiles the host shall issue only the commands `m`, `e`, `r` and `b`. No V2 software, in any profile, shall issue the generic pin commands `a`, `c`, `d`, `p`, `w` or `x`. `o` and `u` shall be available only to the Motor Nano commissioning tool in the Jetson commissioning profile, under an activity authorization (V2-SAF-023) | HF-01 | A | motor_nano_driver | I, T | B | CF | NV |
 | V2-MOB-009 | While motion is not authorized the driver shall issue no motor command other than `m 0 0` | Prompt 3 §12.11 | D | motor_nano_driver | T | B | NI | NV |
 | V2-MOB-010 | The driver shall command zero when the authorized command is older than the command-freshness limit or the authorization lease has expired, using its own monotonic clock | Prompt 3 §12.11; AN-08 | D | motor_nano_driver | T | Q | PI | AN |
 | V2-MOB-011 | Serial transactions shall be strictly sequential under one owner, each with a response timeout; malformed, unexpected or missing responses shall be counted, and a bounded number of consecutive failures shall raise a communication fault | Prompt 3 §12.1 | D | motor_nano_driver | T | U | PI | NV |
@@ -730,7 +796,7 @@ Every requirement has one verification objective with the same suffix (`V2-MOB-0
 | V2-MOB-013 | Wheel odometry shall be published with a non-zero, model-based covariance and shall never publish the `odom → base_link` transform itself | Prompt 3 §12.4; AN-05 | D | motor_nano_driver | T, I | U | PI | NV |
 | V2-MOB-014 | The driver shall publish commanded wheel targets, measured wheel speeds and their difference, and shall detect commanded-but-no-motion and motion-while-inhibited conditions within stated detection limits | HF-18; Prompt 3 §12.11 | A | motor_nano_driver | T | U | NI | NV |
 | V2-MOB-015 | Acceleration shall be limited before the driver; the driver shall additionally bound the per-cycle change of wheel targets, and a transition to zero shall never be delayed by any limiter | Prompt 3 §12.1 | D | velocity smoother; motor_nano_driver | T | U | NI | NV |
-| V2-MOB-016 | The driver shall refuse non-zero `m` commands unless the resolved configuration contains an accepted direction and encoder-sign verification record for the installed harness and firmware | HF-03; VO-06; DD-01 | A | motor_nano_driver; config resolver | T, I | B | NI | NV |
+| V2-MOB-016 | The driver shall refuse non-zero `m` commands unless the physical qualification record in effect records accepted motor-direction and encoder-sign qualification for the installed harness and firmware (V2-SAF-022) | HF-03; VO-06; DD-01 | A | motor_nano_driver; config resolver | T, I | B | NI | NV |
 | V2-MOB-017 | Motor Nano firmware identity shall be reported as *not established* unless an accepted record establishes it; RevA firmware shall never be treated as acceptable for PCB RevA | HF-01; VO-01; EBR-F01 | A | runtime identity; motor_nano_driver | I | B | NI | NV |
 | V2-MOB-018 | The motor driver shall not read, compute or publish any battery quantity | HF-08 | A | motor_nano_driver | I, T | B | CF | NV |
 | V2-MOB-019 | Every velocity, acceleration and wheel-speed limit shall be a named parameter with recorded derivation and status; no limit shall be treated as qualified because it exists in configuration | EBR-F10; HF-21 | A | Parameter register; Nav2 configuration | I, A | B | CF | AN |
@@ -741,16 +807,17 @@ Every requirement has one verification objective with the same suffix (`V2-MOB-0
 |---|---|---|---|---|---|---|---|---|
 | V2-PWR-001 | Battery voltage shall be derived exclusively from Sensor Nano `B` records | HF-09 | A | sensor_nano_driver; battery_monitor | I, T | B | CF | NV |
 | V2-PWR-002 | `/battery_state` shall have exactly one publisher, on the Jetson | HF-09 | A | battery_monitor | I, T | B | CF | NV |
-| V2-PWR-003 | Conversion shall use the effective divider ratio and ADC reference from the resolved configuration; while either is nominal or unaccepted, the battery state shall be marked uncalibrated and shall not be relied on for protection | HF-10; VO-23; EBR-F03 | A | battery_monitor; config resolver | T, I | B | CF | NV |
+| V2-PWR-003 | Conversion shall use the effective divider ratio and ADC reference from the resolved configuration; while either is nominal or unaccepted, the battery state shall be marked uncalibrated, shall not be relied on for protection and shall not satisfy the battery condition for operational motion (V2-PWR-013) | HF-10; VO-23; EBR-F03 | A | battery_monitor; config resolver | T, I | B | CF | NV |
 | V2-PWR-004 | Battery validity shall be explicit: unknown before the first valid record, then valid, stale, invalid or unavailable; no plausible value shall be published before a measurement exists | Prompt 3 §6.3 | A | battery_monitor | T | B | CF | NV |
 | V2-PWR-005 | No per-cell voltage shall be published or stored, and no state of charge shall be published without a validated basis | HF-11 | A | battery_monitor | I, T | B | CF | NV |
 | V2-PWR-006 | The battery function shall detect missing records, framing and CRC errors, stale data, out-of-range counts and implausible values or rates, and shall claim detection of no other measurement fault | HF-10a | A | sensor_nano_driver; battery_monitor | T, I | U | PI | NV |
 | V2-PWR-007 | Power-policy state (normal, warning, critical, shutdown requested) shall be derived only from valid measurements, with persistence timers; thresholds shall be parameters established by the methodology of AN-07 and not inherited from existing configuration | HF-10, HF-19; Prompt 3 §12.3 | A | battery_monitor | A, T | U | CF | AN |
 | V2-PWR-008 | A warning shall notify the operator and block new missions; a critical state shall inhibit motion, abort the mission and latch; neither shall clear automatically when the voltage rebounds | AN-07 | D | battery_monitor; safety_supervisor; mission_manager | T | B | PI | NV |
-| V2-PWR-009 | If the battery state is not valid, new motion authorization shall be refused, and an active mission shall be stopped after a bounded grace time | Prompt 3 §12.11, §12.16 | D | safety_supervisor | T | U | CF | NV |
+| V2-PWR-009 | If the battery state required for the active mode is not valid (unknown, stale, invalid, unavailable or uncalibrated), new motion authorization shall be refused; if validity is lost during operational motion, the motion lease shall not be renewed, so that motion is inhibited within the validity-loss response bound (P-PWR-09) with no grace allowance; an active mission shall end (`ABORTED_SYSTEM_FAILURE`), and motion shall not resume until the battery state is valid again and the operator makes a new explicit request | Prompt 3 §12.11, §12.16; SR-02 | D | safety_supervisor; battery_monitor | T | U | CF | NV |
 | V2-PWR-010 | Measurements received within the settling time after a Sensor Nano connection or reset shall be invalid, and no software function shall be described as protecting the ADC input in partial-power conditions | HF-10b, HF-22; VO-24 | A | sensor_nano_driver; battery_monitor | T, I | U | PI | NV |
 | V2-PWR-011 | A software shutdown shall stop motion first, flush records, then shut the hosts down in a defined order, and shall inform the operator that the battery bus remains energized | Prompt 3 §12.3, §12.16 | D | safety_supervisor; host services | T, D | B | NI | NV |
 | V2-PWR-012 | Threshold evaluation shall be robust to load-dependent sag: it shall use a filtered voltage and persistence, and shall include a fast path for deep excursions | HF-19; AN-07 | D | battery_monitor | A, T | U | NI | AN |
+| V2-PWR-013 | Normal battery-powered operational motion (`MANUAL` and `MISSION`) shall require all of: an accepted battery measurement calibration for the installed Sensor Nano path; valid and fresh battery measurements; an established battery operating policy (accepted thresholds, P-PWR-05 to P-PWR-08); and the applicable power-system qualification recorded in the physical qualification record. A separately authorized commissioning activity may instead rely on the independent monitoring or operating restrictions named in its activity authorization (V2-SAF-023) | HF-10; VO-23; SR-02 | A | safety_supervisor; battery_monitor; config resolver | T, I | B | NI | NV |
 
 ### 7.5 State estimation, mapping and navigation (V2-NAV)
 
@@ -806,14 +873,14 @@ Every requirement has one verification objective with the same suffix (`V2-MOB-0
 
 | ID | Requirement | Source | T | Allocation | M | C | Impl | Ver |
 |---|---|---|---|---|---|---|---|---|
-| V2-COG-001 | One node on the Jetson shall be the sole authority for dog state | V2D-SA-02; V2D-PD-06 | A | dog_state_estimator | I, T | B | CF | NV |
+| V2-COG-001 | Exactly one node shall be the sole authority for dog state. Its allocation to the Jetson follows the owner's architectural preference V2D-SA-02 as evaluated in TS-01; the allocation is a design choice, the single authority is the requirement | V2D-PD-06; V2D-SA-02 (preference) | A | dog_state_estimator (Jetson) | I, T | B | CF | NV |
 | V2-COG-002 | Dog state shall be reported as independent dimensions (observation availability, presence, identity assumption, relative-position validity, map-position validity, last known position, motion state, thermal corroboration, acoustic activity, acoustic attribution), not as one mutually exclusive enumeration | Prompt 3 §12.9 | A | dog_state_estimator; `DogState` message | I, T | B | CF | NV |
 | V2-COG-003 | Presence shall be asserted only on valid RGB detections that satisfy the confirmation rule | V2D-PD-01 | A | dog_state_estimator | T | U | CF | NV |
 | V2-COG-004 | Thermal and acoustic evidence alone shall never assert presence | V2D-PD-01, -02 | A | dog_state_estimator | T | B | CF | NV |
 | V2-COG-005 | Thermal corroboration shall require temporal **and** bearing consistency with an RGB detection, shall be one of corroborated, not corroborated or not evaluable, and shall not be required for presence | V2D-PD-02; Prompt 3 §12.9 | A | dog_state_estimator | T | U | CF | NV |
 | V2-COG-006 | The absence of a detection shall be reported as *not detected* (sensor valid) or *unknown* (sensor not valid), never as *absent* | Prompt 3 §7.3 | A | dog_state_estimator | T, I | B | CF | NV |
 | V2-COG-007 | Presence and position shall expire with age; a last known position shall be kept only as a labelled, time-stamped historical value and shall never be reported as a current position | Prompt 3 §7.3 | A | dog_state_estimator | T | Q | CF | NV |
-| V2-COG-008 | Motion state shall be moving, stationary or unknown; it shall be evaluated while the robot is stationary, and shall be unknown while the robot moves unless validated ego-motion compensation is enabled | V2D-PD-05; V2D-MD-04 | A | dog_state_estimator | A, T | U | CF | AN |
+| V2-COG-008 | Motion state shall be moving, stationary or unknown; *stationary* shall mean that no motion above the characterized detection threshold was established over a valid observation interval, and shall never be presented as proof that the dog is motionless; it shall be evaluated while the robot is stationary, and shall be unknown while the robot moves unless validated ego-motion compensation is enabled | V2D-PD-05; V2D-MD-04; SR-11 | A | dog_state_estimator | A, T | U | CF | AN |
 | V2-COG-009 | No sleeping, resting, eating, playing, stress or emotional state shall be produced | V2D-MD-04; Prompt 3 §8 | A | dog_state_estimator; interfaces | I, T | B | CF | NV |
 | V2-COG-010 | Model scores shall be reported per source as raw scores; they shall not be summed across sources and shall not be presented as probabilities | Prompt 3 §7.3, §12.9 | A | dog_state_estimator; daily_report | I, T | B | CF | NV |
 | V2-COG-011 | Simultaneous detections that cannot be one animal shall set an ambiguity flag; track continuation shall follow a deterministic rule | V2D-MD-03 | D | dog_state_estimator | T | B | NI | NV |
@@ -838,11 +905,11 @@ Every requirement has one verification objective with the same suffix (`V2-MOB-0
 | V2-MSN-009 | The dog's estimated position shall never be a navigation goal, and no goal shall be closer to it than the minimum standoff | Prompt 3 §12.10 | A | mission_manager | T, I | U | CF | NV |
 | V2-MSN-010 | When the dog is within the proximity radius the robot shall hold position with zero commanded motion; it shall not reverse or rotate away automatically | Prompt 3 §12.10; AN-11 | A | mission_manager; safety_supervisor | T | U | NI | NV |
 | V2-MSN-011 | Mission duration, per-leg navigation time, recovery count, observation duration, repositioning count and reacquisition time shall each be bounded by a configured budget | Prompt 3 §12.10 | A | mission_manager | T | U | PI | NV |
-| V2-MSN-012 | An operator cancellation in any mission state shall cancel navigation, confirm the stop and end the mission as *canceled* | V2D-AD-05; Prompt 3 §8 | A | mission_manager | T, D | Q | NI | NV |
+| V2-MSN-012 | An operator cancellation in any mission state shall first revoke the mission's motion authority, without waiting for any navigation result; it shall then request cancellation of the active navigation action, evaluate stop confirmation and action termination, and end the mission as *canceled*. A navigation-cancellation time-out shall never extend the mission's authority to move, and missing encoder data shall be reported as *stop not confirmed*, never as measured zero speed | V2D-AD-05; Prompt 3 §8; SR-08 | A | mission_manager; safety_supervisor | T, D | Q | NI | NV |
 | V2-MSN-013 | Action results shall be matched to the goal that produced them; results of superseded or canceled goals shall be ignored and logged | Prompt 3 §12.10 | D | mission_manager | T | B | NI | NV |
 | V2-MSN-014 | Every mission shall end with exactly one outcome from a closed set, recorded with its reason | Prompt 3 §8 | A | mission_manager | T | B | NI | NV |
 | V2-MSN-015 | On normal termination the robot shall stop at a permitted location and the system shall return to monitoring; no return-to-home shall be required | V2D-AD-06 | A | mission_manager | T, M | B | NI | NV |
-| V2-MSN-016 | On loss of motion authorization or a latched safety fault the mission shall stop issuing goals, cancel navigation and end as *aborted for safety*, without attempting to reach any location | V2D-AD-06 condition | A | mission_manager | T | Q | NI | NV |
+| V2-MSN-016 | On withdrawal of motion authorization or a latched safety fault the mission shall stop issuing goals, cancel navigation and end without attempting to reach any location: as `ABORTED_SAFETY` for a latched fault, software stop or supervision loss, and as `ABORTED_SYSTEM_FAILURE`, with the lost condition as reason, when authorization was withdrawn because an authorization condition ceased to hold | V2D-AD-06 condition | A | mission_manager | T | Q | NI | NV |
 | V2-MSN-017 | The mission manager shall not clear safety faults and shall not authorize motion; it shall request authorization from the safety supervisor | Prompt 3 §12.11 | A | mission_manager; safety_supervisor | I, T | B | CF | NV |
 | V2-MSN-018 | Waypoint order shall not be changed by acoustic, thermal, last-known-location or any other runtime evidence | V2D-AD-02 | A | mission_manager | I, T | B | PI | NV |
 | V2-MSN-019 | The patrol context (route, lap, active waypoint, budgets consumed) shall be preserved across an observation interruption | V2D-AD-01 | A | mission_manager | T | B | NI | NV |
@@ -861,10 +928,10 @@ electrical safety function (V2-SYS-013).
 | V2-SAF-003 | Exactly one command source (none, navigation, manual) shall be selected at any time, by the supervisor; commands from a source that is not selected shall be discarded | Prompt 3 §12.11 | A | motion_arbiter | T | B | NI | NV |
 | V2-SAF-004 | Motion authorization shall be a time-limited lease renewed only while all authorization conditions hold; arbiter and driver shall each enforce expiry with their own monotonic clocks | Prompt 3 §12.11; AN-08 | A | safety_supervisor; motion_arbiter; motor_nano_driver | T | Q | NI | AN |
 | V2-SAF-005 | Absence, expiry or malformation of the lease, and any restart of supervisor, arbiter or driver, shall result in zero commanded motion | Prompt 3 §12.11 | A | motion_arbiter; motor_nano_driver | T | Q | NI | NV |
-| V2-SAF-006 | Authorization shall require all of: active supervision session; no latched fault; verified device roles; healthy base communication; valid battery state above critical; accepted direction/sign record; and, for the navigation source, an authorized mission, valid localization, fresh lidar data and a valid dog-awareness input | V2D-AD-05; HF-03, HF-07; Prompt 3 §12.11 | A | safety_supervisor | T | B | NI | NV |
+| V2-SAF-006 | Authorization shall require all of: an active supervision session; no latched fault; verified device roles; healthy base communication; a physical qualification record that authorizes the requested mode or commissioning activity and matches the running firmware and configuration identity (V2-SAF-022); a valid effective configuration with no expired motion-relevant override (V2-CFG-012); for operational modes, a calibrated, valid and fresh battery state above critical (V2-PWR-013); and, for the navigation source, an authorized mission, valid localization, fresh lidar data and a valid dog-awareness input | V2D-AD-05; HF-03, HF-07; Prompt 3 §12.11; SR-01, SR-02 | A | safety_supervisor | T | B | NI | NV |
 | V2-SAF-007 | Safety faults shall latch; a latch shall be cleared only by an explicit operator action through the supervisor, and only when its cause is no longer present | Prompt 3 §12.11 | A | safety_supervisor | T | B | CF | NV |
 | V2-SAF-008 | A software stop request from the operator shall inhibit motion immediately and latch; any node may request a stop, only the operator may clear it | Prompt 3 §12.13 | A | safety_supervisor | T, D | Q | CF | NV |
-| V2-SAF-009 | Loss of the supervision heartbeat or of the attention confirmation shall inhibit motion and latch | V2D-AD-05; Prompt 3 §12.13 | A | safety_supervisor | T | U | NI | NV |
+| V2-SAF-009 | Loss of the supervision connection (no heartbeat from the operator workstation within the connectivity time-out, P-HMI-01) shall inhibit motion, end an active mission and latch; restoration of the connection shall not by itself resume or start motion or a mission | V2D-AD-05; OQ-02; Prompt 3 §12.13 | A | safety_supervisor | T | U | NI | NV |
 | V2-SAF-010 | The supervisor shall start with motion inhibited and shall require an explicit operator authorization after every start | Prompt 3 §12.16 | A | safety_supervisor | T | B | NI | NV |
 | V2-SAF-011 | Status interfaces shall report separately: command acceptance, mission authorization, software motion authorization, electrical motor-power availability (reported as *not sensed*), command execution acknowledgement, and measured wheel motion | HF-18; Prompt 3 §12.11 | A | safety_supervisor; motor_nano_driver | I, T | B | NI | NV |
 | V2-SAF-012 | Measured wheel motion while motion is inhibited shall raise a latched fault and an operator alert; the fault text shall state that software cannot remove motor power | HF-18, HF-20 | D | safety_supervisor | T | U | NI | NV |
@@ -876,7 +943,9 @@ electrical safety function (V2-SYS-013).
 | V2-SAF-018 | Raw-PWM and gain commands shall be reachable only in the Jetson commissioning profile, which shall be mutually exclusive with the operational profile for the Motor Nano port | HF-01; Prompt 3 §12.11 | A | Deployment profiles | I, T | B | NI | NV |
 | V2-SAF-019 | Prevention of indefinitely valid motion commands shall not depend on the supervisor alone: driver-side expiry and the firmware auto-stop shall each bound motion if the layer above stops functioning | Prompt 3 §12.11 | A | motor_nano_driver; firmware (as committed) | A, T | Q | PI | AN |
 | V2-SAF-020 | Loss of the lidar or of the RGB-D detector during a mission shall inhibit the navigation source and end the mission | Prompt 3 §12.11, §12.16 | D | safety_supervisor; mission_manager | T | U | NI | NV |
-| V2-SAF-021 | Loss of the Jetson–Pi link shall not by itself inhibit motion, and shall block the start of a new mission | Prompt 3 §12.13, §12.16 | D | safety_supervisor; mission_manager | T | B | NI | NV |
+| V2-SAF-021 | Loss of the Jetson–Pi link shall terminate an active autonomous mission in an orderly manner (outcome `ABORTED_SYSTEM_FAILURE`, reason Pi link lost), shall block the start of a new mission, and shall not by itself latch a safety fault; passive sensing unaffected by the link shall continue | Prompt 3 §12.13, §12.16; PC-08 owner disposition | D | safety_supervisor; mission_manager | T | B | NI | NV |
+| V2-SAF-022 | Operational motion (`MANUAL`, `MISSION`) shall be authorized only under a valid, versioned physical qualification record (PQR) that records installed firmware identity and applicability, motor-direction and encoder-sign qualification, required calibration status, established start-up and reset behaviour, the applicable electrical safety prerequisites, the qualified operating envelope and environmental restrictions, the configuration identity, and explicit authorization of the operating mode; physical qualification shall never be inferred from successful software initialization | SR-01; DD-01; HF-03; VO-01, VO-06 | A | safety_supervisor; config resolver | T, I | B | NI | NV |
+| V2-SAF-023 | A commissioning activity shall be permitted only under an activity authorization that names the activity, its permitted command set and envelope, its monitoring and restrictions and its configuration identity; it shall not require the operational qualification that the activity exists to establish, and it shall grant no operational mode | SR-01; HF-01; V2-SAF-018 | A | safety_supervisor; commissioning tooling | I, T | B | NI | NV |
 
 ### 7.10 Persistence and reporting (V2-DAT)
 
@@ -901,7 +970,7 @@ electrical safety function (V2-SYS-013).
 | V2-DAT-017 | Report access shall be read-only, bound to the local network interface, and shall expose no control function | V2D-SA-06; EBR-F07 | D | report_access | I, T | B | PI | NV |
 | V2-DAT-018 | Engineering capture of raw sensor data shall exist only as an explicitly enabled mode of the commissioning profiles, with its own storage location | V2D-MD-06; Prompt 3 §12.12 | A | Commissioning profiles | I | B | NI | NV |
 | V2-DAT-019 | Record times shall be UTC with the source's monotonic sequence; local time shall be used only for presentation, with the time zone recorded | Prompt 3 §12.12 | D | Record builder; daily_report | T | B | CF | NV |
-| V2-DAT-020 | Location labels shall come from an operator-defined, untracked site configuration; no residential map content shall be stored in the public repository | EBR-F07 | A | Site configuration; repository policy | I | B | CF | NV |
+| V2-DAT-020 | Location labels shall come from an operator-defined site configuration bound to a map identity, never from placeholder data in code or package configuration. The site configuration, including residential maps, may be tracked in the public repository (owner decision OQ-04); credentials, passphrases, tokens and keys shall never be tracked | EBR-F07; OQ-04 | A | Site configuration; repository policy | I | B | CF | NV |
 
 ### 7.11 Interfaces (V2-IF)
 
@@ -930,8 +999,9 @@ electrical safety function (V2-SYS-013).
 | V2-CFG-007 | No historical or candidate value shall become accepted calibration without a recorded owner acceptance | EBR-F03 | A | Calibration workflow | I | B | IU | NV |
 | V2-CFG-008 | Each parameter shall be classified as runtime-adjustable, restart-required, requalification-required or engineering-authorized | Prompt 3 §12.14 | D | Parameter register | I | B | NI | NV |
 | V2-CFG-009 | Configuration files shall be validated against schemas at launch; unknown keys shall be errors | Prompt 3 §12.14; source finding | D | config resolver | T | B | NI | NV |
-| V2-CFG-010 | Mission configuration (routes, waypoints, budgets, zones) shall be validated, bound to a map identity and kept in untracked site configuration | Prompt 3 §12.14; EBR-F07 | D | mission_manager; site configuration | T, I | B | CF | NV |
+| V2-CFG-010 | Mission configuration (routes, waypoints, budgets, zones, degraded-monitoring policy) shall be validated, bound to a map identity and kept in the site configuration, which may be tracked (OQ-04) | Prompt 3 §12.14; EBR-F07; OQ-04; PC-08 | D | mission_manager; site configuration | T, I | B | CF | NV |
 | V2-CFG-011 | The in-file calibration slots of `geometry.yaml` shall remain null | Owner decision of 2026-12-01 | A | Repository policy | I | B | IU | HD |
+| V2-CFG-012 | A temporary override shall not remain effective because a mission began before its expiry: when a motion-relevant override expires during operation, the supervisor shall stop renewing the motion lease, the active mission shall end as `ABORTED_SYSTEM_FAILURE` with the reason *configuration expired*, and motion shall stay inhibited until the configuration is resolved again at a restart and motion is explicitly re-authorized; no geometry, calibration or control value shall change while the robot moves | EBR-F03; SR-10 | A | config resolver; safety_supervisor; mission_manager | T | B | NI | NV |
 
 ### 7.13 Deployment and runtime identity (V2-DEP)
 
@@ -953,8 +1023,8 @@ electrical safety function (V2-SYS-013).
 
 | ID | Requirement | Source | T | Allocation | M | C | Impl | Ver |
 |---|---|---|---|---|---|---|---|---|
-| V2-HMI-001 | The console shall provide: patrol request, search request, mission status, mission cancellation, supervision session control, motion-authorization status, device and system health, readiness, software stop, fault information and the re-authorization workflow | V2D-SA-06; Prompt 3 §12.13 | A | operator_gateway; console page | D, T | B | NI | NV |
-| V2-HMI-002 | Supervision shall be established only by an explicit operator action and maintained only by a console heartbeat together with periodic attention confirmation; an SSH session or RViz window shall not establish it | V2D-AD-05; Prompt 3 §12.13 | A | operator_gateway; safety_supervisor | T | U | NI | NV |
+| V2-HMI-001 | The console shall provide: supervision session control; readiness; device and system health; motion-authorization status; battery and link status; map selection and initial-pose entry or confirmation; patrol request, search request, mission status and mission cancellation; hold-to-run manual drive; dog-state display including the proximity-hold release; software stop; fault information and the re-authorization workflow; and the orderly shutdown request | V2D-SA-06; Prompt 3 §12.13 | A | operator_gateway; console page | D, T | B | NI | NV |
+| V2-HMI-002 | Supervision shall be established only by an explicit operator action from the designated operator workstation and maintained only while that workstation's connection remains live; an SSH session, an RViz window or a Foxglove session shall not establish it; no periodic attention confirmation and no continuous hold-to-enable shall be required for autonomous missions. (The proposed mechanism — the console's WebSocket heartbeat — is a design choice of §25.4, not part of this requirement) | V2D-AD-05; OQ-02; Prompt 3 §12.13 | A | operator_gateway; safety_supervisor | T | U | NI | NV |
 | V2-HMI-003 | The software stop control shall be available in every console state and shall be labelled as a software stop that is not an emergency stop | HF-20 | A | Console page | D, I | B | NI | NV |
 | V2-HMI-004 | The console shall show the six motion-status distinctions, battery state with validity, and link states, without merging them | V2-SAF-011 | D | Console page | D, I | B | NI | NV |
 | V2-HMI-005 | Re-authorization shall be an explicit sequence: view faults, clear, request authorization | Prompt 3 §12.13 | A | operator_gateway; safety_supervisor | T, D | B | NI | NV |
@@ -962,7 +1032,7 @@ electrical safety function (V2-SYS-013).
 | V2-HMI-007 | RViz shall be an engineering visualization tool; in operational profiles it shall have no path to command navigation or motion | V2D-SA-06 | D | Nav2 launch configuration; RViz configuration | I, T | B | CF | NV |
 | V2-HMI-008 | Loss of the operator connection and loss of the Jetson–Pi link shall be detected, displayed and handled as different conditions | Prompt 3 §12.13 | A | operator_gateway; safety_supervisor | T | B | NI | NV |
 | V2-HMI-009 | The console should give access to daily reports | Prompt 3 §12.13 (desirable) | A | Console page; report_access | D | B | PI | NV |
-| V2-HMI-010 | The console shall remain a single-purpose local page; no function outside V2-HMI-001 and V2-HMI-009 shall be added to it for V2 | V2D-SA-06; Prompt 3 §8 | A | Console page | I | B | NI | NV |
+| V2-HMI-010 | The console shall remain a single-purpose local page whose functions are exactly those of V2-HMI-001 and V2-HMI-009 (the function table of §25.3); no map editor, video, tuning panel, history browser or comprehensive dashboard shall be added to it for V2 | V2D-SA-06; Prompt 3 §8 | A | Console page | I | B | NI | NV |
 
 ### 7.15 Operations: start-up, shutdown, timing, health (V2-OPS)
 
@@ -977,7 +1047,7 @@ electrical safety function (V2-SYS-013).
 | V2-OPS-007 | Timeouts and watchdogs shall use monotonic clocks; records shall use UTC | Prompt 3 §12.15 | D | All nodes | I, T | B | PI | NV |
 | V2-OPS-008 | Shutdown shall be orderly (inhibit, end mission, flush, stop) and shall make no claim about physical power state | Prompt 3 §12.16 | A | safety_supervisor; host services | T | B | NI | NV |
 | V2-OPS-009 | Motion-chain processes that restart shall return in the inhibited state; passive processes may be restarted automatically | Prompt 3 §12.16 | D | Launch configuration | T | B | NI | NV |
-| V2-OPS-010 | DDS peers shall be configured statically with multicast disabled; network addresses shall live in untracked site configuration | HW §16; EBR-F07 | D | bringup; site configuration | I | B | PI | NV |
+| V2-OPS-010 | DDS peers shall be configured statically with multicast disabled; network addresses shall live in the site configuration, which may be tracked (OQ-04); no credential or key shall be tracked | HW §16; EBR-F07; OQ-04 | D | bringup; site configuration | I | B | PI | NV |
 | V2-OPS-011 | CPU, memory, storage, latency and bandwidth shall be measured on the targets against stated budgets before qualification; estimates shall be labelled as estimates | Prompt 3 §12.15 | A | host_monitor; verification process | T | U | NI | NV |
 | V2-OPS-012 | After an unexpected power loss the system shall recover its database, record the interruption and start inhibited | Prompt 3 §12.16 | D | event_store; safety_supervisor | T | B | NI | NV |
 | V2-OPS-013 | Health changes shall be recorded as events, with periodic low-rate snapshots | Prompt 3 §12.12 | D | host_monitor; record forwarder | T | B | NI | NV |
@@ -999,29 +1069,61 @@ electrical safety function (V2-SYS-013).
 |---|---|---|---|
 | V2-SYS | 15 | 14 | 1 |
 | V2-MOB | 19 | 9 | 10 |
-| V2-PWR | 12 | 8 | 4 |
+| V2-PWR | 13 | 9 | 4 |
 | V2-NAV | 17 | 5 | 12 |
 | V2-PER | 23 | 15 | 8 |
 | V2-COG | 16 | 11 | 5 |
 | V2-MSN | 21 | 17 | 4 |
-| V2-SAF | 21 | 15 | 6 |
+| V2-SAF | 23 | 17 | 6 |
 | V2-DAT | 20 | 12 | 8 |
 | V2-IF | 9 | 4 | 5 |
-| V2-CFG | 11 | 8 | 3 |
+| V2-CFG | 12 | 9 | 3 |
 | V2-DEP | 11 | 9 | 2 |
 | V2-HMI | 10 | 7 | 3 |
 | V2-OPS | 13 | 7 | 6 |
 | V2-SIM | 6 | 4 | 2 |
-| **Total** | **224** | **145** | **79** |
+| **Total** | **228** | **149** | **79** |
 
 "Directly approved" means that the statement restates an owner decision, an explicit instruction of
 the Prompt 3 assignment or an approved hardware constraint. The *wording*, the *allocation* and the
 *acceptance criteria* are proposals of this document in every case. Implementation status across the
-baseline, counted from the tables above: 97 not implemented (NI), 75 with a conflicting
+baseline, counted from the tables above: 101 not implemented (NI), 75 with a conflicting
 implementation (CF), 44 partly implemented (PI) and 8 implemented in substance but unqualified (IU).
-Verification status: 200 with no evidence (NV), 17 with analysis only (AN) and 7 historically demonstrated in
+Verification status: 204 with no evidence (NV), 17 with analysis only (AN) and 7 historically demonstrated in
 part under a different configuration (HD). No requirement is assessed as met and qualified. The
 differences are the subject of §34 and §35.
+
+### 7.18 Requirement change record (Revision 1)
+
+Revision 1 adds four requirements and revises nineteen; none is deleted and no identifier is reused.
+Every change implements an owner disposition of §3.4 or a consistency correction found in the
+end-to-end review (SR-12). Classifications (A or D) are unchanged for revised requirements.
+
+| Requirement | Change | Reason |
+|---|---|---|
+| V2-SYS-009 | Supervision is a connectivity contract with the owner nearby, not an attention check | SR-03, OQ-02 |
+| V2-SYS-015 | A validated optional capability relaxes an operating restriction only through a revised PQR | SR-01, SR-06 |
+| V2-MOB-008 | Pin commands are never issued in any profile; `o` and `u` only under a commissioning activity authorization | SR-01; consistency with §23.10 |
+| V2-MOB-016 | Direction and sign evidence is held in the PQR | SR-01 |
+| V2-PWR-003 | Accepted calibration, not nominal constants, for any operational use | SR-02 |
+| V2-PWR-009 | Invalid battery state refuses and ends operational motion for all sources, without grace | SR-02, PC-07 |
+| **V2-PWR-013 (new)** | Operational motion needs accepted calibration, valid fresh data, an established policy and PQR power qualification | SR-02 |
+| V2-COG-001 | Single authority is the requirement; Jetson allocation is the design choice under V2D-SA-02 | SR-12 |
+| V2-COG-008 | `STATIONARY` defined as no motion above threshold over a valid interval | SR-11 |
+| V2-MSN-012 | Cancellation order: revoke, cancel Nav2, confirm stop, record | SR-08 |
+| V2-MSN-016 | Outcome chosen by cause (`ABORTED_SAFETY` or `ABORTED_SYSTEM_FAILURE`) | SR-08, PC-08 |
+| V2-SAF-006 | Authorization conditions include the PQR, valid effective configuration and the Pi link for navigation | SR-01, SR-10, PC-08 |
+| V2-SAF-009 | Supervision loss criterion is connectivity time-out only | SR-03 |
+| V2-SAF-021 | Pi link loss ends an active mission in an orderly way | PC-08 |
+| **V2-SAF-022 (new)** | Operational motion only under a valid, matching PQR | SR-01 |
+| **V2-SAF-023 (new)** | Commissioning activities only under an activity authorization | SR-01 |
+| V2-DAT-020 | Site data may be tracked; secrets never | OQ-04 |
+| V2-CFG-010 | Site configuration layer may be tracked; secrets in an untracked file | OQ-04 |
+| **V2-CFG-012 (new)** | Expiry of an override during operation ends motion without changing the effective values | SR-10 |
+| V2-HMI-001 | Console function list aligned with the §25.3 function table (battery and link status, map and initial pose, hold-to-run, dog state) | SR-03, SR-12 |
+| V2-HMI-002 | Heartbeat and link indicators; no attention confirmation | SR-03 |
+| V2-HMI-010 | Console scope stated as exactly the §25.3 function table | SR-12 |
+| V2-OPS-010 | Public-repository rule restated per OQ-04 | OQ-04 |
 
 ---
 
@@ -1157,12 +1259,13 @@ Each study states the options considered, the criteria that decided it and the r
 | TS-06 | Record transport between hosts | (a) reliable topic; (b) acknowledged batch service with idempotent keys; (c) file synchronization | A topic gives no delivery confirmation across a Wi-Fi outage; (c) adds a second mechanism and latency. (b) gives at-least-once delivery with duplicate suppression and exact loss accounting | **(b)** |
 | TS-07 | Thermal-to-RGB association | (a) bearing-level association; (b) full projection and registration with depth | The two sensors are 28 mm apart vertically; parallax is 1.6° at 1 m and 0.8° at 2 m, against a thermal pixel of 1.72° × 1.46° (AN-14). Registration finer than a pixel adds nothing | **(a)**, with a measured boresight offset and an evaluability test |
 | TS-08 | Deployment mechanism | (a) tag-pinned selective source build per profile; (b) release bundles; (c) Debian packages; (d) containers on both hosts | Two targets and one developer do not justify a packaging pipeline. (a) builds on the existing profile groundwork. The Pi already needs a 22.04 container to run Humble at all (§28.2), which is an environment, not a new deployment platform | **(a)**; the Pi container is retained as the Humble environment |
-| TS-09 | Operator console | (a) native ROS console on the workstation; (b) single local web page served by a gateway on the Jetson; (c) terminal interface over SSH | (a) needs ROS 2 and a working DDS path on the workstation; the documented workstation is a Mac running ROS in a container, whose DDS reachability from the robot network is unverified. (c) produces its heartbeat on the Jetson, so it cannot show that the operator's link is alive. (b) needs only a browser, and its heartbeat proves page, link and gateway together | **(b)**. RViz remains the engineering tool (V2D-SA-06) |
+| TS-09 | Operator console | (a) native ROS console on the workstation; (b) single local web page served by a gateway on the Jetson; (c) terminal interface over SSH | (a) needs ROS 2 and a working DDS path on the workstation; the workstation (the owner's MacBook Pro, OQ-03) runs ROS in a container, whose DDS reachability from the robot network is unverified. (c) produces its heartbeat on the Jetson, so it cannot show that the operator's link is alive. (b) needs only a browser, and its heartbeat shows that the workstation, the link and the gateway are communicating | **(b)**. RViz remains the engineering tool (V2D-SA-06); Foxglove is an approved telemetry viewer |
 | TS-10 | Low obstacles | (a) operating restrictions only; (b) add a dog keep-out from valid dog positions; (c) add a depth-derived obstacle source | The lidar plane is 0.252 m above the floor (AN-11). (b) is cheap and uses data the system already has, but exists only while the dog is seen. (c) could cover a forward corridor from about 0.32 m beyond the bumper, but needs depth frames on the host, characterization and processing budget | **(a) + (b)** as the baseline; **(c)** as a conditional capability pending characterization |
 | TS-11 | Option C+ at run time | (a) resolver at launch generating parameter overrides; (b) each node reads the layers; (c) a parameter server node | (b) duplicates precedence logic in every node and allows inconsistency. (c) adds a runtime single point of failure and allows mid-run change. (a) resolves once, fails closed, and records one identity | **(a)** |
 | TS-12 | Where acoustic windows become episodes | (a) on the Pi, in the acoustic monitor; (b) on the Jetson | Episode timing is defined in the audio sample domain; aggregating at the source avoids sending every window over Wi-Fi and keeps the result independent of the link | **(a)**; attribution, which needs visual state, stays in the estimator |
 | TS-13 | Bring-up packaging | (a) one bring-up package; (b) one per host | (a) makes the Pi closure 9 of 11 packages (`tools/deployment` groundwork); (b) removes the cross-host dependency edge | **(b)** |
 | TS-14 | Nav2 velocity chain | (a) controller output direct, as implemented; (b) add velocity smoother and collision monitor before arbitration | (b) bounds acceleration in one place and adds a lidar stop/slow-down layer, using standard Nav2 components. Their availability in the installed Humble binaries is to be confirmed in the clean-environment build (SVO-DEP-011) | **(b)** |
+| TS-15 | Commissioning-tool packaging (Revision 1, SR-10) | (a) one `sensor_tests` package depending on both hosts' device packages, as in Revision 0; (b) one package whose tools depend on no device package; (c) split by host | (a) puts DepthAI on the Pi and Blinka, the MLX90640 library and the audio runtime on the Jetson, and makes the commissioning closures 18 and 9. (b) is not possible: the Motor Nano commissioning tool and the device benches genuinely use the device libraries. (c) mirrors the bring-up split (TS-13) at the cost of one package | **(c)**: `sensor_tests_jetson` and `sensor_tests_pi` |
 
 ### 8.6 Extensibility toward future Behaviour AI
 
@@ -1210,9 +1313,10 @@ flowchart LR
     P4["daily_report, report_access"]
     P5["record_forwarder, host_monitor"]
   end
-  subgraph WSN["Operator workstation"]
+  subgraph WSN["Operator workstation: owner's MacBook Pro"]
     W1["Browser: console"]
     W2["RViz, engineering"]
+    W3["Foxglove, telemetry viewing"]
   end
   MN["Motor Nano"] --- J1
   SN["Sensor Nano"] --- J2
@@ -1224,6 +1328,7 @@ flowchart LR
   W1 <-->|"Wi-Fi: HTTP, WebSocket"| J9
   W1 -->|"Wi-Fi: HTTP read-only"| P4
   W2 -.->|"Wi-Fi: DDS, unverified path"| JET
+  W3 -.->|"Wi-Fi: read-only telemetry, path to be confirmed"| JET
 ```
 
 ### 9.2 Allocation analysis
@@ -1234,9 +1339,9 @@ shows why it holds.
 | Criterion | Finding | Status |
 |---|---|---|
 | **Peripheral binding** | Drivers must run where the device is attached; this fixes the motor, Sensor Nano, lidar and OAK-D software on the Jetson and the thermal and acoustic software on the Pi | [APP] |
-| **Latency** | The motion chain (Nav2 → arbiter → driver → Motor Nano) and its authorization inputs (lease, base status, battery, lidar freshness, dog state) are all on one host, so no motion decision waits on Wi-Fi. The only Wi-Fi input to motion authority is the operator heartbeat, whose loss is fail-inhibited by design | [DER] |
+| **Latency** | The motion chain (Nav2 → arbiter → driver → Motor Nano) and its authorization inputs (lease, base status, battery, lidar freshness, dog state) are all on one host, so no motion decision waits on Wi-Fi. The only Wi-Fi input to motion authority is the operator heartbeat, whose loss is fail-inhibited by design. The Jetson–Pi link is a condition for the navigation source only (C14, §23.4): its loss ends an autonomous mission in an orderly way (V2-SAF-021) but does not affect manual driving and latches nothing | [DER] |
 | **Dependency** | The Jetson needs DepthAI, Nav2, SLAM Toolbox, robot_localization and pyserial; the Pi needs Blinka, the MLX90640 library, PortAudio, a TFLite runtime, pyusb and SQLite. No library is needed on both hosts except the common and interface packages | [DER] from `tools/deployment` and package inspection |
-| **Fault containment** | A Pi failure removes thermal and acoustic evidence, the store and reports. It does not affect motion authority or the RGB-based dog state; records spool on the Jetson (bounded). A Jetson failure removes motion and the dog state; the Pi can continue acoustic episodes and coverage records locally | [DER] |
+| **Fault containment** | A Pi failure removes thermal and acoustic evidence, the store and reports. It cannot authorize or command motion and does not affect the RGB-based dog state; records spool on the Jetson (bounded). Under the owner's conservative degraded-operation policy (PC-08, §29.3) it ends an active autonomous mission rather than letting the mission continue degraded. A Jetson failure removes all authorized motion and the dog state; the Pi can continue acoustic episodes and coverage records locally | [DER]; [APP] PC-08 |
 | **Resources** | The detector network runs on the OAK-D, not on the Jetson. Jetson load is dominated by Nav2, AMCL and SLAM (mapping only). Pi load is one audio model at 2 windows per second, a 4 Hz thermal frame and a low-rate database. Nothing measured on the targets is available; see §28 | [UNV] |
 | **Storage** | The store grows on the Pi (estimate 1–7 MB per day, §24.8), away from the host whose disk also carries maps and logs | [DER] |
 
@@ -1279,7 +1384,7 @@ do not constitute an independent safety channel.**
 | Item | AS IMPLEMENTED | AS DESIGNED |
 |---|---|---|
 | Middleware | CycloneDDS, static unicast peers, multicast disabled, `MaxAutoParticipantIndex` 32 (`billiebot_bringup/config/cyclonedds.xml`) | Retained [PRO]. No evidence justifies a change |
-| Peers | Two literal network addresses committed in the public file; no workstation peer | Addresses move to untracked site configuration (V2-OPS-010; IG-071). A workstation peer is added only for engineering visualization |
+| Peers | Two literal network addresses committed in the public file; no workstation peer | Addresses are kept in the site configuration layer, separate from robot-generic configuration (V2-OPS-010). The owner accepts site-specific network configuration in the public repository (OQ-04), so this is a configuration-structure choice, not a privacy removal. A workstation peer is added only for engineering visualization |
 | Domain | Not fixed in the repository | A fixed `ROS_DOMAIN_ID` in site configuration |
 | Participant budget | Each process is one participant; the participant-index limit allows 33 per host | Target Jetson count ≈ 17 with Nav2 composed (≈ 27 if not), leaving room for command-line tools, each of which also consumes an index [DER] |
 | Cross-host traffic | Detections, thermal blobs and images, audio events, dog state, across Wi-Fi in both directions | Thermal candidates, acoustic events and activity, record batches, node status, clock monitoring: a few kB/s (§28.4) |
@@ -1349,8 +1454,13 @@ flowchart TB
 
 ### 10.3 Proposed packages (AS DESIGNED)
 
-Eighteen packages. V2D-SA-03 permits justified restructuring; each change below is justified by a
+Nineteen packages. V2D-SA-03 permits justified restructuring; each change below is justified by a
 deployment, dependency or fault boundary. **No restructuring is performed by this document.**
+Revision 1 recomputed every closure from the edges below (SR-10): Revision 0 had the commissioning
+tools depend on both hosts' device packages and the integration tests depend on both bring-up
+packages, which made the Jetson commissioning closure 18 of 18 packages and the Pi commissioning
+closure 9, not "operational + 2" and "operational + 1" as stated. The commissioning tools are
+therefore split by host (TS-15) and the integration tests no longer depend on the bring-up packages.
 
 **Figure SW-07 — Proposed package dependencies (AS DESIGNED).** Colours of the original are
 replaced by grouping: host-specific bring-up packages depend downward only; no package is needed on
@@ -1379,9 +1489,14 @@ flowchart TB
     CM2["billiebot_common"]
     IN2["billiebot_interfaces"]
   end
-  subgraph DEV["Development, CI and commissioning only"]
+  subgraph CMJ["Jetson commissioning only"]
+    CTJ["billiebot_sensor_tests_jetson<br/>Jetson commissioning tools"]
+  end
+  subgraph CMP["Pi commissioning only"]
+    CTP["billiebot_sensor_tests_pi<br/>Pi commissioning tools"]
+  end
+  subgraph DEV["Development and CI only"]
     SI2["billiebot_sim"]
-    CT2["billiebot_sensor_tests<br/>commissioning tools"]
     TE2["billiebot_tests"]
   end
   BJ --> BA2 & SA2 & NA2 & PR2 & CO2 & MI2 & OP2 & DE2
@@ -1390,13 +1505,9 @@ flowchart TB
   CM2 --> IN2
   SI2 --> BA2
   SI2 --> DE2
-  CT2 --> BA2
-  CT2 --> PR2
-  CT2 --> PT2
-  CT2 --> AU2
-  TE2 --> BJ
-  TE2 --> BP
-  TE2 --> SI2
+  CTJ --> BA2 & SA2 & PR2
+  CTP --> PT2 & AU2
+  TE2 --> SI2 & SA2 & MI2 & CO2 & OP2 & NA2 & RE2
 ```
 
 | Package | Disposition | Contents | Host | Justification |
@@ -1416,13 +1527,35 @@ flowchart TB
 | `billiebot_operator` | New | `operator_gateway`, console page, RViz configuration | Jetson | TS-09 |
 | `billiebot_bringup_jetson`, `billiebot_bringup_pi` | Split | Host launch files, device rules, DDS template | One each | TS-13 |
 | `billiebot_sim` | New | Motor Nano and Sensor Nano protocol simulators, synthetic scan, Gazebo launch, replay launch | Development, CI | V2-SIM-002: mocks leave the operational packages |
-| `billiebot_sensor_tests` | Refactor | Bench and characterization tools; no dependency on mission; uses the production drivers | Commissioning profiles | Removes problem 3 |
-| `billiebot_tests` | Refactor | Cross-package integration tests | Development, CI | — |
+| `billiebot_sensor_tests_jetson` | Split (from `billiebot_sensor_tests`) | Characterization tools for the Jetson devices (Motor Nano commissioning tool, Sensor Nano, battery and IMU, lidar, OAK-D); uses the production drivers and, for battery-to-inhibit propagation, the production `billiebot_safety` nodes; no dependency on mission | Jetson commissioning | Removes problem 3; one host's device libraries only (TS-15) |
+| `billiebot_sensor_tests_pi` | Split (from `billiebot_sensor_tests`) | Characterization tools for the thermal sensor and microphone, with explicit capture | Pi commissioning | One host's device libraries only (TS-15) |
+| `billiebot_tests` | Refactor | Cross-package integration tests against the device simulators and the mocked stack. Depends on the logic packages under test and on `billiebot_sim`, **not** on the bring-up packages or the device-SDK packages (`perception_rgbd`, `perception_thermal`, `audio`), whose library modules are unit-tested in their own packages | Development, CI | Keeps device SDKs out of the integration-test closure |
 
 **What does not become a package.** The battery policy, the pose selector, the tracker, the episode
 aggregator, the kinematics and the protocol parsers are **library modules** inside the packages
 above, each testable without ROS. A new responsibility did not automatically produce a new package:
-six new packages are proposed, each for a host, dependency or authority boundary.
+five new packages (`common`, `safety`, `reporting`, `operator`, `sim`) and three host splits
+(perception, bring-up, sensor tests) are proposed, each for a host, dependency or authority boundary.
+
+**Dependency edges and closures (Revision 1, recomputed).** Every edge in Figure SW-07 is listed
+here with its reason; closures were computed recursively from these edges (Appendix C).
+
+| From | To | Reason |
+|---|---|---|
+| Every package except `interfaces`, `common`, `description` | `common` | Resolver, node status, record builder |
+| `common` | `interfaces` | Status and record messages |
+| `bringup_jetson` | `base`, `safety`, `navigation`, `perception_rgbd`, `cognition`, `mission`, `operator`, `description` | Launches their nodes and files |
+| `bringup_pi` | `perception_thermal`, `audio`, `reporting` | Launches their nodes |
+| `sim` | `base`, `description` | Reuses the protocol libraries; robot description for Gazebo |
+| `sensor_tests_jetson` | `base`, `safety`, `perception_rgbd` | Production drivers and battery-to-inhibit propagation under test |
+| `sensor_tests_pi` | `perception_thermal`, `audio` | Production device nodes under test |
+| `tests` | `sim`, `safety`, `mission`, `cognition`, `operator`, `navigation`, `reporting` | Mocked-stack integration tests |
+
+An edge between two packages of the same host (for example a route library that `mission` might
+import from `navigation`) does not change any closure. The resulting closures are those of
+Table 30-1: Jetson operational 11, Pi operational 6, Jetson commissioning 12, Pi commissioning 7,
+development 19, and an integration-test closure of 12 for CI. They are design values, to be confirmed
+by the closure tool once the packages exist; a closure is not qualification (EBR-F09).
 
 ### 10.4 Excluded components
 
@@ -1443,8 +1576,8 @@ an implementation activity for the backlog (§35); nothing is removed now.
 
 | Aspect | Impact |
 |---|---|
-| Closures | Jetson operational 11 of 18 packages; Pi operational 6 of 18 (existing: Pi 9 of 11). The calculation is not a qualification (EBR-F09) |
-| Protected files | Three Tier 2 protected launch files live in packages that are split: `billiebot_bringup/launch/pi.launch.py`, `billiebot_bringup/launch/14_full_bringup.launch.py`, `billiebot_perception/launch/perception.launch.py`. Under `ebr-strict` they must stay byte-identical. The split therefore depends on an owner governance action on the CAD policy inventory (§36, OQ-05). Until then the old packages can only remain as holders of those files |
+| Closures | Jetson operational 11 of 19 packages; Pi operational 6 of 19; Jetson commissioning 12; Pi commissioning 7 (existing: Pi 9 of 11). Recomputed in Revision 1 (§10.3). The calculation is not a qualification (EBR-F09) |
+| Protected files | Three Tier 2 protected launch files live in packages that are split: `billiebot_bringup/launch/pi.launch.py`, `billiebot_bringup/launch/14_full_bringup.launch.py`, `billiebot_perception/launch/perception.launch.py`. Under `ebr-strict` they stay byte-identical. Under the owner's hybrid governance decision (OQ-05, §3.4) the split prefers new launch files in the new bring-up packages, with the protected files left in place as historical holders until a controlled process retires or supersedes them; changing a protected file itself requires explicit authorization under the CAD protection policy |
 | Protected configuration | `base_driver.yaml` and `nav2_params.yaml` (Tier 2) carry values that V2 changes (rate parameter, battery keys, velocity limits, velocity topics). The same governance dependency applies; alternatively new overlay files leave them untouched (§26.4) |
 | Build | `billiebot_mission` becomes pure Python (the C++ library and the BehaviorTree.CPP dependency go), which also removes the build fragility recorded in issue #55 |
 | Tests | Packages that have no tests today (`billiebot_base`, `billiebot_cognition`, `billiebot_mission`) gain offline tests of their library modules (§31) |
@@ -1593,7 +1726,7 @@ producer and consumers; `X` means the interface crosses hosts.
 | IF-ROS-18 | `/safety/stop` | Service, `RequestStop` | Request a software stop with a reason; always accepted | Any node → safety_supervisor | S | — | — |
 | IF-ROS-19 | `/safety/clear_fault` | Service, `ClearFault` | Clear named latches; refused if a cause persists or the session is invalid | operator_gateway → safety_supervisor | S | — | — |
 | IF-ROS-20 | `/safety/request_motion`, `/safety/release_motion` | Services, `RequestMotion`, `ReleaseMotion` | Ask for, or give up, authorization for a source (navigation with a mission identifier; manual with a session identifier) | mission_manager, operator_gateway → safety_supervisor | S | — | — |
-| IF-ROS-21 | `/operator/heartbeat` | Topic, `OperatorHeartbeat` | Session identifier, heartbeat sequence, time since last attention confirmation, measured page round-trip time | operator_gateway → safety_supervisor | S | s | Gateway time of the page heartbeat |
+| IF-ROS-21 | `/operator/heartbeat` | Topic, `OperatorHeartbeat` | Session identifier, heartbeat sequence, measured workstation round-trip time. Shows workstation connectivity only, not attention | operator_gateway → safety_supervisor | S | s | Gateway receipt time of the workstation heartbeat |
 | IF-ROS-22 | `/operator/open_session`, `/operator/close_session` | Services | Explicit start and end of supervision | operator_gateway → safety_supervisor | S | — | — |
 | IF-ROS-23 | `/system/node_status` | Topic, `NodeStatus` | State (`STARTING`, `READY`, `DEGRADED`, `FAULT`, `UNAVAILABLE`), reasons, configuration identity, data source (`PHYSICAL`, `SIMULATED`, `MOCK`, `REPLAY`) | Every operational node → safety_supervisor, host_monitor | S and X | — | Publication time |
 | IF-ROS-24 | `/diagnostics` | Topic, `diagnostic_msgs/DiagnosticArray` | Detailed diagnostics for engineering | Any → visualization | S and X | — | — |
@@ -1601,7 +1734,7 @@ producer and consumers; `X` means the interface crosses hosts.
 | IF-ROS-26 | `/system/runtime_identity` | Topic, `RuntimeIdentity` | Identity record of §30.5 | host_monitor (one per host) → operator_gateway, record_forwarder | S and X | — | Start-up time |
 | IF-ROS-27 | `navigate_to_pose`; `compute_path_to_pose` | Actions, `nav2_msgs` | Navigation to a pose; path feasibility query | mission_manager (only client) → bt_navigator; planner server | S | m, rad; `map` | Goal stamp = request time |
 | IF-ROS-28 | `/map`, `/amcl_pose`, `/initialpose` | Topics, standard types | Map with identity; localization pose with covariance; operator-confirmed initial pose | map_server or SLAM Toolbox; AMCL; operator_gateway | S | m, rad; `map` | Standard |
-| IF-ROS-29 | `/dog/keepout_points` | Topic, `sensor_msgs/PointCloud2` | Points on a disc around the valid, fresh dog map position, for costmap marking | dog_keepout_source → costmaps | S | m; `map` | Dog position acquisition time |
+| IF-ROS-29 | `/dog/keepout` | Topic; type fixed by the selected costmap mechanism (§17.6) | The keep-out disc around the valid, fresh dog map position, **including an explicit empty update** when the position becomes invalid or stale, so that the costmap content has a defined lifecycle | dog_keepout_source → costmaps | S | m; `map` | Dog position acquisition time |
 | IF-ROS-30 | `/perception/depth/low_obstacles` | Topic, `sensor_msgs/PointCloud2` | Conditional (TS-10 c): depth-derived points below the lidar plane | oakd_detector → costmaps | S | m; camera frame | Depth frame acquisition time |
 | IF-ROS-31 | `/perception/rgbd/detections` | Topic, `DogDetectionArray` | All dog detections of one frame: box, score, position with validity and uncertainty, truncation flags, frame sequence | oakd_detector → dog_state_estimator | S | px; m; colour optical frame | Image acquisition time |
 | IF-ROS-32 | `/perception/thermal/candidates` | Topic, `ThermalCandidateArray` | All warm candidates of one frame: centroid, bearing, area, contrast, apparent temperatures; frame validity | thermal_camera → dog_state_estimator | X | px; rad; °C; `thermal_link` optical frame | Frame acquisition time |
@@ -1641,7 +1774,7 @@ restarts.
 | IF-ROS-18 | On demand | Service | — | Client timeout 1 s; caller also stops its own activity | — | Unavailable service does not prevent the caller's own stop | — | V2-SAF-008 | Replaces `/e_stop` (engage) | SVO-SAF-008 |
 | IF-ROS-19 | On demand | Service | Session valid; causes gone | — | — | Refusal with reasons | — | V2-SAF-007 | Replaces `/e_stop` (release) and `/set_mode` (leave `SAFE`) | SVO-SAF-007 |
 | IF-ROS-20 | On demand | Service | Conditions of V2-SAF-006 | — | Authorization is not carried over a supervisor restart | Refusal with reasons | — | V2-SAF-006; V2-MSN-017 | New | SVO-SAF-006 |
-| IF-ROS-21 | 2 Hz | Q-CMD | Session open; attention confirmation current | 2.0 s → supervision lost, latched | Session lost → latched | — | P-HMI timing | V2-SAF-009; V2-HMI-002 | New | SVO-SAF-009 |
+| IF-ROS-21 | 2 Hz | Q-CMD | Session open | 2.0 s → supervision lost; latched if a lease is active | Session lost → latched if a lease is active | — | P-HMI-01 | V2-SAF-009; V2-HMI-002 | New | SVO-SAF-009 |
 | IF-ROS-22 | On demand | Service | — | — | — | — | — | V2-HMI-002 | New | SVO-HMI-002 |
 | IF-ROS-23 | 1 Hz and on change | Q-LATCHED | — | 3 s → node treated as unavailable | `STARTING` | — | — | V2-OPS-002 | New | SVO-OPS-002 |
 | IF-ROS-24 | As published | Standard | — | — | — | — | — | — | Retained | — |
@@ -1649,7 +1782,7 @@ restarts.
 | IF-ROS-26 | Once, latched | Q-LATCHED | — | — | Republished | — | — | V2-DEP-004 | New | SVO-DEP-004 |
 | IF-ROS-27 | On demand | Action | Goal accepted; identifiers matched | Per-leg budget → cancel | Server restart → goal lost → leg failed | Abort, cancel and timeout are distinct (V2-NAV-011) | Nav2 configuration | V2-NAV-010, -011; V2-MSN-013 | Retained; sole client changes | SVO-NAV-011 |
 | IF-ROS-28 | Standard | Q-LATCHED for the map | Map identity matches the route | Pose age 2.0 s → localization invalid | — | — | Site configuration | V2-NAV-002…004 | Retained | SVO-NAV-003, -004 |
-| IF-ROS-29 | 2 Hz while valid | Q-STATE | Dog map position valid and fresh | Costmap observation persistence 5 s | — | No points when invalid | P-NAV keep-out | V2-NAV-013 | New | SVO-NAV-013 |
+| IF-ROS-29 | 2 Hz | Q-STATE | Dog map position valid and fresh | Keep-out removed by the explicit empty update at expiry (P-NAV-05 persistence); expiry of a message alone is not assumed to remove retained costmap cells (§17.6) | Empty keep-out published on start | Empty when invalid | P-NAV keep-out | V2-NAV-013 | New | SVO-NAV-013 |
 | IF-ROS-30 | 5 Hz | Q-SENSOR | Depth frame valid | Costmap persistence | — | — | P-NAV | V2-SYS-015 | Conditional | — |
 | IF-ROS-31 | 5 Hz [HIS], every frame including empty frames | Q-STATE | Device healthy | 0.6 s → RGB-D not valid for presence | Estimator marks the visual dimension unknown | Device loss → node `UNAVAILABLE`, no messages | P-PER detector | V2-PER-001…009 | Replaces `/dog/detections_3d`, `/dog/found`, `/dog/pose_map` | SVO-PER-002, -003 |
 | IF-ROS-32 | 4 Hz [HIS], every frame | Q-STATE | Frame valid | 1.0 s; clock offset bound → not evaluable | Thermal dimension unavailable | — | P-THM | V2-PER-010…013 | Replaces `/thermal/blob` | SVO-PER-011 |
@@ -1672,8 +1805,9 @@ restarts.
 | IF-HTTP-01 | Operator console | Browser ↔ operator_gateway | Single page; WebSocket for status and heartbeat; requests carry the session identifier; local interface only (§25.3) |
 | IF-HTTP-02 | Report access | Browser → report_access | Read-only static files (V2-DAT-017) |
 | IF-FILE-01 | Effective configuration | config resolver → nodes | Generated parameter overrides and an identity file (§26.4) |
-| IF-FILE-02 | Site configuration | Operator → resolver, mission_manager | Untracked: network peers, map, routes, zones (§26.6) |
+| IF-FILE-02 | Site configuration | Operator → resolver, mission_manager | Network peers, map, routes, zones (§26.6). May be tracked (owner decision OQ-04); secrets such as the console passphrase are kept in an untracked local file and never committed |
 | IF-FILE-03 | Event database | event_store → daily_report | SQLite file; single writer; readers open read-only (§24.5) |
+| IF-FILE-04 | Physical qualification record (PQR) | Owner (accepted record) → config resolver → safety_supervisor, motor_nano_driver | Versioned, owner-accepted record of physical qualification and of the authorized operating modes and commissioning activities, bound to firmware and configuration identity (§23.9) |
 
 ### 11.5 Existing interfaces (AS IMPLEMENTED) and their disposition
 
@@ -1832,7 +1966,7 @@ firmware; conformance of the installed build is a verification obligation.
 | `b` | Report baud rate | `57600` | Operational: role verification only |
 | `e` | Read encoder counts, left then right; signed 32-bit; the left count is negated inside the interrupt routine | `<left> <right>` | Operational: every cycle |
 | `r` | Reset encoder counts and PID state | `OK` | Operational: once after role verification, never while moving |
-| `m L R` | Set closed-loop targets in counts per PID frame; resets the auto-stop timer; `m 0 0` sets outputs to zero and resets the PID | `OK` | Operational: the only motion command. **Blocked until VO-06** (V2-MOB-016) |
+| `m L R` | Set closed-loop targets in counts per PID frame; resets the auto-stop timer; `m 0 0` sets outputs to zero and resets the PID | `OK` | Operational: the only motion command. **Non-zero targets blocked until the PQR records the VO-06 direction and encoder-sign qualification** (V2-MOB-016) |
 | `o L R` | Set raw PWM (−255…255), PID disabled; resets the auto-stop timer | `OK` | Commissioning profile only (V2-SAF-018) |
 | `u Kp:Kd:Ki:Ko` | Set PID gains in RAM | `OK` | Commissioning profile only |
 | `a`, `d` | Analog read, digital read of an arbitrary pin | value | **Never.** `a 0` is the invalid battery path (HF-08) |
@@ -2007,7 +2141,7 @@ the port, the clocks and the ROS interfaces.
 | `CLOSED` | Process start | None | Configuration resolved and profile is a physical one (V2-SIM-003) |
 | `BOOT_WAIT` | Port opened (this resets the Nano, HF-06) | None | Boot wait `P-MOB-09` elapsed |
 | `VERIFYING` | After boot wait | `b`, `e` (§12.2) | Role verified → `INHIBITED`; otherwise `FAULT_ROLE` |
-| `INHIBITED` | Verified; or lease absent or expired; or command stale | `e` every cycle; one `m 0 0` on entry, then none | Valid lease, fresh command and accepted sign record (V2-MOB-016) → `ACTIVE` |
+| `INHIBITED` | Verified; or lease absent or expired; or command stale | `e` every cycle; one `m 0 0` on entry, then none | Valid lease, fresh command and a PQR that records the direction and encoder-sign qualification (V2-MOB-016) → `ACTIVE` |
 | `ACTIVE` | Lease valid and command fresh | `e` then `m L R` every cycle | Any condition lost → `INHIBITED` within one cycle |
 | `FAULT_COMM` | Consecutive reply failures ≥ `P-MOB-08` | Attempts `m 0 0`; then `e` only | Process restart only (no automatic recovery) |
 | `FAULT_RESET` | Device reset detected (counts returned to near zero, or silence then recovery) | `e` only | Process restart only; odometry discontinuity flagged |
@@ -2169,10 +2303,11 @@ firmware auto-stop (0.5 s), so the firmware layer adds nothing while the host is
    has is unknown.
 9. **Consequences.** (a) N, r and b come from the Option C+ resolver with provenance
    (V2-MOB-003). (b) **Signs are not tuning parameters**: the driver refuses closed-loop commands
-   until an accepted direction and sign verification record exists for the installed harness and
-   firmware (V2-MOB-016). The record is a proposed addition to the calibration registry
-   (`drive.direction_sign_verification`), carrying the tested firmware identity and harness
-   revision. (c) Localization, not odometry, bounds accumulated error (§16).
+   until the physical qualification record (PQR, §23.9) records an accepted direction and
+   encoder-sign qualification for the installed harness and firmware (V2-MOB-016). The sign values
+   themselves remain registered calibration parameters; the PQR records that they were qualified,
+   with the tested firmware identity and harness revision. (c) Localization, not odometry, bounds
+   accumulated error (§16).
 10. **Outstanding.** VO-06 before any `m` command; VO-07 for N; a calibration procedure for r and b
     (Integration Plan).
 
@@ -2205,15 +2340,16 @@ firmware auto-stop (0.5 s), so the firmware layer adds nothing while the host is
 |---|---|---|
 | r, b | `geometry.yaml` `drive_geometry` [APP]; the copies in `base_driver.yaml` are derived, not owners | Requalification |
 | N | Calibration registry `drive.encoder_counts_per_wheel_rev` | Requalification |
-| Signs and the verification record | Calibration registry (proposed entry) | Engineering-authorized |
+| Signs | Calibration registry; their qualification is recorded in the PQR (IF-FILE-04) | Engineering-authorized |
 | T<sub>f</sub>, auto-stop | Firmware source; mirrored as constants tied to the firmware identity, not as tunable parameters | Engineering-authorized |
 | Envelopes, acceleration, wheel limit | Motion-envelope file in `billiebot_safety` (proposed) | Requalification |
 | Port | Device rule (`/dev/billiebot/motor_nano`) | Restart |
 | Timing (`P-MOB-06…09`) | Driver defaults | Engineering-authorized |
 
 `base_driver.yaml` is Tier 2 protected. Under `ebr-strict` it cannot change; the design therefore
-either waits for the governance action of OQ-05 or supplies its values through generated overrides
-(§26.4) while the file stays byte-identical.
+supplies its values through generated overrides (§26.4) while the file stays byte-identical, as the
+owner's hybrid governance decision (OQ-05, §3.4) prefers; a change to the file itself would need
+explicit authorization under the CAD protection policy.
 
 ### 13.11 Failure behaviour and physical limitations
 
@@ -2224,7 +2360,7 @@ either waits for the governance action of OQ-05 or supplies its values through g
 | Serial link lost | `FAULT_COMM`; firmware auto-stop after ≤ 500 ms | — |
 | Motor Nano resets | `FAULT_RESET` on detection | **L298N inputs are undriven during the reset and bootloader period** (HF-06, SH-01). Software cannot prevent motion in that window |
 | Jetson USB brown-out | As reset (HF-14) | As above |
-| Sign mismatch | Refusal to command without the verification record | If the record is wrong, the firmware runs away to full PWM and the auto-stop does not act while commands arrive (SH-04). The driver's tracking-error check would command zero, which the firmware obeys; this is a mitigation, not a protection |
+| Sign mismatch | Refusal to command without the PQR direction and sign qualification | If the qualification is wrong, the firmware runs away to full PWM and the auto-stop does not act while commands arrive (SH-04). The driver's tracking-error check would command zero, which the firmware obeys; this is a mitigation, not a protection |
 | Corrupted command line | Bounded arguments; measured-versus-commanded check | A corrupted target is executed for up to one cycle |
 | Motor power absent | `no_motion_suspected` only | No motor-power sensing (HF-18) |
 
@@ -2273,7 +2409,7 @@ and visualization packages. `jetson.launch.py` starts no Sensor Nano node (issue
 | Parsing | Strict; CRC; line-length guard; sequence statistics | `protocol.py`; offline tests | Yes — retained |
 | Time stamp | Host time when the data chunk is received | L259 | Yes, with the refinements of §14.5 |
 | Battery message | Voltage only; cell list empty; other fields NaN; health and status unknown | L342–375 | Yes — already correct with respect to HF-11 |
-| Conversion constants | Divider 6.0, reference 5.0 V (nominal ⇒ + 15.1 % over-read) | L63–93; HF-10 | No |
+| Conversion constants | Committed defaults divider 6.0, reference 5.0 V. With the characterized Sensor Nano hardware these would produce a **predicted** over-reading of ≈ + 15.1 % (§15.4); the historical bench characterization supplied measured values at run time instead (§15.2) | L63–93; HF-10 | No |
 | Staleness | None: if the Nano is silent, messages simply stop | — | No |
 | Reconnect, reset handling | None beyond retrying the read on the same handle | — | No |
 | Role or identity check | None beyond records parsing | — | No |
@@ -2373,7 +2509,7 @@ the bus is still energized) unless the master switch is opened. This is recorded
 
 - **Production:** `sensor_nano_driver` publishes IF-ROS-11 to -14 and `/system/node_status`. It has
   no bench topics, no thresholds and no conversion constants (V2-IF-006).
-- **Commissioning:** the characterization tools in `billiebot_sensor_tests` subscribe to the
+- **Commissioning:** the characterization tools in `billiebot_sensor_tests_jetson` subscribe to the
   production topics and add their own recording and plotting. They start the production driver;
   they do not contain a second one. The commissioning profile may enable an additional raw-line
   capture for protocol analysis (V2-DAT-018).
@@ -2400,7 +2536,7 @@ devices; nominal conversion constants in the bench configuration.
 | Evidence | Establishes | Does not establish |
 |---|---|---|
 | Offline tests of `protocol.py` [HIS, development container] | The parser's handling of valid, corrupted and overlong lines and of sequence statistics | Behaviour of a production driver |
-| Sensor bench campaign records [HIS] | Records were received and decoded on the bench host with the Motor Nano disconnected | Operation on the Jetson port; coexistence with the Motor Nano; partial-power behaviour |
+| Sensor bench campaign records [HIS, OWN] | Records were received and decoded on the bench host with the Motor Nano disconnected; battery evidence in §15.2 | Operation on the Jetson port; coexistence with the Motor Nano; partial-power behaviour |
 
 Objectives: SVO-PWR-001, -006, -010; SVO-MOB-007; SVO-IF-008.
 
@@ -2411,7 +2547,7 @@ Objectives: SVO-PWR-001, -006, -010; SVO-MOB-007; SVO-IF-008.
 ### 15.1 Purpose and requirements
 
 Produce one authoritative battery state with explicit validity and a power-policy state that the
-supervisor and the mission manager act on. Requirements: V2-PWR-001 to -012.
+supervisor and the mission manager act on. Requirements: V2-PWR-001 to -013.
 
 The battery is the approved OVONIC 3S 5000 mAh 120C pack: 12.6 V full, 11.1 V nominal, 55.5 Wh
 nominal energy [APP, HW §6.2, §6.9].
@@ -2427,7 +2563,66 @@ nominal energy [APP, HW §6.2, §6.9].
 | Bench bridge | Correct message shape, nominal constants | §14.2 | Bench only |
 | `sensor_bench.yaml` | `safe_threshold_v` 10.5 | — | Historical |
 
-The historical bench test `UT-BAT-02B` is recorded as **failed: fails open** (EBR-00 record) [HIS].
+**Historical characterization evidence (reconciled in Revision 1).** Revision 0 and the approved
+hardware design quoted a "+15.1 % over-read" in a way that could be read as a measured error. It is
+not. The evidence is separated below into six kinds of quantity. Primary sources: issue #44 (read
+only); `docs/md/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md` (procedure, acceptance criteria and the
+UT-BAT-02B result); the owner's recovered notes of the August 2026 characterization [OWN]. The test
+result directories (manifests, rosbags, metrics, reports) were written on the bench host and are
+**not in the repository**; they were not recovered (EBR-00 item MI-09).
+
+| # | Kind of quantity | Value | Class and provenance |
+|---|---|---|---|
+| 1 | Physical divider | R1 = 46.73 kΩ, R2 = 9.94 kΩ ⇒ k = 5.7012. With 3.000 V applied, A0 measured 0.528 V against 0.5262 V calculated from the resistances: + 1.8 mV (+ 0.34 %) | Resistances: issue #44 and [OWN]; divider check: [OWN]. Shows that the divider behaves close to its measured resistances. Does not establish the accuracy of the integrated ADC measurement |
+| 2 | Directly measured supply | Sensor Nano 5 V rail **4.650 V** (DMM, USB-powered, bench host) | [OWN] |
+| 3 | Inferred effective ADC conversion reference | **≈ 4.573 V**, inferred from the measured A0 voltages and the corresponding ADC counts | [DER] from [OWN] data. **Not** a direct measurement of AVcc and not interchangeable with item 2. 4.650 / 4.573 − 1 = + 1.68 % |
+| 4 | Historically observed accuracy (UT-BAT-01 points) | Five recovered points (table below): mean error **+ 0.187 V**, mean relative error **+ 1.71 %**, RMSE ≈ 0.188 V, maximum ≈ 0.223 V | [OWN]; statistics [DER] from the five points only, not from the full rosbag or a formal report |
+| 5 | Hypothetical nominal-configuration bias | ≈ **+ 15.07 %** (1024-count convention) or + 15.18 % (1023): G = (6.0 × 5.0) / (5.7012 × 4.573) = 1.1507. A configured 10.5 V would then act at ≈ 9.13 V actual and 9.9 V at ≈ 8.60 V | [DER]. **Predicted configuration-induced conversion bias if the nominal software constants are used with the characterized Sensor Nano hardware.** Not a measured error, not the accuracy of the divider or of the characterized chain, not the UT-BAT-01 or UT-BAT-02 result, not an established error of the installed V2 system |
+| 6 | Outstanding production calibration | No accepted calibration of k or V<sub>ref</sub>; AVcc on the Jetson port uncharacterized; residual accuracy after applying 4.573 V not established | VO-23, VO-22; P-PWR-01, P-PWR-02 |
+
+**UT-BAT-01 recovered measurements** [OWN]:
+
+| DMM voltage (V) | A0 voltage (V) | ROS battery voltage (V) | Error (V) | Error (%) |
+|---:|---:|---:|---:|---:|
+| 9.940 | 1.743 | 10.103 | + 0.163 | + 1.64 |
+| 10.330 | 1.813 | 10.508 | + 0.178 | + 1.72 |
+| 10.540 | 1.849 | 10.716 | + 0.176 | + 1.67 |
+| 11.130 | 1.954 | 11.326 | + 0.196 | + 1.76 |
+| 12.650 | 2.219 | 12.873 | + 0.223 | + 1.76 |
+
+**Runtime parameters of UT-BAT-01.** The bench procedure (bench plan §16.3) sets the divider ratio to
+the measured resistor ratio and the ADC reference to the measured Nano 5 V rail. The recovered data
+are consistent with that: ROS voltage ÷ 5.7012 exceeds the measured A0 voltage by a nearly constant
+factor of 1.0166–1.0176 at all five points, which is what a conversion with 4.650 V would give if the
+effective reference were ≈ 4.574 V, and DMM ÷ A0 = 5.696–5.703 matches k. The apparent runtime
+parameters were therefore **k = 5.7012 and V<sub>ref</sub> = 4.650 V** [DER, consistent with the
+procedure; no manifest recovered]. Issue #44 states that ≈ 4.573 V was "used in later testing"; this
+probably refers to runs after UT-BAT-01, but which runs used which reference is not established by
+the recovered evidence. Committed defaults (6.0 / 5.0 V) do not say which values a historical run
+used.
+
+**Assessment of the historical accuracy.** The observed over-reading (≈ + 0.19 V, ≈ + 1.7 %) is
+consistent with the ratio of the measured rail to the inferred effective reference (+ 1.68 %): the
+residual is explained by using the directly measured rail as the conversion reference. Against the
+bench plan's provisional UT-BAT-01 criteria, the five recovered points meet the criterion near
+10.5 V (0.176 V ≤ 0.20 V) but not the maximum-error (0.223 V > 0.20 V) or RMSE (0.188 V > 0.15 V)
+criteria; no formal UT-BAT-01 verdict was recovered. Because 4.573 V was inferred from the same
+measurements, re-evaluating those points with 4.573 V would be circular; **the residual accuracy
+after applying it is not established and is not assumed to be zero.** The recovered evidence gives
+no reason to redesign the divider electrically.
+
+**UT-BAT-02 and UT-BAT-02B are different tests and are not accuracy evidence.**
+
+| Test | What it exercised | Result | Class |
+|---|---|---|---|
+| UT-BAT-01 | Divider acquisition and voltage accuracy against a DMM | Five points recovered (above); no formal verdict recovered | [OWN] |
+| UT-BAT-02 | Propagation of a low Sensor Nano battery reading to the V1 mission controller's `SAFE` mode | **PASS** reported by the owner, with ≈ 52.55 ms propagation latency; issue #44 records that the propagation was demonstrated. Primary record not in the repository | [OWN]; issue #44 |
+| UT-BAT-02B | Exact software threshold boundary: injected 10.5000 V on the existing mission controller (no hardware) | **FAIL** at exactly 10.5000 V (strict comparison; boundary defect BLK-05), passes at 10.5001 and 10.4999 V; executed 2026-08-14 | [HIS] bench plan §18.3 |
+
+UT-BAT-02 shows logic propagation on the V1 code path; it shows nothing about measurement accuracy
+or about the V2 design. Neither UT-BAT-02 nor UT-BAT-02B implies that UT-BAT-01 passed. The
+completed divider characterization is credited and need not be repeated; what remains is
+characterization of the reference on the Jetson port and acceptance of a calibration (VO-23).
 
 ### 15.3 AS DESIGNED — measurement chain
 
@@ -2435,7 +2630,7 @@ The historical bench test `UT-BAT-02B` is recorded as **failed: fails open** (EB
 
 ```mermaid
 flowchart LR
-  BUS["VBAT_SW<br/>after fuse and master switch"] --> DIV["Divider R1, R2<br/>k = 5.7012 by measured resistances,<br/>not accepted calibration"]
+  BUS["VBAT_SW<br/>after fuse and master switch"] --> DIV["Divider R1, R2<br/>k = 5.7012 from measured resistances<br/>(owner-reported), not accepted calibration"]
   DIV --> ADC["Sensor Nano A0<br/>10-bit ADC, reference AVcc<br/>from Jetson USB"]
   ADC --> FW["Firmware: mean over 200 ms<br/>B record, 5 Hz, CRC"]
   FW -->|"USB serial"| DRV["sensor_nano_driver<br/>CRC, format, range,<br/>settle time, stamp"]
@@ -2456,33 +2651,43 @@ flowchart LR
    The existing host code divides by 1023; the difference is 0.1 % and one convention (1024, the
    converter's transfer function) is proposed for all consumers.
 3. **Variables.** N mean ADC count; V<sub>ref</sub> = AVcc of the Sensor Nano [V]; k divider ratio.
-4. **Inputs.** R1 = 46.73 kΩ, R2 = 9.94 kΩ ⇒ k = 5.7012 (measured resistances); AVcc ≈ 4.573 V
-   measured on the **bench host port**; one count ≈ 25.5 mV of battery voltage [APP, HW §12.2].
+4. **Inputs.** k = 5.7012 from the measured resistances (§15.2 item 1); directly measured rail
+   4.650 V on the bench host (item 2); inferred effective reference ≈ 4.573 V (item 3); one count
+   ≈ 25.5 mV of battery voltage with the inferred reference [APP, HW §12.2]. These are bench-host
+   values; the Jetson port is uncharacterized.
 5. **Status.** k and V<sub>ref</sub> are **candidate evidence, not accepted calibration** (HW §20,
-   CP-04, CP-05). The nominal values in configuration are 6.0 and 5.0 V.
-6. **Assumptions.** AVcc on the Jetson port equals neither 5.0 V nor necessarily 4.573 V; it must
-   be characterized in place (VO-23).
+   CP-04, CP-05). The committed defaults are 6.0 and 5.0 V.
+6. **Assumptions.** AVcc on the Jetson port equals neither 5.0 V nor necessarily 4.650 V or the
+   inferred 4.573 V; the effective reference must be characterized in place (VO-23). The directly
+   measured rail and the effective conversion reference are kept as separate quantities.
 7. **Numbers.**
 
-| Case | Result |
-|---|---|
-| N = 436.0 with k = 5.7012, V<sub>ref</sub> = 4.573 V | 11.10 V |
-| Same count with nominal 6.0 and 5.0 V | 12.77 V: **+ 15.1 % over-read** (HF-10) |
-| A threshold configured as 10.5 V with nominal constants | Trips at ≈ 9.13 V actual |
-| A threshold configured as 9.9 V with nominal constants | Trips at ≈ 8.60 V actual |
+| Case | Result | Class |
+|---|---|---|
+| Historical UT-BAT-01, conversion with k = 5.7012 and V<sub>ref</sub> = 4.650 V (apparent runtime values) | Observed over-reading + 0.16 to + 0.22 V, mean + 0.187 V (+ 1.7 %) | [OWN] measured; §15.2 |
+| Count N = 436.0 converted with k = 5.7012, V<sub>ref</sub> = 4.573 V | 11.10 V | [DER] |
+| Same count converted with the committed defaults 6.0 and 5.0 V | 12.77 V: **predicted** + 15.1 % over-reading | [DER] hypothetical (§15.2 item 5) |
+| A threshold configured as 10.5 V with the committed defaults on this hardware | Would act at ≈ 9.13 V actual | [DER] hypothetical; not an observed crossing |
+| A threshold configured as 9.9 V with the committed defaults on this hardware | Would act at ≈ 8.60 V actual | [DER] hypothetical; not an observed crossing |
 
 8. **Uncertainty** [APP, HW §12.5]: ratio ± ≈ 0.6 % (assumed meter accuracy); ADC absolute
    accuracy ± 2 counts (± 0.05 V); reference variation with USB supply; ground offsets unmeasured
-   (VO-22). Combined: about **± 0.15 V** if AVcc is characterized in place, **up to ± 0.5 V** if it
-   is not. Averaging reduces quantization and ripple, not these terms.
+   (VO-22). Combined: about **± 0.15 V** if the effective reference is characterized in place,
+   **up to ± 0.5 V** if it is not. The historical + 0.19 V systematic error is of the same order
+   as these terms and shows how much the choice of reference value matters. Averaging reduces
+   quantization and ripple, not these terms.
 9. **Consequences.** (a) k and V<sub>ref</sub> are calibration parameters resolved by Option C+
    (`power.battery_divider_ratio`, `power.adc_reference_voltage`); their nominal owners in the
    registry currently point at the Motor Nano path and must be re-homed (IG-025). (b) While either
-   is nominal, the state carries `calibrated = false`, the uncertainty reported is the large one,
-   and the supervisor does not treat the battery as protected (V2-PWR-003). (c) The uncertainty in
-   force is published with every value and enters the thresholds (AN-07).
-10. **Outstanding.** VO-23 (reference on the Jetson port, divider calibration); VO-22 (ground
-    offsets); an acceptance procedure for the calibration record.
+   is nominal or unaccepted, the state carries `calibrated = false`, the uncertainty reported is
+   the large one, the supervisor does not treat the battery as protected (V2-PWR-003), and normal
+   operational motion is not authorized (V2-PWR-013). (c) The uncertainty in force is published with
+   every value and enters the thresholds (AN-07). (d) The calibration record states which reference
+   quantity it holds (effective conversion reference, not rail voltage) and how it was obtained.
+10. **Outstanding.** VO-23 (effective reference on the Jetson port; calibration acceptance); VO-22
+    (ground offsets); an acceptance procedure for the calibration record that evaluates residual
+    accuracy on data independent of the data used to derive the calibration. The divider ratio
+    itself need not be re-measured unless the hardware changes.
 
 ### 15.5 Validity and what can be detected
 
@@ -2507,6 +2712,23 @@ flowchart LR
 The last two rows are the limit of what software can do with this hardware (HF-10a). No requirement
 or status in this design claims otherwise (V2-PWR-006). A second, independent indication exists
 only indirectly: the computers browning out.
+
+**Response to loss of battery validity (Revision 1, SR-02).** Revision 0 allowed an active mission
+to continue for a 10 s grace time on an invalid battery state. That allowance is **removed**. The
+initial V2 response is conservative:
+
+| Situation | Response |
+|---|---|
+| Battery state not `VALID`, or not calibrated, when motion is requested | Request refused with the reason (V2-PWR-009, V2-PWR-013) |
+| Validity lost during operational motion (`STALE` after the 1.0 s freshness limit; `INVALID`; `UNAVAILABLE`) | `CND-PWR-INVALID` (§23.6): the supervisor stops renewing the lease for every operational source at its next evaluation (≤ 0.1 s), so motion is inhibited when the lease expires (0.30 s). An active mission ends `ABORTED_SYSTEM_FAILURE` |
+| Validity restored | Nothing resumes. A new explicit operator request is required |
+
+The resulting response bound, from the last valid record to lease expiry, is about 1.0 + 0.1 +
+0.3 ≈ **1.4 s** [DER, provisional; P-PWR-09], and about 2.4 s if the power-status topic itself
+stops (IF-ROS-16 maximum age 2.0 s). An IMU re-initialization pause in the Sensor Nano (≈ 1 s with
+no records, §12.4) can exceed the 1.0 s freshness limit and stop a mission; this is accepted as a
+conservative nuisance stop. The freshness limit and response bound are first-pass values to be
+set from characterization (SC-17), not tuned to avoid such stops by re-introducing a grace time.
 
 ### 15.6 AN-07 — Battery policy: threshold methodology
 
@@ -2541,9 +2763,11 @@ only indirectly: the computers browning out.
    figure that is not available; for a generic 3.0 V per cell it is 9.0 V + U and is not the
    binding term. The illustration shows two things. First, the converter input, not the cell
    minimum, is likely to bind. Second, the historical numbers 10.5 V and 9.9 V are numerically
-   near such a result **only if the measurement is calibrated**; with the nominal constants they
-   act at 9.13 V and 8.60 V actual, below the reported converter minimum, i.e. the computers could
-   brown out before the software reacts.
+   near such a result **only if the measurement is calibrated**. If they were applied with the
+   committed nominal constants on the characterized hardware, they are **predicted** to act at
+   ≈ 9.13 V and ≈ 8.60 V actual, below the reported converter minimum (hypothetical, §15.2 item 5;
+   not observed). With the historical bench parameters the observed error was ≈ + 0.19 V, which
+   alone is comparable to the margin between such thresholds and the converter bound.
 5. **Sag and transients.** A pack recovers when load is removed, so a threshold crossing must not
    be undone by the rebound that follows stopping the motors. Evaluation therefore uses: a median
    over 5 s (25 records); persistence of 10 s for warning and 5 s for critical; a fast path that
@@ -2561,11 +2785,19 @@ only indirectly: the computers browning out.
 8. **Limitations.** Every numeric input above is unverified or missing. **No threshold is proposed
    as a value.** `P-PWR-05` (warning), `P-PWR-06` (critical) and `P-PWR-07` (shutdown) remain
    unresolved parameters with this methodology and the characterization list below.
-9. **Consequences.** (a) The policy refuses to run "protected" on nominal calibration. (b) Until
-   the thresholds are established, the supervisor still enforces validity (no motion on unknown,
-   stale or invalid battery state), which is independent of threshold values. (c) The architecture
-   does not block document approval; operational qualification is blocked until the parameters
-   exist.
+9. **Consequences.** (a) The policy refuses to run "protected" on nominal or unaccepted
+   calibration. (b) **Normal battery-powered operational motion, manual driving included, requires
+   an accepted calibration, valid and fresh measurements, established thresholds and the applicable
+   power-system qualification in the PQR (V2-PWR-013).** Until these exist, operational motion is not
+   authorized. (c) A separately authorized commissioning activity — for example the calibration
+   activity itself, or a bench activity on a current-limited supply — may instead use independently
+   established monitoring (an external meter, a bench supply) or operating restrictions named in its
+   activity authorization (§23.10); an uncalibrated production path is never its battery protection
+   input. (d) The rationale is the evidence, not the hypothetical bias: the measured historical error
+   (≈ + 0.19 V) is of the order of the threshold margins; the configuration used in historical runs is
+   only partly recorded; and no V2 calibration exists on the Jetson port. (e) The architecture does
+   not block document approval; operational qualification is blocked until the parameters exist.
+   No exhaustive power-system fault analysis is required by this design.
 10. **Outstanding characterization.** VO-17, VO-18 (converter input ranges and behaviour at the
     limit); VO-16 (drops under load); VO-23 (measurement); VO-20, VO-21 (consumption, endurance,
     discharge curve); the manufacturer's discharge limits; shutdown duration of both hosts.
@@ -2602,9 +2834,9 @@ stateDiagram-v2
 
 | Policy state | Supervisor | Mission manager | Operator console |
 |---|---|---|---|
-| `NO_DATA` (validity not `VALID`) | No new authorization; active motion stopped after the grace time `P-PWR-09` | Active mission aborted for system failure after the grace time | "Battery state not valid" with the reason |
+| `NO_DATA` (validity not `VALID`) | No new authorization; lease not renewed for any operational source (`CND-PWR-INVALID`), no grace time | Active mission aborted (`ABORTED_SYSTEM_FAILURE`) | "Battery state not valid" with the reason |
 | `NORMAL` (calibrated) | Battery condition satisfied | — | Voltage with uncertainty |
-| `NORMAL` (uncalibrated) | Battery condition **not** satisfied for mission motion | Missions refused | "Battery measurement not calibrated" |
+| `NORMAL` (uncalibrated) | Battery condition **not** satisfied for any operational motion, manual or mission (V2-PWR-013) | Missions refused | "Battery measurement not calibrated: operational motion unavailable" |
 | `WARNING` | Existing authorization continues | Current mission proceeds to its normal end; new missions refused | Warning; recommendation to end and recharge |
 | `CRITICAL` | Latched fault `FLT-PWR-CRITICAL`; motion inhibited | Mission aborted for safety | Alarm; shutdown recommended |
 | `SHUTDOWN_REQUESTED` | `SHUTTING_DOWN` | — | Shutdown notice (§15.8) |
@@ -2634,22 +2866,23 @@ What this does not do:
 |---|---|---|
 | k, V<sub>ref</sub> | Calibration registry (re-homed to the Sensor Nano path) | Requalification; accepted calibration only |
 | Thresholds `P-PWR-05…07` | Power-policy file in `billiebot_safety` (proposed) | Engineering-authorized |
-| Filter, persistence, plausibility, grace time | Same file | Requalification |
+| Filter, persistence, plausibility, validity-loss response bound | Same file | Requalification |
 | Count convention (1024) | Code constant, documented | Engineering-authorized |
 
 ### 15.10 IMPLEMENTATION GAP
 
 IG-018 to IG-025: battery from the Motor Nano; two publishers; fabricated cell voltages; nominal
-constants; no validity states; plausible initial values in two places; historical thresholds acting
-on an over-reading measurement; `SAFE` without effect; no shutdown coordination; registry owners on
-the wrong path.
+constants committed as defaults (predicted to over-read the characterized hardware); no validity
+states; plausible initial values in two places; historical thresholds without an established
+methodology; `SAFE` without effect; no shutdown coordination; registry owners on the wrong path.
 
 ### 15.11 VERIFICATION STATUS
 
 | Evidence | Establishes | Does not establish |
 |---|---|---|
-| Issue #44 bench record [HIS] | Divider resistances; AVcc on the bench host | Reference on the Jetson port; accuracy in the robot |
-| Bench battery tests [HIS] | `UT-BAT-02B` failed (fails open) with the existing mission controller | Anything about the proposed design |
+| Issue #44 and owner-recovered notes [OWN] | Divider resistances; divider behaviour at 3.000 V; measured bench-host rail 4.650 V; inferred effective reference ≈ 4.573 V; UT-BAT-01 points with ≈ + 0.19 V (+ 1.7 %) error (§15.2) | Effective reference on the Jetson port; residual accuracy after recalibration; accuracy in the robot |
+| UT-BAT-02 [OWN; #44] | Low-voltage propagation to the V1 `SAFE` label (≈ 52.55 ms reported) | Measurement accuracy; anything about the proposed design |
+| UT-BAT-02B [HIS, bench plan §18.3] | Exact-boundary defect of the V1 comparison (fails at 10.5000 V) | Anything about the proposed design |
 
 Objectives SVO-PWR-001 to -012. Every objective that relies on the battery circuit under battery
 power has VO-14, VO-23 and VO-24 as prerequisites.
@@ -2782,7 +3015,8 @@ flowchart TB
 **Protected files.** Eighteen operational files are byte-protected against the tag
 `billiebot-cad-ros-baseline-v1.0.0` under the enforced `ebr-strict` mode
 (`tools/validation/`). This design changes none of them and identifies where V2 implementation
-would need to (§36, OQ-05).
+would touch them; under the owner's hybrid governance decision (OQ-05, §3.4, §36.7) implementation
+prefers new files and overlays, and changes a protected file only with explicit authorization.
 
 | Tier | Files (under `billiebot_ws/src/`) |
 |---|---|
@@ -2892,7 +3126,7 @@ Requirements: V2-NAV-001 to -017.
 | Start | Lifecycle managers autostart | launch files |
 | Localization | Initial pose forced to the map origin | `amcl_params.yaml` |
 | Waypoints | A placeholder file that no node loads (issue #9) | `config/patrol_waypoints.yaml` |
-| Map | A residential map is tracked in the public repository | `maps/` (IG-070) |
+| Map | A residential map is tracked in the public repository; the owner accepts this (OQ-04) | `maps/` |
 | Use | No component ever sends a navigation goal in the operational launch (issue #8) | §22.2 |
 
 **Classification:** configured and launchable; exercised in the mock stack and in Gazebo smoke
@@ -2923,8 +3157,9 @@ Operator-supervised only (V2-NAV-001): supervision session open, system mode `MA
 owning `map → odom`, the operator driving from the console inside the manual envelope. On saving,
 the map tooling writes the map, a **map identity** (operator-chosen name, creation time, SHA-256 of
 the image and metadata, the CAD baseline tag and the calibration identity in force) and nothing
-else. Maps are site data: they are stored in the untracked site configuration directory, not in the
-repository (V2-DAT-020, EBR-F07).
+else. Maps are site data and belong to the site configuration layer together with their identity
+(V2-DAT-020). The owner accepts residential maps in the public repository (OQ-04); whether a given
+map is committed is the owner's choice, not a design requirement.
 
 Routes are defined against a map identity: an ordered list of named waypoints (pose, optional scan
 pattern, optional *permitted stop* flag) and optional operator zone labels for reports. Loading a
@@ -2945,14 +3180,23 @@ requires the operator.
 | Footprint | The ten-point CAD polygon of `geometry.yaml` (x from −0.040 to 0.281 m, y ± 0.168 m; circumscribed radius 0.311 m about `base_link`); padding as approved. One owner (V2-NAV-008) | [APP] retained |
 | Static layer | The identified map | Retained |
 | Obstacle layer, lidar | `/scan`, marking and clearing | Retained. Sees only what intersects the plane 0.252 m above the floor |
-| Obstacle layer, dog keep-out | IF-ROS-29: points on a disc of radius `P-NAV-05` (0.5 m [PRV]) around the valid, fresh dog map position; marking only; persistence 5 s | [PRO] new |
+| Dog keep-out | IF-ROS-29: a disc of radius `P-NAV-05` (0.5 m [PRV]) around the valid, fresh dog map position, in a costmap mechanism whose content is **replaced** on each update (see below) | [PRO] new |
 | Obstacle layer, depth | IF-ROS-30, conditional (TS-10 c) | [PRO], not part of the baseline |
 | Inflation | Retained value 0.55 m pending characterization | [IMP] → [PRV] |
 | Planning through unknown space | Disabled for missions on a known map | [PRO] |
 
-The keep-out exists only while the dog's position is valid and fresh. When the dog is lost, the
-keep-out expires after its persistence time and the planner again knows nothing about her. It is a
-path-planning courtesy, not protection.
+**Keep-out lifecycle (Revision 1, SR-07).** The keep-out exists only while the dog's position is
+valid and fresh. `dog_keepout_source` publishes the disc at 2 Hz and, when the position becomes
+invalid or older than the persistence time (`P-NAV-05`, 5 s [PRV]), publishes an **explicit empty
+keep-out**; it also publishes an empty keep-out at start. The costmap mechanism must replace its
+content with each update. A plain Nav2 obstacle layer fed with points does **not** do this by
+itself: cells it marks remain until they are cleared by ray tracing or a costmap reset, so the
+expiry of an input observation is not assumed to remove them. The proposed first-pass mechanism is
+a layer that is rebuilt from the latest message — for example Nav2's keep-out costmap filter driven
+by a small mask that `dog_keepout_source` republishes, or an equivalent layer — whose removal of the
+keep-out at expiry is to be shown in simulation (SVO-NAV-013). When the dog is lost, the keep-out is
+removed and the planner again knows nothing about her. It is a path-planning courtesy, not
+protection.
 
 ### 17.7 AN-11 — Small-animal obstacle coverage
 
@@ -3006,9 +3250,21 @@ approved CAD baseline).** Side view and plan view, to scale.
 | Reversing | The area behind the wheel axis (the body extends only 0.04 m behind it) | None; the lidar still sees objects of 0.252 m or more |
 | Nav2 default recovery | Spin of about 90° and back-up of about 0.3 m | None |
 
-6. **Billie's dimensions are not provided** (OQ-01). For any dog whose lying height is below
-   0.252 m, the costmaps do not contain her. For a standing dog whose back is above and belly below
-   the plane, only her legs may produce returns.
+6. **Billie's approximate dimensions** [OWN; OQ-01 resolved, §3.4; `P-ENV-01` to `-05`]. These are
+   approximate owner measurements, not qualified maximum dimensions and not obstacle-detection
+   evidence; more accurate values may replace them.
+
+| Quantity | Owner measurement | SI | Relation to the sensing geometry [DER] |
+|---|---|---|---|
+| Standing height to back, H<sub>standing</sub> | 10 in | ≈ 254 mm | ≈ 2 mm above the nominal lidar plane (≈ 252 mm). The difference is insignificant against posture, measurement, floor and mounting variation: standing Billie **may or may not** intersect the plane, and the design assumes she does not. Her legs may give sparse returns |
+| Lying height, H<sub>lying</sub> | ≈ 5 in | ≈ 127 mm | ≈ 125 mm below the plane: a lying Billie is **invisible to the lidar** everywhere. She is visible to depth and the detector only in region A |
+| Body length, L<sub>body</sub> | 16 in | ≈ 406 mm | Longer than the robot's footprint length (0.321 m) |
+| Body width, W<sub>body</sub> | ≈ 6 in | ≈ 152 mm | — |
+| Nose-to-tail, L<sub>total</sub> | ≈ 24 in | ≈ 610 mm | Half-extent ≈ 0.305 m. The 0.5 m keep-out radius (`P-NAV-05`) about her estimated position leaves ≈ 0.2 m beyond half her length, before position uncertainty (AN-13); the 0.6 m proximity radius (`P-NAV-06`) is measured from the footprint. Neither is a qualified clearance |
+
+   For a dog lying next to the robot, her plan-view area (≈ 0.41–0.61 m by ≈ 0.15 m) is larger than
+   the ≈ 0.2 m² swept by the front corners during an in-place rotation, so a rotation can reach her
+   from regions B and C, where nothing senses her.
 7. **Conclusions.** (a) Neither the lidar, nor depth, nor semantic detection establishes collision
    protection for a small animal. (b) The robot must not be described or operated as if it did
    (V2-NAV-013).
@@ -3016,21 +3272,25 @@ approved CAD baseline).** Side view and plan view, to scale.
 
 | # | Restriction | Realized by |
 |---|---|---|
-| R-1 | Supervised operation only | V2-SYS-009 |
+| R-1 | Supervised operation only, with the owner physically nearby | V2-SYS-009; AS-02 |
 | R-2 | Low speed envelope; lower still near a valid dog position | `P-MOB-11`, `P-MOB-12`; V2-SAF-016 |
 | R-3 | **No autonomous reversing**: the back-up behaviour is not loaded; the controller's minimum forward speed is zero, not negative | V2-NAV-009 |
 | R-4 | **Dog-proximity inhibit**: zero commanded motion while a valid dog position is within `P-NAV-06` (0.6 m [PRV]) of the footprint; held after the dog is lost at close range until she is seen elsewhere, the operator confirms the area clear, or the mission ends | V2-MSN-010; §22.6 |
 | R-5 | In-place scan rotations only at waypoints validated for clearance of at least the circumscribed radius plus margin (`P-NAV-07`), and never during a proximity inhibit | V2-NAV-014 |
 | R-6 | Keep-out disc around a valid dog position | §17.6 |
+| R-7 | **Billie is not exposed to an unqualified motion system**: initial powered navigation and characterization take place without her free in the operating area. The environmental restrictions of the physical qualification record (§23.9) state when operation with her present is permitted; this analysis does not establish that navigation around a freely moving small animal is qualified | V2-SAF-022; PQR |
 
 9. **Residual risk.** A low object that was never detected, in regions B, C or D, can be contacted
    during any manoeuvre. The mitigations are low kinetic energy (2.6 kg at 0.2 m/s), supervision,
    and the software stop, none of which is a qualified protective measure.
 10. **Outstanding verification.** Minimum obstacle height and range at which the lidar and the
-    depth source respond; the actual minimum depth and vertical field of the configured stereo
-    mode; contact forces at the envelope speeds; Billie's dimensions and habits (OQ-01). Whether
-    the conditional depth source is needed is decided after this characterization
-    (SVO-NAV-013).
+    depth source respond, including whether standing Billie intersects the lidar plane; the actual
+    minimum depth and vertical field of the configured stereo mode; contact forces at the envelope
+    speeds; more accurate dimensions if the owner provides them. Whether the conditional depth
+    source is needed is decided after this characterization (SVO-NAV-013). More sophisticated
+    analysis — dynamic animal tracking, uncertainty-aware swept volumes, an expanded obstacle
+    detection architecture — is deliberately deferred (DFR-03) and is not a precondition of the
+    first-pass design; deferring it does not qualify navigation near a freely moving animal.
 
 ### 17.8 Goals, action lifecycle, recovery and failure detection
 
@@ -3040,7 +3300,7 @@ approved CAD baseline).** Side view and plan view, to scale.
 | Waypoint validation at load | In known free space; footprint cost below the inscribed threshold; clearance `P-NAV-07` when a rotation scan is configured; reachable from the previous waypoint by the planner on the static map |
 | Lifecycle | Send → accepted or rejected → feedback (distance remaining, recoveries) → result. The mission manager stores the goal identifier and ignores results of other identifiers (V2-MSN-013) |
 | Success | Result *succeeded* **and** measured pose within tolerance of the goal at result time (V2-NAV-011). The existing approach server ignores the result status and reports a distance computed from the goal, not measured |
-| Cancellation | Cancel request → wait for the canceled result or a timeout → confirm zero measured speed (IF-ROS-05). Authorization loss cancels independently of the mission manager: the arbiter stops passing the command at once |
+| Cancellation | The mission's motion authority is revoked **first** (the navigation-source lease is released, §22.10); in parallel the goal is cancelled, the result or a time-out is awaited and stop confirmation is evaluated from IF-ROS-05. A cancel time-out never extends motion authority. Authorization loss acts independently of the mission manager: the arbiter stops passing the command at once |
 | Replanning | Nav2 replans the path to the *same* goal; the mission manager never changes the waypoint order (V2-MSN-018) |
 | Recovery | A BillieBot navigator tree derived from the Nav2 default, with: costmap clearing and wait retained; **back-up removed**; **spin removed** from recovery (rotation scans are a mission behaviour with their own guards); retries limited to `P-NAV-02` (2 [PRV]) |
 | Per-leg budget | Time limit `P-MSN-06`; on expiry the goal is canceled and the leg fails |
@@ -3065,7 +3325,7 @@ wheel capability (AN-03).
 | Localization invalid | Not authorizable |
 | `/scan` older than 0.5 s, or costmaps not current | Inhibited (V2-NAV-012) |
 | Dog awareness lost (detector unavailable, or dog state older than 1.0 s) during a mission | Inhibited; mission ends (V2-SAF-020). The robot does not navigate without the one sensor that can see the dog |
-| Pi link lost | Unaffected (V2-SAF-021) |
+| Pi link lost | Active mission ends in an orderly way (`CND-PI-LINK`, V2-SAF-021); no new mission until the link returns |
 | Nav2 server failure | Goal lost → leg failed → mission aborted for system failure |
 
 ### 17.11 IMPLEMENTATION GAP
@@ -3073,7 +3333,8 @@ wheel capability (AN-03).
 IG-031 to IG-040 and IG-070: velocity output direct to the base; no smoother or collision monitor; limits
 unqualified and inconsistent with the wheels; default recovery with spin and back-up; forced
 initial pose; no map identity; no route loader or validation; planning through unknown space;
-visualization goal path open; tracked residential map; autostart without readiness contract.
+visualization goal path open; autostart without readiness contract. (The tracked residential map,
+IG-070, is accepted by the owner, OQ-04.)
 
 ### 17.12 VERIFICATION STATUS
 
@@ -3215,7 +3476,7 @@ for presence is 0.6 s, three frame periods (`P-COG-02`).
 | Camera height, pitch | 0.154 m above the floor; 5° down | CAD [APP nominal]; physical mounting [UNV] VO-28 |
 | ⇒ Detector rays | α<sub>u</sub> = 14.4° above, α<sub>l</sub> = 24.4° below horizontal | [DER] |
 | Disparity error σ<sub>d</sub> | **Not provided.** Integer-disparity quantization alone is 0.29 px; 0.5 px is used as an illustration | [N/P]; illustration [PRV] |
-| Dog dimensions | **Not provided** (OQ-01) | [N/P] |
+| Dog dimensions | Billie, approximate: standing height to back 0.254 m; lying height 0.127 m; body length 0.406 m; nose-to-tail 0.610 m (`P-ENV-01` to `-05`) | [OWN] OQ-01; not qualified maximum dimensions |
 
 5. **Status of the disparity resolution.** The source enables no sub-pixel mode. Whether the preset
    enables it in the installed SDK version is unverified. Two historical records bear on it and
@@ -3249,6 +3510,8 @@ for presence is 0.6 s, three frame periods (`P-COG-02`).
 | Floor contact points in view | 0.34 m |
 | Top of a dog 0.35 m / 0.50 m / 0.60 m tall in view | 0.76 m / 1.35 m / 1.73 m |
 | Body length 0.6 m / 0.8 m / 1.0 m inside the horizontal field | 0.85 m / 1.13 m / 1.42 m |
+| **Billie (approximate)**: top of the back standing (0.254 m) in view; lying (0.127 m, below the camera) | **0.39 m**; floor-contact limit 0.34 m |
+| **Billie (approximate)**: nose-to-tail 0.61 m / body 0.41 m inside the horizontal field, side-on | **0.86 m** / 0.58 m |
 
    Historical measurement [HIS, UT-OAK-02, bench acquisition pipeline, 1.49 m, flat target]: median
    bias −0.043 m, valid-pixel fraction 96.7 %. It does not characterize the detector pipeline, a
@@ -3286,8 +3549,10 @@ for presence is 0.6 s, three frame periods (`P-COG-02`).
    integer step exceeds 0.28 m, comparable to the dog's own size. Detections beyond it remain valid
    detections.
    (e) **Adequate-observation band** for the mission design (AN-12): whole-body visibility sets a
-   lower bound that depends on Billie's dimensions (about 1.1 to 1.7 m for the sizes tabulated);
-   metric validity sets the upper bound at 3 m.
+   lower bound that depends on the dog's dimensions — about 0.9 m for Billie's approximate
+   dimensions seen side-on nose to tail (1.1 to 1.7 m for the larger sizes tabulated); metric
+   validity sets the upper bound at 3 m. The provisional observation geometry (2.0 m nominal, 1.5 m
+   minimum standoff) lies inside this band.
    (f) **Axis convention** (V2-PER-007): the conversion from the device convention to the REP-103
    optical frame (x right, y down, z forward) is implemented explicitly in one function and
    verified with a target placed above and below the optical axis.
@@ -3295,7 +3560,8 @@ for presence is 0.6 s, three frame periods (`P-COG-02`).
     configured pipeline; depth bias and spread on a furred target versus range; valid-pixel
     fraction on Billie; detector precision and recall versus range, pose and lighting, with an
     empty-scene false-positive rate; actual detector field of view; capture-time accuracy and
-    pipeline latency on the Jetson; camera mounting pose (VO-28). Dog dimensions (OQ-01).
+    pipeline latency on the Jetson; camera mounting pose (VO-28). More accurate dimensions of
+    Billie if the owner provides them.
 
 ### 18.7 Position reporting and map transformation
 
@@ -3337,7 +3603,8 @@ position, no uncertainty; IG-043 device-to-ROS axis convention not converted or 
 one message per detection and a perception-level presence flag with two publishers; IG-045 map
 transformation that refreshes the stamp and hides failures; IG-046 blocking device read, no node
 status, model identity not reported, undeclared dependency; IG-047 mock detections inside the
-operational node. IG-072 covers the personal path.
+operational node. IG-072 covers the hard-coded model path, which is a portability issue (the owner
+accepts personal paths in the repository, OQ-04).
 
 ### 18.11 VERIFICATION STATUS
 
@@ -3435,7 +3702,9 @@ system (V2-PER-012).
 | Mock | Not available in this node (V2-SIM-002) |
 
 The thermal function is supporting evidence. Its loss makes the corroboration dimension
-`NOT_EVALUABLE` and changes nothing else (V2-COG-015).
+`NOT_EVALUABLE` and changes nothing else in the dog state (V2-COG-015). During a mission it is
+reported as degraded monitoring, and the mission's degraded-monitoring policy decides whether the
+mission continues; by default it ends (§29.3).
 
 ### 19.5 AN-14 — Thermal sensing: spatial sampling and association limits
 
@@ -3457,11 +3726,12 @@ The thermal function is supporting evidence. Its loss makes the corroboration di
 | Temporal noise per pixel | ≈ 0.36–0.39 °C | [HIS, UT-THM-02] |
 | Background spatial standard deviation | 0.44 °C | [HIS, UT-THM-02, one scene] |
 | Vertical offset to the colour camera | 0.028 m (thermal above); 0.002 m in x; both pitched 5° down | CAD [APP nominal]; boresight not measured [UNV] |
-| Dog surface temperature and dimensions | **Not provided** | [N/P] |
+| Dog surface temperature; dimensions | Surface temperature **not provided**; dimensions approximate (`P-ENV-01` to `-05`) | [N/P]; [OWN] |
 
 4. **Status.** Geometry is nominal. Thermal behaviour of a furred animal in this home is not
    characterized. The only detection record used a kettle as the target [HIS, DT-THM-01].
-5. **Assumptions.** A target of 0.5 m × 0.3 m is used only to show scaling; it is not Billie.
+5. **Assumptions.** A target of 0.5 m × 0.3 m is used to show scaling. Billie's approximate side-on
+   extent (0.41–0.61 m long, about 0.25 m high standing, 0.13 m lying) is of the same order.
 6. **Representative numbers** [DER].
 
 | Range | Pixel footprint | Pixels on a 0.5 × 0.3 m target | Parallax to the colour camera |
@@ -3654,8 +3924,12 @@ class is not part of the set.
 | 0.3 s | 1.38 ⇒ 1 or 2 | 2.62 ⇒ 2 or 3 |
 | 0.5 s | 0.97 ⇒ 0 or 1 | 3.03 ⇒ 3 or 4 |
 
-   **One bark therefore yields between one and about three positive windows**, depending on its
-   position relative to the window grid and on the threshold. Historical confirmation: a single
+   **A single short bark (D ≤ 0.3 s) touches two or three windows and lies wholly inside one or
+   two of them. If it is detected at all, it therefore yields between one and about three positive
+   windows**, depending on its position relative to the window grid and on the threshold; a bark
+   can also yield none. With the sample-indexed design every sample lies in exactly two windows,
+   so the overlap is exactly 50 %; the implemented timer gives ≈ 48.7 % only while the timer is on
+   time. Historical confirmation: a single
    bark by Billie produced two positive windows about half a second apart, with top classes
    `Animal` (0.992) and then `Dog` (0.414) [HIS, DT-AUD-01]. Under the existing code both of those
    windows are typed `LOUD_NOISE`, because neither top class is in the dog map; and where two
@@ -3899,7 +4173,7 @@ evidence time; none is derived from another dimension's absence.
 | Relative position | Valid flag, reason, position in the colour optical frame, σ along and across the line of sight, evidence time | IF-ROS-31 validity |
 | Map position | Valid flag, reason, position in `map`, uncertainty, evidence time | Relative position valid **and** transform at the acquisition time **and** localization valid **and** robot yaw rate below `P-COG-07` (V2-COG-016) |
 | Last known position | Position in `map`, its evidence time, map identity; always labelled historical; cleared when the map changes | Last valid map position of a track |
-| Motion state | `MOVING`, `STATIONARY`, `UNKNOWN`; reason; basis (`METRIC`, `IMAGE_PLANE`); time since | AN-16 |
+| Motion state | `MOVING`, `STATIONARY`, `UNKNOWN`; reason; basis (`METRIC`, `IMAGE_PLANE`); time since. `STATIONARY` means *no motion above the detection threshold established over a valid observation interval*, not that the dog is motionless | AN-16 |
 | Thermal corroboration | `CORROBORATED`, `NOT_CORROBORATED`, `NOT_EVALUABLE`; reason; evidence time | AN-14 |
 | Acoustic activity | `NONE`, `EPISODE_ACTIVE`, `UNAVAILABLE`; `loud_noise_recent` | IF-ROS-33, -34 |
 | Acoustic attribution (of the active or last episode) | `UNATTRIBUTED`, `CO_OCCURRENT_WITH_VISUAL_DOG` | §21.3 |
@@ -3973,13 +4247,18 @@ at the same time. No value expresses sleeping, resting, eating, playing, stress 
      body. The tangential threshold of 3° is a guess at a margin for this [PRV].
    - Slow radial movement at long range is below the threshold and is reported as stationary. The
      classification is "moving beyond the detectable threshold at this range" versus "not".
+   - **Definition (Revision 1, SR-11).** `STATIONARY` means that **no motion above the applicable
+     characterized detection threshold has been established over a valid observation interval**.
+     It is not proof that Billie is physically motionless, and no record, report or console text
+     presents it as such. `MOVING` means motion above the threshold was established; `UNKNOWN`
+     means the conditions for either statement were not met.
    - Above 3 m no metric position is valid (AN-13), so no metric motion state exists.
 8. **Classification rule** [PRO, thresholds PRV, `P-COG-05`].
 
 | Output | Condition |
 |---|---|
 | `MOVING` | Robot stationary; track confirmed; \|Δr\| > θ<sub>r</sub> or \|Δt\| > θ<sub>t</sub> in three consecutive evaluations (0.6 s). With invalid range, a bearing change above 3° in the same way gives `MOVING` with basis `IMAGE_PLANE` |
-| `STATIONARY` | Robot stationary; track confirmed; valid positions in at least half of the frames of the window; both components below half their thresholds continuously for 3.0 s |
+| `STATIONARY` (no motion above threshold established) | Robot stationary; track confirmed; valid positions in at least half of the frames of the window; both components below half their thresholds continuously for 3.0 s |
 | `UNKNOWN` | Anything else: robot moving or within 1.0 s of stopping; track not confirmed; too few valid positions; range beyond `P-PER-07`; between the two thresholds without a prior state |
 
    The two-threshold band with different persistence times is the hysteresis; the state changes
@@ -4158,7 +4437,7 @@ stateDiagram-v2
       ADVANCING --> NAVIGATING: next waypoint in configured order
     }
     EXECUTING --> TERMINATING: route complete, search observation ended, budget, cancel or abort
-    TERMINATING --> STOPPING: navigation canceled or final leg finished
+    TERMINATING --> STOPPING: authority released first, then any active goal canceled
     STOPPING --> RECORDING_OUTCOME: zero measured motion confirmed, or stop timeout
   }
   MISSION --> IDLE: outcome recorded, authorization released
@@ -4169,9 +4448,9 @@ and the others are logged:
 
 | Priority | Event class | Resulting outcome |
 |---|---|---|
-| 1 | Safety: authorization withdrawn, latched fault, software stop | `ABORTED_SAFETY` |
+| 1 | Safety: latched fault (class A, including supervision loss), software stop | `ABORTED_SAFETY` |
 | 2 | Operator cancellation | `CANCELED_BY_OPERATOR` |
-| 3 | System failure: navigation server lost, localization invalid, dog awareness lost, estimator stale, foreign goal | `ABORTED_SYSTEM_FAILURE` |
+| 3 | System failure: authorization withdrawn because a condition ceased to hold (class B: battery validity, localization, lidar freshness, dog awareness, Pi link, configuration expiry); navigation server lost; estimator stale; foreign goal; degraded monitoring under the default policy; persistence lost (§29.3) | `ABORTED_SYSTEM_FAILURE`, with the condition as reason |
 | 4 | Budget: mission duration exhausted | `TIMEOUT` |
 | 5 | Mission behaviour: detection, waypoint reached, leg failed, observation ended | per the transition table |
 
@@ -4190,7 +4469,7 @@ and the others are logged:
 | T9 | `NAVIGATING` | Result *aborted*, or leg time budget expired (goal canceled), attempts left | `NAVIGATING` | Re-issue the same waypoint; count the attempt |
 | T10 | `NAVIGATING` | As T9, attempts exhausted | `ADVANCING` | Record waypoint *skipped* with reason (V2-NAV-015); count consecutive failures |
 | T11 | `NAVIGATING` | Consecutive skipped waypoints reach `P-NAV-10` | `TERMINATING` | Outcome `ABORTED_NAVIGATION` |
-| T12 | `NAVIGATING`, `SCANNING` | Presence `DETECTED` (confirmed track), and — for patrol — no cooldown running | `DETECTION_EVALUATION` | Cancel the goal; wait for confirmed stop; save the context (V2-MSN-019) |
+| T12 | `NAVIGATING`, `SCANNING` | Presence `DETECTED` (confirmed track), and — for patrol — no cooldown running | `DETECTION_EVALUATION` | Cancel the goal; wait for confirmed stop; save the context (V2-MSN-019). Authority is retained, so the stop is a mission behaviour, not a cancellation; if the stop is not confirmed within `P-SAF-06`, the mission ends `ABORTED_SYSTEM_FAILURE` by T21 |
 | T13 | `DETECTION_EVALUATION` | Presence `DETECTED` continuously for 1.0 s with the robot stationary | `OBSERVING` | Open an observation episode record |
 | T14 | `DETECTION_EVALUATION` | Not confirmed within 5 s | `NAVIGATING` | Resume the same leg; count; after 3 unconfirmed evaluations on one leg, detections do not interrupt that leg again |
 | T15 | `SCANNING` | Scan pattern complete, no detection | `ADVANCING` | — |
@@ -4199,10 +4478,10 @@ and the others are logged:
 | T18 | `ADVANCING` | Route complete, search | `TERMINATING` | Outcome `COMPLETED_NOT_FOUND` (*not found on this route*) |
 | T19 | `OBSERVING` | Observation ended (§22.6), patrol | `NAVIGATING` | Restore context; start the cooldown `P-MSN-03`; re-issue the waypoint that was active |
 | T20 | `OBSERVING` | Observation ended, search | `TERMINATING` | Outcome `COMPLETED_FOUND` |
-| T21 | any state in `EXECUTING` | Priority 1–4 event | `TERMINATING` | Outcome by priority |
+| T21 | any state in `EXECUTING` | Priority 1–4 event | `TERMINATING` | Outcome by priority. For priorities 1 to 3 the navigation source is released at once (IF-ROS-20), **before** any navigation cancellation is requested (§22.10) |
 | T22 | `TERMINATING` | Normal outcome and a final leg is required and permitted (§22.9) | `TERMINATING` (final leg) | One bounded navigation leg to a permitted stop location |
-| T23 | `TERMINATING` | Goal canceled or final leg finished; or abnormal outcome | `STOPPING` | Release the navigation source (IF-ROS-20) |
-| T24 | `STOPPING` | Measured wheel speed zero for 0.5 s (IF-ROS-05), or 3 s elapsed | `RECORDING_OUTCOME` | If the timeout expired: flag *stop not confirmed* and request a software stop |
+| T23 | `TERMINATING` | Final leg finished or not required; or any outcome other than a final leg | `STOPPING` | Release the navigation source if still held (IF-ROS-20); **then** request cancellation of any active navigation goal by identifier. The cancellation result is recorded, never awaited as a condition for release |
+| T24 | `STOPPING` | Measured wheel speed zero for 0.5 s (IF-ROS-05), or 3 s elapsed | `RECORDING_OUTCOME` | If the timeout expired, or encoder data were missing: flag *stop not confirmed* (never reported as measured zero) and request a software stop |
 | T25 | `RECORDING_OUTCOME` | Mission record submitted to the forwarder | `IDLE` | Return the action result |
 
 The machine is a pure function of (state, event, context): the transition logic lives in a module
@@ -4221,10 +4500,18 @@ identifier; request identifier.
 | Readiness | The capabilities required for a mission are not all ready (IF-ROS-25): motion, navigation, RGB-D, persistence |
 | Map and route | The route does not exist, is not bound to the loaded map identity, or fails route validation (§17.8) |
 | Localization | Not valid (§16.8) |
-| Power | Policy state is not `NORMAL`, or the battery measurement is not calibrated (§15.7) |
+| Power | Policy state is not `NORMAL`; or the battery state is not valid and fresh; or its calibration basis is nominal rather than an accepted calibration or a valid temporary override (§15.7; V2-PWR-013) |
+| Physical qualification | The physical qualification record does not authorize `MISSION`, or does not match the running firmware and configuration identity (§23.9; V2-SAF-022) |
+| Configuration | The effective configuration is not valid, or a motion-relevant temporary override has expired (V2-CFG-012). Remaining override validity is shown on the console; expiry during the mission ends it (§22.11) |
+| Navigator | Nav2 is not idle, i.e. a goal from an earlier mission is still reported active (§22.10) |
 | Budgets | Missing or outside the configured bounds |
 | Faults | A latched fault exists |
 | Pi link | The Pi is unreachable (V2-SAF-021): a mission is not started when its records could only be spooled |
+| Monitoring policy | The mission configuration's degraded-monitoring policy is missing; thermal or acoustic monitoring is degraded and the policy is `END_MISSION` (§29.3) |
+
+These checks are made again by the supervisor as authorization conditions (§23.3); the mission
+manager checks them first only so that a request is rejected with a readable reason before any
+authorization is requested.
 
 **Figure SW-19 — Mission authorization sequence (AS DESIGNED).** Requirements: V2-SYS-001;
 V2-MSN-002, -017; V2-SAF-006; V2-HMI-006.
@@ -4359,17 +4646,21 @@ flowchart TB
   Q -->|"yes"| H
   Q -->|"no, for the inadequacy time"| G{"Repositioning justified and allowed?<br/>budget left, interval elapsed,<br/>map position valid and fresh,<br/>dog not near"}
   G -->|"no"| H
-  G -->|"yes"| SP["SELECTING_POSE<br/>candidates, filters, cost"]
-  SP -->|"no feasible pose"| H
+  G -->|"yes"| SP["SELECTING_POSE<br/>candidates, filters, one policy"]
+  SP -->|"no feasible pose:<br/>no motion"| H
+  SP -->|"abandoned: dog near, presence lost,<br/>mission event; no goal issued"| H
   SP -->|"pose selected"| RP["REPOSITIONING<br/>one fixed goal, near-dog envelope"]
   RP -->|"arrived, failed or canceled"| ST["Stop confirmed"]
+  RP -->|"dog within proximity radius"| PH
   ST --> RQ
 ```
 
 **Adequacy** (`P-MSN-14`). The observation is *adequate* while all hold: presence `DETECTED` with a
 detection younger than 0.6 s; the box is not truncated; the bearing is within ± 12° (inside the
 ± 19.5° field with margin); and the range is valid and inside the band 1.2 m to 3.0 m [PRV, from
-AN-13; the lower bound depends on OQ-01]. While it is adequate the robot does not move (V2-SYS-007).
+AN-13; for Billie's approximate dimensions whole-body visibility needs only about 0.9 m side-on, so
+the 1.2 m lower bound is a margin, not a visibility limit]. While it is adequate the robot does not
+move (V2-SYS-007).
 
 | Situation [Prompt 3 §12.10] | Behaviour |
 |---|---|
@@ -4396,12 +4687,14 @@ issues.
 | Candidates | 16 poses on a circle of radius = standoff `P-MSN-10` (2.0 m [PRV]) around the dog's position, each oriented toward it; plus the *rotate-in-place* candidate (current position, yaw toward the dog) when the current range is already inside the band | AN-12 |
 | Filter 1: standoff | No candidate closer to the dog than the minimum standoff (1.5 m [PRV]); the dog's position itself is never a candidate | V2-MSN-009 |
 | Filter 2: clearance | Candidate in known free space; footprint cost below the inscribed threshold in the global costmap; for the rotate-in-place candidate, rotation clearance `P-NAV-07` at the current position | AN-11 R-5 |
-| Filter 3: line of sight | No occupied or unknown cell on the straight line from the candidate to the dog's position in the costmap. This sees only obstacles that the lidar sees | AN-12 |
-| Filter 4: reachability | `ComputePathToPose` returns a path; its length is at most `P-MSN-09` (5 m); the keep-out disc is in the costmap, so the path does not cross it | V2-MSN-007 |
-| Selection | Minimum of path length + (turn at arrival × 0.3 m/rad); ties broken by the candidate index. Deterministic | V2-SYS-014 |
-| Execution | **One** `NavigateToPose` goal. It is not updated while the robot moves, wherever the dog goes. The near-dog envelope applies inside its radius | V2-MSN-008 |
+| Filter 3: line of sight | The straight segment from the candidate to the dog's position is tested on the static map and the lidar obstacle layer only — **not** on the keep-out, and not on the inflation. The segment is truncated at the *target exclusion radius* (the keep-out radius `P-NAV-05`, 0.5 m) around the dog's position: cells inside it are the target (the dog and any cells her own body marks), not obstacles to the view. Any occupied or unknown cell on the remaining segment rejects the candidate. This sees only obstacles that the lidar sees | AN-12 |
+| Filter 4: reachability | `ComputePathToPose` returns a path; its length is at most `P-MSN-09` (5 m); the keep-out disc is in the planning costmap, so the path does not cross it (the candidates lie outside it by Filter 1) | V2-MSN-007 |
+| Selection policy (single, deterministic) | (1) One snapshot of the dog's position, the robot pose and the costmaps is taken when `SELECTING_POSE` starts; every test uses it. (2) The rotate-in-place candidate, when present, is evaluated first: cost = 0.3 m/rad × \|turn\|, no planner query. (3) The ring candidates that pass Filters 1–3 are ordered by straight-line distance from the robot, ties by candidate index. (4) The planner is queried in that order until three feasible candidates are found or six queries have been made (`P-MSN-15`). (5) Among all feasible candidates (rotate-in-place included), the one with the minimum cost J = path length + 0.3 m/rad × \|turn at arrival\| is selected; ties go to the earlier position in the order of step 3. The same inputs always give the same pose | V2-SYS-014 |
+| Execution | **One** `NavigateToPose` goal, issued only if the selection finished within 1.0 s of the snapshot (`P-MSN-15`); otherwise the selection is abandoned with no motion. It is not updated while the robot moves, wherever the dog goes. The near-dog envelope applies inside its radius | V2-MSN-008 |
 | Afterwards | Stop confirmed; `REACQUIRING`; then adequacy is evaluated again from the new pose | — |
-| No feasible candidate | No motion; the reason is recorded; the observation continues from the current pose | — |
+| No feasible candidate | **No motion of any kind**: no rotation, no partial move, no fallback goal. The reason is recorded, the observation continues from the current pose, and the minimum interval `P-MSN-08` restarts before the next selection | V2-MSN-007 |
+| Safety and mission events | They take effect **whether or not a goal has been issued**. During `SELECTING_POSE` the selection is abandoned and no goal is issued. During `REPOSITIONING` the dog entering the proximity radius makes the supervisor select the zero envelope at once (it does not wait for the goal to be canceled), and the goal is then canceled; a mission-level event follows §22.10 (authority released first). Presence lost or an invalid map position also abandons a selection; an issued goal is allowed to finish under the near-dog envelope | V2-MSN-010; V2-SAF-012 |
+| Keep-out | Its lifecycle is that of §17.6: present only while the dog's map position is valid and fresh, removed by an explicit empty update. The selector never uses a keep-out that it has not received in the current snapshot | V2-NAV-013 |
 
 This replaces the existing approach server and its fixed map-axis offset (§22.2). It is not an
 approach for interaction: the standoff is chosen for observation geometry, the pose is fixed, the
@@ -4415,7 +4708,8 @@ count is bounded, and the robot never closes below the minimum standoff by its o
    from AN-16; candidate spacing 2π·s / n; standoff error from the dog's position uncertainty
    σ<sub>Z</sub>; clearance from the footprint (circumscribed radius 0.311 m, AN-11).
 3. **Inputs.** Detector field ≈ 38.9°; camera height 0.154 m, pitch 5°; f·B = 32.4 px·m; footprint
-   and lidar plane from the CAD baseline [APP]; dog dimensions [N/P, OQ-01].
+   and lidar plane from the CAD baseline [APP]; Billie's approximate dimensions (`P-ENV-01` to
+   `-05`) [OWN].
 4. **Status.** Geometry nominal; no observation-pose trial exists.
 5. **Assumptions.** Flat floor; the dog's position is the measured one (it moves, and the
    measurement refers to the central box region, AN-13).
@@ -4431,6 +4725,7 @@ standoff band, candidate ring, keep-out, proximity radius and the detector field
 |---|---|---|
 | Whole body in view, height 0.35 / 0.50 / 0.60 m | s ≥ 0.76 / 1.35 / 1.73 m | AN-13 |
 | Whole body in view, length 0.6 / 0.8 / 1.0 m side-on | s ≥ 0.85 / 1.13 / 1.42 m | AN-13 |
+| **Billie (approximate)**: standing height 0.254 m; nose-to-tail 0.61 m side-on | s ≥ 0.39 m; s ≥ 0.86 m | AN-13 [DER from OWN] |
 | Valid metric position | s ≤ 3.0 m (depth step 0.28 m) | AN-13 |
 | Useful motion sensitivity | Radial threshold 0.15 m at 1.5 m, 0.19 m at 2.0 m, 0.29 m at 2.5 m | AN-16 |
 | Thermal corroboration evaluable | s ≤ 3.0 m (about 22 pixels on a 0.5 × 0.3 m target) | AN-14 |
@@ -4450,18 +4745,24 @@ standoff band, candidate ring, keep-out, proximity radius and the detector field
      failed leg, not retried indefinitely.
    - **The dog moves.** A pose computed for her position at selection time may be inadequate on
      arrival. This is accepted: the alternative, updating the goal, is pursuit (V2-MSN-008).
+   - **The target exclusion radius is a simplification.** Excluding the 0.5 m disc around the
+     estimated position from the line-of-sight test prevents the dog (and the keep-out) from
+     blocking the view of herself. It also means that an obstacle within 0.5 m of her, between her
+     and the candidate, is not detected by the test. Better target modelling is deferred (DFR-04).
    - **Open space is needed.** A ring of radius 2 m needs free space on at least part of its
      circumference; in a small room all candidates may fail, and then the robot does not move.
 8. **Consequences for the design.** The filters and the cost of §22.7; the adequacy band of §22.6;
    the minimum standoff as a hard filter; a bounded count instead of a quality loop; the
    rotate-in-place candidate, which is preferred by the cost whenever the range is already inside
    the band and only the bearing is poor.
-9. **Path constraints.** Path length at most 5 m; one planner query per surviving candidate, in
-   order of straight-line distance, stopping at the first three feasible ones to bound planner
-   load; near-dog speed envelope within 2.0 m of the dog; no reversing; per-leg time budget.
-10. **Outstanding characterization.** Billie's dimensions (OQ-01), which set the lower bound;
-    detector performance versus range and aspect; observation trials in the home to confirm that a
-    2.0 m ring is usually feasible; rates of failed and useless repositionings.
+9. **Path constraints.** Path length at most 5 m; planner queries bounded by the selection policy
+   of §22.7 (at most six per selection; stop after three feasible candidates); near-dog speed
+   envelope within 2.0 m of the dog; no reversing; per-leg time budget. Because the minimum is
+   taken only over the candidates queried, the selected pose is the best of a deterministic,
+   bounded sample, not the global optimum; this is accepted (refinement deferred, DFR-04).
+10. **Outstanding characterization.** More accurate dimensions of Billie if needed; detector
+    performance versus range and aspect; observation trials in the home to confirm that a 2.0 m
+    ring is usually feasible; rates of failed and useless repositionings.
 
 ### 22.9 Termination, outcomes and budgets
 
@@ -4474,8 +4775,8 @@ standoff band, candidate ring, keep-out, proximity radius and the detector field
 | `COMPLETED_NOT_FOUND` | Search: route exhausted without a confirmed detection. Not a statement of absence | Not needed |
 | `CANCELED_BY_OPERATOR` | Operator cancellation | No |
 | `TIMEOUT` | Mission duration budget exhausted | No |
-| `ABORTED_SAFETY` | Authorization withdrawn or a fault latched | **Never** (V2-MSN-016) |
-| `ABORTED_SYSTEM_FAILURE` | A required function was lost | No |
+| `ABORTED_SAFETY` | A fault latched (class A, including supervision loss) or a software stop | **Never** (V2-MSN-016) |
+| `ABORTED_SYSTEM_FAILURE` | A required function or authorization condition was lost (class B), with the reason: e.g. battery state invalid, localization invalid, dog awareness lost, Pi link lost, configuration expired, degraded monitoring, persistence lost, stop not confirmed after a detection | **Never** |
 | `ABORTED_NAVIGATION` | Too many consecutive unreachable waypoints | No |
 | `REJECTED` | Validation or authorization refused; no motion occurred | — |
 | `ABORTED_RESTART` | Recorded at start-up for a mission interrupted by a restart | — |
@@ -4502,6 +4803,7 @@ location never justifies motion after a fault.
 | Repositionings per observation; minimum interval; path length | `P-MSN-07…09` | 2; 20 s; 5 m | No further repositioning |
 | Reacquisition | `P-MSN-11` | 10 s | Observation ends as lost |
 | Stop confirmation | `P-SAF-06` | 3 s | Flag and software stop request |
+| Temporary override validity (if an override is in effect) | `expires_at` of the override (§26.5) | Set at approval | `ABORTED_SYSTEM_FAILURE`, *configuration expired* (V2-CFG-012) |
 
 ### 22.10 Cancellation, races and stale results
 
@@ -4519,16 +4821,27 @@ sequenceDiagram
   OP->>GW: Cancel mission
   GW->>MM: cancel ExecuteMission
   MM->>MM: state TERMINATING, outcome CANCELED_BY_OPERATOR
-  MM->>NAV: cancel goal by identifier
-  NAV-->>MM: result canceled
-  MM->>SUP: release_motion
-  SUP->>ARB: lease withdrawn
+  MM->>SUP: 1. release_motion (revoke first, no wait on Nav2)
+  SUP->>ARB: lease withdrawn, renewal stopped
   SUP->>DRV: lease withdrawn
+  ARB->>ARB: navigation commands no longer forwarded
   DRV->>DRV: send m 0 0 once, then poll encoders only
-  DRV-->>MM: base status, measured speed zero
-  MM->>MM: stop confirmed, record outcome
+  MM->>NAV: 2. cancel goal by identifier
+  alt Nav2 confirms within 2 s
+    NAV-->>MM: result canceled
+  else no confirmation
+    MM->>MM: record NAV_CANCEL_UNCONFIRMED, authority stays revoked
+  end
+  DRV-->>MM: 3. base status, measured wheel speed
+  alt zero measured for 0.5 s within 3 s
+    MM->>MM: stop confirmed
+  else time-out or encoder data missing
+    MM->>MM: stop not confirmed, request software stop
+  end
+  MM->>MM: 4. record outcome
   MM-->>GW: result CANCELED_BY_OPERATOR
   Note over MM,NAV: A late result of the canceled goal is matched by identifier and ignored
+  Note over SUP,DRV: If release_motion is lost, the unrenewed lease expires within 0.30 s
 ```
 
 | Race or stale input | Handling |
@@ -4537,15 +4850,23 @@ sequenceDiagram
 | Result of an earlier, superseded goal | Ignored by identifier |
 | Detection event during `TERMINATING` or `STOPPING` | Ignored for mission flow; the estimator still records it |
 | Cancel during `VALIDATING` or `AUTHORIZING` | Mission ends as canceled; a grant that arrives afterwards is released at once |
+| Cancel or safety event when no navigation goal is active (dwell, holding, detection evaluation, `SELECTING_POSE`) | Authority is revoked in the same way; there is nothing to cancel on Nav2 and no goal is issued afterwards; stop confirmation is still evaluated |
 | Cancel after the outcome is decided | The action returns the outcome already decided; the cancel is acknowledged as too late |
 | Repeated cancel | Idempotent |
 | Safety abort while a cancel is in progress | If it occurs before the stop is confirmed the outcome becomes `ABORTED_SAFETY` (priority 1); afterwards the cancel outcome stands |
-| Nav2 does not confirm the cancel within 2 s | The mission manager releases authorization anyway; the arbiter stops passing commands whatever Nav2 does |
-| Console connection lost | Not a cancel. The supervisor's supervision-loss response applies (§23.5) and the mission ends as `ABORTED_SAFETY` |
+| Nav2 does not confirm the cancel within 2 s | Authority was already revoked in step 1; the arbiter forwards nothing from the navigation source whatever Nav2 does. The time-out is recorded (`NAV_CANCEL_UNCONFIRMED`) and never extends authority. A goal still reported active blocks the next mission (§22.4, navigator check) |
+| Console connection lost | Not a cancel. Operator connectivity loss inhibits motion and latches `FLT-SUP-LOSS` (§23.5, §25.4); the mission ends as `ABORTED_SAFETY`; restoring the connection resumes nothing |
 | A goal on the navigator that the mission manager did not send | Detected by identifier mismatch in feedback; mission aborted for system failure and a fault latched (`FLT-NAV-FOREIGN`) |
 
+**Order of cancellation (Revision 1, SR-08).** Every mission termination that is not a normal
+completion follows the same order: (1) revoke the mission's motion authority; (2) request
+cancellation of any active navigation goal; (3) evaluate stop confirmation from measured wheel
+speed; (4) record the outcome with the cancellation and stop-confirmation results. Revocation never
+waits for Nav2, for a navigation result or for stop confirmation.
+
 Cancellation is orderly and is not a fault: nothing latches, and the operator may start another
-mission. A *software stop* is different: it inhibits at once and latches (§23.5).
+mission — unless the stop is not confirmed, in which case the requested software stop latches. A
+*software stop* is different: it inhibits at once and latches (§23.5).
 
 ### 22.11 Mission context, restart and configuration
 
@@ -4554,10 +4875,16 @@ mission. A *software stop* is different: it inhibits at once and latches (§23.5
 - **Journal**: the mission manager writes a small local journal entry at mission start and clears
   it at the outcome. At start-up an existing entry means a mission was interrupted; it is recorded
   as `ABORTED_RESTART` and nothing resumes (V2-MSN-021; V2-OPS-004).
-- **Configuration** (V2-CFG-010): routes, waypoints, scan patterns, permitted stops and budgets are
-  site configuration, validated against a schema and bound to a map identity. Budgets are
-  requalification-class parameters; routes are operator data. The tracked placeholder waypoint
-  file is not used.
+- **Configuration** (V2-CFG-010): routes, waypoints, scan patterns, permitted stops, budgets and the
+  degraded-monitoring policy are site configuration, validated against a schema and bound to a map
+  identity. Budgets are requalification-class parameters; routes are operator data. The tracked
+  placeholder waypoint file is not used.
+- **Override expiry** (V2-CFG-012): the configuration identity, including any temporary override
+  and its expiry time, is recorded at mission start. Nothing is re-resolved during the mission. If
+  a motion-relevant override expires while the mission runs, the supervisor stops renewing the
+  lease (`CND-CFG-EXPIRED`), the mission ends `ABORTED_SYSTEM_FAILURE` with the reason
+  *configuration expired*, and motion stays inhibited until the configuration is resolved again at
+  a restart and motion is explicitly re-authorized (§26.5).
 
 ### 22.12 IMPLEMENTATION GAP
 
@@ -4602,7 +4929,7 @@ are untouched by it (§23.9).
 | Mission view of the stop | `mission_controller` never learns of it | issue #7 |
 | Timeouts | Host command timeout 0.5 s, equal to the firmware auto-stop; no authorization concept | `base_driver.yaml` |
 | Faults | No classification, no latching, no re-authorization. `SAFE` mode is a label | §22.2 |
-| Battery | Fails open: a missing or wrong measurement permits motion | §15.2; `UT-BAT-02B` failed [HIS] |
+| Battery | Fails open: a missing or wrong measurement permits motion | §15.2 (code inspection); `UT-BAT-02B` separately failed at the exact 10.5 V boundary [HIS] |
 | Measured motion | Not compared with commands. A firmware `OK` is the only acknowledgement | — |
 | Commissioning commands | Raw PWM and pin commands are reachable by anything that opens the port; no profile separation | `base_bridge.py`; firmware |
 
@@ -4649,8 +4976,24 @@ and none acts when the firmware is not running.
 **The lease** (IF-ROS-04): supervisor epoch (new at every supervisor start), increasing sequence,
 selected source (`NONE`, `NAVIGATION`, `MANUAL`), active envelope, validity duration, session and
 mission identifiers. Receivers time validity from *their own receipt*, so no clock comparison is
-involved. An explicit zero-validity lease revokes at once; silence revokes by expiry. A lease from
-a new epoch is not honoured for motion until the operator has re-authorized (V2-SAF-010).
+involved. An explicit zero-validity lease revokes at once; silence revokes by expiry. The epoch is
+a simple restart identifier: a lease from a new epoch is not honoured for motion until the operator
+has re-authorized (V2-SAF-010). Receivers keep only the latest lease (highest sequence of the
+current epoch) and discard older ones.
+
+**What the lease does not provide (Revision 1, SR-04).** The lease is a first-pass mechanism
+retained deliberately. Because validity is timed from receipt, a lease message that is delayed in
+transit (for example by host scheduling or DDS queueing on the Jetson) receives its full 0.30 s
+from the moment it arrives, so authority can outlast the supervisor's decision by the delay. The
+sequence check rejects an *older* lease that arrives after a newer one, but nothing bounds the age
+of the newest lease, detects a lease that was delayed rather than reordered, or prevents a
+participant on the network from publishing one (§23.10). The design therefore claims bounded
+validity after receipt, latest-message semantics, fail-inhibited behaviour when renewal stops, and
+local command freshness — **not** guaranteed end-to-end freshness, replay protection or
+authentication. All lease traffic is local to the Jetson, where delays are expected to be small
+compared with 0.30 s; this is to be measured in integration (SC-01). More elaborate freshness,
+replay and binding mechanisms are deferred refinements (DFR-01) and are not initial V2
+requirements.
 
 **The arbiter** forwards only the selected source's command, clamps it to the envelope with the
 curvature-preserving scale (AN-03), stamps it with the lease sequence, and outputs zero otherwise.
@@ -4670,7 +5013,8 @@ stateDiagram-v2
   MONITORING --> MISSION: mission manager requests navigation, conditions hold
   MANUAL --> MONITORING: operator releases, or session closed while stationary
   MISSION --> MONITORING: mission manager releases
-  MISSION --> MONITORING: non-latching condition lost, lease withdrawn
+  MISSION --> MONITORING: class B condition lost, lease withdrawn
+  MANUAL --> MONITORING: class B condition lost, lease withdrawn
   MANUAL --> FAULT_LATCHED: latching fault
   MISSION --> FAULT_LATCHED: latching fault
   MONITORING --> FAULT_LATCHED: latching fault
@@ -4690,61 +5034,83 @@ stateDiagram-v2
 
 A lease is issued only in `MANUAL` and `MISSION`. Every transition into a motion-capable mode is
 caused by an explicit request that carries a valid session identifier; none is caused by time,
-sensor data or start-up.
+sensor data or start-up. Each such transition also requires the physical qualification record to
+authorize that mode (C6, §23.9). Commissioning activities do not run under this state machine:
+they run in the commissioning profile, under an activity authorization (§23.10), and grant no
+operational mode.
 
 **Authorization conditions (V2-SAF-006) and their freshness (V2-SAF-015).** All numeric limits
 [PRV] (`P-SAF-03`). A late input counts as failed.
 
 | # | Condition | Evidence | Max age | Manual | Navigation | Loss while moving |
 |---|---|---|---|---|---|---|
-| C1 | Supervision session active: heartbeat current and attention confirmed | IF-ROS-21 | 2.0 s | ✔ | ✔ | **Latch** `FLT-SUP-LOSS` |
+| C1 | Supervision session active: heartbeat from the operator workstation current (connectivity only; no attention check, §25.4) | IF-ROS-21 | 2.0 s | ✔ | ✔ | **Latch** `FLT-SUP-LOSS` |
 | C2 | No latched fault | Supervisor | — | ✔ | ✔ | — |
 | C3 | Both device roles verified | IF-ROS-05, -12 | 0.5 s; 3 s | ✔ | ✔ | Latch |
 | C4 | Driver alive, communication healthy, no reset or discontinuity | IF-ROS-05 | 0.5 s | ✔ | ✔ | Latch |
-| C5 | Battery state valid and not critical; additionally calibrated for the navigation source | IF-ROS-16 | 2.0 s | ✔ (valid, not critical) | ✔ (and calibrated, `NORMAL` or `WARNING`) | Critical: latch. Invalid: withdraw after the grace time |
-| C6 | Accepted direction and sign verification record in the resolved configuration | Runtime identity | At start | ✔ | ✔ | — |
-| C7 | Configuration resolved; interface versions match on both hosts | Runtime identity | At start | ✔ | ✔ | — |
+| C5 | Battery state valid and fresh; calibration basis an accepted calibration or a valid temporary override (not nominal); battery policy established; not critical (V2-PWR-013) | IF-ROS-16 | 2.0 s | ✔ (and policy `NORMAL` or `WARNING`) | ✔ (and policy `NORMAL` at the request) | Critical: latch `FLT-PWR-CRITICAL`. Invalid, stale or uncalibrated: withdraw at once, no grace (`CND-PWR-INVALID`, §15.5) |
+| C6 | Physical qualification record valid; it authorizes the requested mode; its firmware applicability and configuration identity match the running system; it records the VO-06 direction and encoder-sign qualification and the power-system qualification (§23.9, V2-SAF-022) | Runtime identity; IF-FILE-04 | At start and at each request | ✔ (`MANUAL` authorized) | ✔ (`MISSION` authorized) | — (static while running) |
+| C7 | Configuration resolved and valid; interface versions match on both hosts; no motion-relevant temporary override has expired (V2-CFG-012) | Runtime identity | At start; expiry every cycle | ✔ | ✔ | Override expiry: withdraw (`CND-CFG-EXPIRED`) |
 | C8 | No measured motion while inhibited; one publisher on IF-ROS-03 | IF-ROS-05; graph check | 0.5 s | ✔ | ✔ | Latch |
 | C9 | A mission is authorized: the request came from the mission manager for a mission accepted from the active session | IF-ROS-20, -38 | 3 s | — | ✔ | Withdraw |
-| C10 | Localization valid (§16.8) | Localization monitor | 2.0 s | — | ✔ | Withdraw; mission aborted |
-| C11 | Lidar scan fresh; costmaps current; navigation servers active | IF-ROS-10; node status | 0.5 s; 3 s | — | ✔ | Withdraw; mission aborted |
-| C12 | Dog awareness valid: detector available and dog state fresh | IF-ROS-23, -35 | 1.0 s | — | ✔ | Withdraw; mission aborted |
+| C10 | Localization valid (§16.8) | Localization monitor | 2.0 s | — | ✔ | Withdraw (`CND-LOC`); mission `ABORTED_SYSTEM_FAILURE` |
+| C11 | Lidar scan fresh; costmaps current; navigation servers active | IF-ROS-10; node status | 0.5 s; 3 s | — | ✔ | Withdraw (`CND-LIDAR`); mission `ABORTED_SYSTEM_FAILURE` |
+| C12 | Dog awareness valid: detector available and dog state fresh | IF-ROS-23, -35 | 1.0 s | — | ✔ | Withdraw (`CND-DOG-AWARENESS`); mission `ABORTED_SYSTEM_FAILURE` |
 | C13 | Dog not inside the proximity radius | IF-ROS-35 | 1.0 s | — | Zero envelope while true | Zero envelope (hold), not a fault |
+| C14 | Jetson–Pi link up: Pi node status live | IF-ROS-23 (Pi nodes) | 3.0 s [PRV] | — | ✔ | Withdraw (`CND-PI-LINK`); mission `ABORTED_SYSTEM_FAILURE`; no latch (V2-SAF-021) |
 
-The Pi link is not a condition for continuing motion (V2-SAF-021). The localization monitor is a
+The Pi link is a condition for the navigation source only (C14): its loss ends an autonomous
+mission in an orderly way and blocks new missions, but does not affect manual driving and latches
+nothing; Pi-side sensing continues (PC-08). The degraded-monitoring and persistence-loss policies
+are applied by the mission manager, not by the supervisor (§29.3). The localization monitor is a
 module of the supervisor that evaluates §16.8 from the pose covariance, pose age and transform
 availability.
 
 **Envelopes (V2-SAF-016).** The supervisor selects one: `NORMAL`, `NEAR_DOG` (a valid dog position
 within 2.0 m), `MANUAL`, or `ZERO` (proximity hold). The lease carries its limits; the arbiter and
-the driver clamp to them. With an uncalibrated battery measurement the manual source remains
-available, with a console warning, so that the robot can be placed and the calibration itself can
-be performed; missions are refused. This allowance is a proposed design choice recorded for
-review (§36, PC-07).
+the driver clamp to them. No envelope exceeds the qualified operating envelope recorded in the
+physical qualification record: the supervisor uses the smaller of the configured and the qualified
+limits.
+
+**No operational motion with an uncalibrated battery measurement (Revision 1, SR-02; PC-07
+revised).** With a nominal or unaccepted battery calibration, condition C5 fails for every
+operational source, manual included. The Revision 0 allowance of manual driving with a warning is
+withdrawn. The battery calibration itself needs no motion (it compares the published voltage with
+a reference meter at the Sensor Nano input, §15.4); placing the robot is done by hand. A
+characterization that does need powered motion before the calibration is accepted is a
+commissioning activity, with its own monitoring and restrictions named in its activity
+authorization (§23.10).
 
 ### 23.5 Supervision, the software stop and the stop means
 
 | Topic | Design |
 |---|---|
-| Supervision | The supervision session (§25.4) is condition C1. Its loss while a lease is active **latches**: the operator's ability to intervene is the premise of V2D-AD-05, so its loss is treated as a fault and not as a pause |
+| Supervision | The supervision session (§25.4) is condition C1: connectivity with the operator workstation, not a check of the operator's presence or attention. Its loss while a lease is active **latches** (`FLT-SUP-LOSS`): the operator's ability to intervene through the console is the premise of V2D-AD-05, so its loss is treated as a fault and not as a pause. Restoration resumes nothing |
 | Software stop (V2-SAF-008) | `RequestStop` is always accepted, from any node, with a reason. The supervisor revokes the lease at once (zero-validity lease), latches `FLT-OP-STOP` (or the requester's code), and the mission ends as `ABORTED_SAFETY`. Only the operator can clear it. The caller also stops its own activity without waiting for the reply |
 | Stop means (V2-SAF-014) | (1) Lease revoked ⇒ arbiter outputs zero ⇒ driver sends `m 0 0`. (2) Navigation goal canceled by the mission manager. (3) If the driver is not functioning, the firmware auto-stop. A zero command makes the bridge **brake** (HF-04) |
 | What the stop means are not | They do not remove motor power, do not isolate the L298N, do not act when the firmware is not running, and are not an emergency stop. The interface names, status values and console texts say "software stop" and nothing else (V2-SAF-013) |
 | Stop confirmation | After revocation the supervisor expects measured wheel speed to reach zero within `P-SAF-06`. If it does not, `FLT-BASE-UNCMD` is latched and the console states that software cannot remove motor power and that physical intervention by the operator is required (V2-SAF-012) |
-| Operator cancellation | A mission-level, orderly end without a latch (§22.10) |
+| Operator cancellation | A mission-level, orderly end without a latch: authority revoked first, then navigation canceled, then stop confirmation evaluated (§22.10) |
+
+**Distinct states reported after any stop (V2-SAF-011; SR-08).** The status and records keep these
+apart and never merge them: *motion authorization revoked* (lease withdrawn); *zero command issued*
+(driver sent `m 0 0`); *zero command acknowledged* (firmware `OK`, a parse acknowledgement only);
+*navigation action canceled* (Nav2 result); *measured wheel cessation confirmed* (encoders);
+*stop confirmation unavailable* (encoder data missing — never reported as zero speed). Braking and
+physical cessation of the robot are not measured by any of them (§23.8).
 
 ### 23.6 Fault classification
 
 | Class | Meaning | Effect | Clearing |
 |---|---|---|---|
 | **A — latching** | The supervisor can no longer vouch for the motion chain or for supervision | Lease revoked; mode `FAULT_LATCHED`; mission `ABORTED_SAFETY` | Explicit operator clear, accepted only when the cause is gone (V2-SAF-007) |
-| **B — condition lost** | A condition for the navigation source is not met, with no indication that the motion chain is unsound | Lease withdrawn; mode `MONITORING`; mission `ABORTED_SYSTEM_FAILURE` | None needed; a new mission needs a new operator request |
-| **C — degraded** | A supporting function is lost | No motion effect; status, records, console | — |
+| **B — condition lost** | An authorization condition for the active source is not met, with no indication that the motion chain is unsound | Lease withdrawn at once (no grace); mode `MONITORING`; mission `ABORTED_SYSTEM_FAILURE` with the condition as reason | None needed. Motion needs the condition to hold again **and** a new explicit operator request; nothing resumes by itself |
+| **C — degraded** | A supporting function is lost | No direct motion effect; status, records, console. The mission manager applies the degraded-monitoring and persistence-loss policies (§29.3), which may end a mission | — |
 
 | Code | Class | Trigger | Detection limit [PRV] |
 |---|---|---|---|
 | `FLT-OP-STOP` | A | Software stop requested | Immediate |
-| `FLT-SUP-LOSS` | A | Heartbeat or attention confirmation lost, or session closed, while a lease is active | 2.0 s |
+| `FLT-SUP-LOSS` | A | No valid heartbeat from the operator workstation within the connectivity time-out, or session closed, while a lease is active | 2.0 s (`P-HMI-01`) |
 | `FLT-ROLE-MOTOR`, `FLT-ROLE-SENSOR` | A | Device role verification failed (§12.2) | At port open |
 | `FLT-BASE-COMM` | A | Motor Nano communication fault (driver `FAULT_COMM`) | `P-MOB-08` |
 | `FLT-BASE-RESTART` | A | Driver process restarted, or Motor Nano reset detected (`FAULT_RESET`) | 0.5 s |
@@ -4756,11 +5122,15 @@ review (§36, PC-07).
 | `FLT-PWR-CRITICAL` | A | Power policy `CRITICAL` | §15.6 |
 | `FLT-NAV-FOREIGN` | A | A navigation goal that the mission manager did not send | On feedback |
 | `FLT-CFG` | A (start-up) | Configuration resolution failed, expired or incompatible; interface version mismatch | At start |
-| `CND-PWR-INVALID` | B | Battery state not valid beyond the grace time | `P-PWR-09` |
-| `CND-LOC` | B | Localization invalid | 2.0 s |
-| `CND-LIDAR` | B | Scan stale or navigation servers not active | 0.5 s |
-| `CND-DOG-AWARENESS` | B | Detector unavailable or dog state stale | 1.0 s |
-| `DEG-PI-LINK`, `DEG-THERMAL`, `DEG-ACOUSTIC`, `DEG-STORE`, `DEG-TIME`, `DEG-IMU` | C | Pi unreachable; a supporting sensor unavailable; store not ready; clock offset bound exceeded; IMU invalid | per interface |
+| `CND-PWR-INVALID` | B (all operational sources) | Battery state not valid, not fresh or not calibrated (C5) | One supervisor cycle after the power status reports it; lease ends within its 0.30 s validity. Response bound from loss of the underlying measurement ≈ 1.4 s [PRV] (`P-PWR-09`, §15.5). **No grace allowance** |
+| `CND-CFG-EXPIRED` | B (all operational sources) | A motion-relevant temporary override expired (C7; V2-CFG-012) | One supervisor cycle |
+| `CND-LOC` | B (navigation) | Localization invalid | 2.0 s |
+| `CND-LIDAR` | B (navigation) | Scan stale or navigation servers not active | 0.5 s |
+| `CND-DOG-AWARENESS` | B (navigation) | Detector unavailable or dog state stale | 1.0 s |
+| `CND-PI-LINK` | B (navigation) | Jetson–Pi link lost (C14; V2-SAF-021) | 3.0 s [PRV] |
+| `DEG-THERMAL`, `DEG-ACOUSTIC` | C | A supporting sensor unavailable. Mission manager: degraded-monitoring policy (default end the mission) | per interface |
+| `DEG-STORE` | C | Store not ready; records spooling. Mission manager: persistence-loss policy (§29.3) | per interface |
+| `DEG-TIME`, `DEG-IMU` | C | Clock offset bound exceeded; IMU invalid | per interface |
 
 Several class A faults share one physical ambiguity: with no motor-power feedback (HF-18),
 `FLT-BASE-NOMOTION` cannot distinguish absent motor power from a stall, a broken encoder path or a
@@ -4816,7 +5186,7 @@ sequenceDiagram
 ### 23.8 AN-08 — Command timing: watchdogs, authorization expiry and firmware timing
 
 1. **Objective.** Show that the time-outs are ordered so that each layer acts before the one below
-   it, and bound the time from a failure to a zero command at the firmware.
+   it, and estimate the time from a failure to a zero command at the firmware.
 2. **Governing relations.** For a failure detected by time-out τ at a layer, the latency to the
    zero command is at most τ + (processing cycles between that layer and the firmware) + serial
    time. Distance travelled before the zero command: d = v · t. Ordering constraints:
@@ -4837,18 +5207,30 @@ sequenceDiagram
 | Braking distance after a zero command | Not provided | [N/P] |
 
 4. **Status.** All host-side values are provisional; none is measured on the Jetson.
+   **Classification of the results (Revision 1, SR-05).** The response times below are
+   **conditional analytical estimates** under the stated assumptions. They are not experimentally
+   established worst-case bounds, and they are not qualified stopping times or stopping distances.
+   They describe the time to *zero command transmission* only. The chain after it has further
+   stages that are not estimated here and must not be merged with it: firmware acknowledgement
+   (`OK`, a parse acknowledgement); application of braking by the bridge; *measured* wheel
+   cessation (encoders); and *physical* cessation of the robot. Serial blocking, host scheduling
+   jitter, communication latency and braking can each lengthen the real response. Detailed timing
+   characterization and optimization are deferred to implementation and testing (DFR-02, SC-01,
+   SC-03); no scheduling infrastructure or real-time architecture is added in response.
 5. **Assumptions.** The firmware is running (the committed RevB). Scheduling delays are small
    compared with the time-outs; this is the thing to be measured.
 
-**Figure SW-11 — Layered command time-outs and worst-case response (AS DESIGNED analysis).**
+**Figure SW-11 — Layered command time-outs and estimated response (AS DESIGNED analysis;
+conditional estimates, not qualified bounds).**
 
 ![Figure SW-11 — Command timing and watchdog layering](figures/software_v2/sw11_command_timing.svg)
 
-6. **Representative numbers** [DER]. Time from the event to `m 0 0` at the firmware, and distance
-   at the normal envelope speed (0.20 m/s) and the near-dog speed (0.10 m/s), **excluding braking
-   distance**.
+6. **Representative numbers** [DER, conditional estimates]. Time from the event to `m 0 0` at the
+   firmware, and distance at the normal envelope speed (0.20 m/s) and the near-dog speed
+   (0.10 m/s) travelled **before the zero command**, **excluding braking distance**. These are not
+   stopping distances.
 
-| Event | Acting layer | Worst-case latency | Distance at 0.20 / 0.10 m/s |
+| Event | Acting layer | Estimated latency to zero command (sum of nominal periods) | Distance before the zero command at 0.20 / 0.10 m/s |
 |---|---|---|---|
 | Software stop pressed (after the request reaches the Jetson) | Supervisor revokes ⇒ arbiter ⇒ driver | 0.10 + 0.033 + 0.033 + 0.008 ≈ **0.17 s**, plus Wi-Fi and browser latency [UNV] | 0.03 / 0.02 m |
 | Navigation stops publishing; lease still valid | Arbiter command freshness | 0.25 + 0.033 + 0.033 + 0.008 ≈ **0.32 s** | 0.06 / 0.03 m |
@@ -4857,6 +5239,7 @@ sequenceDiagram
 | Driver process dies or hangs; serial link lost | Firmware auto-stop | **0.50 s** + one firmware loop | 0.10 / 0.05 m |
 | Lidar data stops | Supervisor condition C11 | 0.5 + 0.10 + 0.07 ≈ **0.67 s** | 0.13 / 0.07 m |
 | Dog state stale | Supervisor condition C12 | 1.0 + 0.10 + 0.07 ≈ **1.17 s** | 0.23 / 0.12 m |
+| Battery measurement becomes invalid (records stop) | Supervisor condition C5 | ≈ **1.4 s** (§15.5) | 0.28 / 0.14 m |
 | Console connection lost | Supervisor condition C1 | 2.0 + 0.10 + 0.07 ≈ **2.17 s** | **0.43 / 0.22 m** |
 | Jetson loses power, or the Motor Nano resets | **None** | Firmware not running; bridge inputs undriven (HF-06) | Not bounded by software |
 
@@ -4871,6 +5254,9 @@ sequenceDiagram
      by a zero command that the firmware must obey.
    - All host layers share one computer. A kernel stall stops all three host-side timers at once;
      only the firmware auto-stop remains, at 0.5 s.
+   - The sums use nominal cycle periods. A blocking serial transaction, a late process cycle or a
+     delayed lease or heartbeat message adds directly to them; receipt-timed leases (§23.3) can
+     extend authority by the delivery delay.
 8. **Consequences for the design.** (a) The ordering 0.25 < 0.30 < 0.50 s is fixed as a constraint
    on the parameters, checked by the configuration resolver; a configuration that violates it fails
    to load. (b) Time-outs are engineering-authorized parameters and cannot be changed by a
@@ -4887,10 +5273,43 @@ sequenceDiagram
     distance and time from each envelope speed on each floor type; time for the driver to detect a
     reversed sign from a small test command (part of VO-06 planning, not defined here).
 
-### 23.9 Relationship to DD-01 and the physical prerequisites
+### 23.9 Physical qualification record and relationship to DD-01
 
-DD-01 (Option A) retains the as-built hardware and defers motor-safety improvements to integration
-planning [APP]. This design selects none, designs none and assumes none.
+**Physical qualification record (Revision 1, SR-01; V2-SAF-022; IF-FILE-04).** Physical
+qualification is established by people, with evidence, outside the software. The software learns of
+it from one small, versioned, owner-accepted record and never infers it from its own successful
+start-up, from device replies or from the absence of faults. The record is deliberately simple: a
+schema-validated YAML file kept beside the accepted calibration records (proposed path
+`hardware/calibration/physical_qualification.yaml`), changed only by a new version accepted by the
+owner, with no database and no workflow beyond review of the change. It contains no secrets.
+
+| Field | Content | Used for |
+|---|---|---|
+| Identity | Record version (monotonically increasing), date, accepted by, the version it supersedes, short change summary | Runtime identity; records |
+| Firmware applicability | The Motor Nano and Sensor Nano firmware identities to which the record applies (source commit and build as recorded when flashed, VO-01). The RevB firmware has no identity command (§12.2), so the match is against the deployment record of what was flashed: an administrative match, stated as such | C6 |
+| Motor direction and encoder sign | Qualified or not, per wheel, with the harness identity (J4 as rewired) and the VO-06 evidence reference | C6; driver gate on non-zero `m` (V2-MOB-016) |
+| Calibration status | The identities of the accepted calibration records that the qualification relied on (wheel geometry, signs, battery divider and reference, IMU orientation, boresights) and, per parameter, whether a temporary override is permitted | C6; resolver |
+| Start-up and reset behaviour | Whether the defined start-up and reset behaviour of the bridge inputs has been established for the authorized modes, with the evidence reference (DD-01; HF-06) | C6 |
+| Electrical safety prerequisites | Per applicable prerequisite of HW §19.2 (isolation method, defined start-up states, independent stop): satisfied or not, with the evidence reference. Unsatisfied prerequisites restrict the modes that may be authorized | C6 |
+| Power-system qualification | Whether the battery measurement calibration and the battery policy thresholds (`P-PWR-05` to `-08`) are accepted for operational motion (V2-PWR-013) | C5, C6 |
+| Qualified operating envelope | Maximum linear and angular speed and acceleration for which motion has been qualified | Envelope clamp (§23.4) |
+| Environmental restrictions | Where and under what conditions operation is permitted: map or rooms, floor types, and whether Billie may be free in the operating area (R-7, §17.7) | Console display; route validation; operator responsibility |
+| Configuration identity | The identity of the motion-relevant effective configuration (calibration, geometry, envelopes, timing) to which the qualification applies | C6; V2-CFG-012 |
+| Authorized operating modes | `MANUAL`: yes or no; `MISSION`: yes or no | C6 |
+| Authorized commissioning activities | The activity authorizations of §23.10 that are in force | Commissioning tools |
+
+| Rule | Design |
+|---|---|
+| Readiness check | At start the configuration resolver validates the record against its schema and compares its firmware applicability and configuration identity with the running system. The supervisor reports per mode whether the record authorizes it, and why not (IF-ROS-25). The check is repeated at each motion request |
+| Configuration association | A change of any motion-relevant parameter changes the configuration identity, so the record no longer matches and operational modes become unavailable until a new record version names the new identity. A temporary override of a parameter that the record marks as override-permitted does not break the match; any other override does |
+| Default | With no record, an invalid record or a mismatch, **no operational mode is authorized**. The initial record (version 0) authorizes no operational mode and lists only the commissioning activities needed to establish qualification |
+| Operational versus commissioning | Operational modes require the record's mode authorization and all conditions of §23.4. A commissioning activity requires only its own activity authorization (§23.10), so that the activity that establishes a qualification does not first require that qualification (V2-SAF-023) |
+| What is not inferred | Software never sets or upgrades a field of the record. Successful role verification, a running Motor Nano, plausible encoder counts or a battery voltage in range are not qualification |
+| Hardware | No new hardware feedback is implied. DD-01 and its prerequisites are unchanged; the record states their status, it does not satisfy them |
+
+**Relationship to DD-01.** DD-01 (Option A) retains the as-built hardware and defers motor-safety
+improvements to integration planning [APP]. This design selects none, designs none and assumes
+none.
 
 | Function (HW §19.2) | As-built hardware | What this software design provides | What remains open (DD-01; VO-29) |
 |---|---|---|---|
@@ -4898,15 +5317,16 @@ planning [APP]. This design selects none, designs none and assumes none.
 | Defined start-up and reset states of the bridge inputs | Not provided | Open-once port policy and boot wait reduce how often resets happen; they do not define the input state during a reset | Establish before applicable powered motor operation |
 | Qualified independent emergency stop | Not provided | A software stop, named as such | Establish before unrestricted autonomous operation |
 | Firmware-commanded stop and 500 ms auto-stop | Present in RevB | Used as the lowest software layer (AN-08) | Installed firmware identity (VO-01) |
-| Direction and encoder-sign verification | Not verified with the corrected harness | The driver refuses closed-loop commands without the accepted record (V2-MOB-016) | VO-06 before any closed-loop `m` command |
+| Direction and encoder-sign verification | Not verified with the corrected harness | The driver refuses non-zero closed-loop commands unless the PQR records the qualification (V2-MOB-016) | VO-06 before any closed-loop `m` command |
 | Main fuse; master switch | Overcurrent only; removes all power, not a qualified emergency stop | Neither is represented as a stop function anywhere in the software | VO-14, VO-15 |
 | Battery measurement in partial-power conditions | Unprotected | Settle-time invalidation only (§14.7) | VO-24 |
 
 Consequences stated once, and binding on every other section:
 
-- **Supervised operation with this software does not satisfy any DD-01 prerequisite.** Active
-  operator supervision is a software precondition for motion (V2D-AD-05); it does not substitute
-  for the independent electrical safety prerequisites.
+- **Supervised operation with this software does not satisfy any DD-01 prerequisite.**
+  Connectivity with the operator workstation, together with the owner's nearby supervision, is a
+  software precondition for motion (V2D-AD-05); it does not substitute for the independent
+  electrical safety prerequisites, and the PQR only records their status.
 - J5, J6 and the battery connectors are never an operator response to a hazard, and no software
   text suggests disconnecting them. They are handled only de-energized, with the safe state
   established (HW §19.2).
@@ -4926,8 +5346,39 @@ Consequences stated once, and binding on every other section:
 | A node publishes on `/cmd_vel` | Nothing subscribes to it in operational profiles (V2-SAF-017) |
 | A visualization tool sends a navigation goal | The navigator's goal topic is remapped to an unused name; a foreign action goal is detected by identifier (`FLT-NAV-FOREIGN`); in any case Nav2 output passes the arbiter only while a mission holds the lease (V2-HMI-007) |
 | A second process opens the Motor Nano port | An advisory lock on the device held by the driver; the operational and commissioning profiles are mutually exclusive for that port (V2-DEP-008) |
-| Raw PWM, gain or pin commands | Not in the driver's whitelist (V2-MOB-008); available only through the commissioning tool of the Jetson commissioning profile (V2-SAF-018), which is a separately authorized activity |
-| A participant on the network forges a lease | Not prevented by cryptographic means. The lease topic is local to the Jetson by design, but DDS does not enforce that. The exposure is a trusted home network (AS-08); DDS security is not proposed for V2 and the residual risk is recorded (§36) |
+| Raw PWM (`o`) and gain (`u`) commands | Not in the operational driver's whitelist (V2-MOB-008); available only to the Motor Nano commissioning tool of the Jetson commissioning profile (V2-SAF-018), and only for an activity whose authorization lists them |
+| Generic pin commands (`a`, `c`, `d`, `p`, `w`, `x`) | Issued by **no** V2 software in any profile, commissioning included (V2-MOB-008; HF-01): `c`, `w` and `x` can drive the bridge inputs directly. The commissioning tool has no code path for them. A future need would be a new engineering decision, not an activity authorization |
+| A participant on the network forges a lease | Not prevented by cryptographic means. The lease topic is local to the Jetson by design, but DDS does not enforce that. The exposure is a controlled home network (AS-08); DDS security is not proposed for V2 and the residual risk is recorded (§36; DFR-05) |
+
+**Logical ownership is not enforcement (Revision 1, SR-09).** Topic remapping, the single
+subscription of the driver, the publisher-count check, node names, the session identifier, the
+console passphrase and the advisory device lock establish *logical command ownership* and guard
+against accidental misuse by the system's own components and by the operator. They are not access
+control: none of them is cryptographically enforced, and a participant on the network that
+deliberately imitates a component is not prevented. This limitation is accepted for the initial V2
+operating assumption (a controlled local network and one designated workstation, AS-08) and is not
+an implementation blocker; hardening is a deferred refinement (DFR-05).
+
+**Commissioning activity authorizations (V2-SAF-023).** Each commissioning activity that commands
+a device is permitted by an entry in the PQR's list of authorized commissioning activities. The
+entry is short:
+
+| Field | Content |
+|---|---|
+| Activity | Name and purpose (for example: VO-06 direction and encoder-sign check with the wheels off the floor; low-speed tracking characterization on blocks; Sensor Nano battery calibration) |
+| Profile and tool | The commissioning profile and the tool that performs it |
+| Permitted commands | The firmware commands the tool may issue for this activity (a subset of `m`, `e`, `r`, `b`, `o`, `u`); generic pin commands are never listed |
+| Envelope | Maximum command magnitude and duration (for example PWM limit and burst length) |
+| Monitoring and restrictions | The independent monitoring and physical restrictions under which the activity is done (for example: wheels off the floor, bench supply with current limit, independent meter for the battery voltage, Billie not in the room, operator at the master switch) |
+| Configuration identity | The firmware and configuration identity it applies to |
+| Validity | Date range or "until superseded" |
+
+The commissioning tool refuses to start unless an authorization for the named activity is in
+force and matches the running identity; it logs every command it issues. An activity
+authorization grants no operational mode and is not required to satisfy the operational
+qualification that the activity exists to establish. It does not satisfy any DD-01 prerequisite:
+the prerequisites that apply to a powered activity are stated in its restrictions and remain the
+operator's responsibility to establish before the activity (VO-29).
 
 ### 23.11 Representative responses
 
@@ -4941,9 +5392,9 @@ sequenceDiagram
   participant ARB as motion_arbiter
   participant DRV as motor_nano_driver
   participant MM as mission_manager
-  CON-xGW: heartbeat stops, link or page lost
+  CON-xGW: heartbeat stops, workstation link lost
   GW->>SUP: heartbeat topic stops advancing
-  Note over SUP: 2.0 s without a valid heartbeat
+  Note over SUP: 2.0 s without a valid heartbeat (connectivity, not attention)
   SUP->>SUP: latch FLT-SUP-LOSS, mode FAULT_LATCHED
   SUP->>ARB: lease revoked
   SUP->>DRV: lease revoked
@@ -4955,6 +5406,7 @@ sequenceDiagram
   Note over SUP,MM: Passive sensing and logging continue
   CON->>GW: reconnect
   GW-->>CON: fault shown, session must be reopened, latch must be cleared
+  Note over CON,SUP: Restoration resumes nothing. Motion needs clear plus a new explicit request
 ```
 
 **Figure SW-31 — Critical fault response: Motor Nano serial link lost during navigation
@@ -4990,14 +5442,16 @@ sequenceDiagram
 | A wrong direction and sign record | Positive feedback at full PWM until the tracking check acts and the firmware obeys a zero command |
 | Common-mode failure of the Jetson | All host layers stop together; 0.5 s firmware auto-stop remains |
 | Contact with a low obstacle or the dog | Not sensed (AN-11) |
-| A forged or replayed message on the network | No message authentication |
+| A forged, delayed or replayed message on the network | No message authentication; receipt-timed lease validity (§23.3); deferred refinements DFR-01, DFR-05 |
 
 ### 23.13 Configuration ownership
 
-Safety timing (`P-SAF-01…03`, `-06`; `P-MOB-07`; `P-HMI-01`, `-02`), the authorization conditions
-and the fault classes are **engineering-authorized**: they are not site configuration, are not
+Safety timing (`P-SAF-01…03`, `-06`; `P-MOB-07`; `P-HMI-01`; `P-PWR-09`), the authorization
+conditions and the fault classes are **engineering-authorized**: they are not site configuration, are not
 changeable by a temporary override, and are identified in the runtime identity. Envelopes are
-requalification-class parameters (§26.3).
+requalification-class parameters (§26.3), clamped by the qualified envelope of the PQR. The PQR
+itself is owner-accepted and is changed only by a new version (§23.9). The optional attention
+reminder interval (`P-HMI-02`) is a console preference, not safety timing.
 
 ### 23.14 IMPLEMENTATION GAP
 
@@ -5005,15 +5459,19 @@ IG-083 no supervisor and no arbitration; IG-084 a releasable, unlatched, misname
 with no client; IG-085 no lease or expiry and no layering of time-outs; IG-086 no fault
 classification, latching or re-authorization, and a fail-open battery condition; IG-087 no measured
 motion verification and no separation of the six status distinctions; IG-088 commissioning
-commands not restricted by profile and no device lock.
+commands not restricted by profile and no device lock; IG-116 no physical qualification record,
+readiness check or commissioning activity authorization (Revision 1).
 
 ### 23.15 VERIFICATION STATUS
 
-No element exists. The only related record is negative: `UT-BAT-02B` failed (fails open) with the
-existing controller [HIS]. Objectives SVO-SAF-001 to -021. Timing and gating are verifiable offline
+No element exists. The only related record is negative: `UT-BAT-02B` failed with the existing
+controller at the exact 10.5000 V boundary (strict comparison, BLK-05) [HIS]; the fail-open handling
+of a missing or wrong measurement is established by code inspection (§15.2), not by that test. Objectives SVO-SAF-001 to -021. Timing and gating are verifiable offline
 and in mocked integration with the device simulators, including process-kill tests; nothing in
 those environments establishes behaviour of the motors. Powered verification has VO-01, VO-06 and
-the DD-01 prerequisites as preconditions and is defined by the future Integration Plan.
+the DD-01 prerequisites as preconditions, is performed under commissioning activity authorizations
+(§23.10), and is defined by the future Integration Plan; its results are what a PQR version
+records.
 
 ---
 
@@ -5182,7 +5640,7 @@ erDiagram
 | Interrupted write | An uncommitted transaction is rolled back by SQLite at the next open; the forwarder never received an acknowledgement and resends | V2-DAT-005 |
 | Start-up | Integrity check; schema version check; clean-shutdown marker examined. If the marker is missing a health event records the interruption | V2-DAT-006; V2-OPS-012 |
 | Damaged database | The file is renamed into a quarantine directory, a new database is created, and a health event and a lost-record account state the affected period as unknown | V2-DAT-006 |
-| Retention | Records older than `P-DAT-01` (180 days [PRV]) and, if the size cap is reached, the oldest records are deleted once a day; the pruning is itself recorded. Report files are kept independently | V2-DAT-008 |
+| Retention | Records older than `P-DAT-01` (180 days, provisionally accepted by the owner, OQ-06 and PC-09) and, if the size cap is reached, the oldest records are deleted once a day; the pruning is itself recorded. Report files, spools and quarantined files are kept independently; their retention limits are a deferred refinement (DFR-08) | V2-DAT-008 |
 | Storage medium | The durability of a commit depends on the Pi's storage device honouring flushes, which is not characterized for the installed medium [UNV] | — |
 
 ### 24.7 Inter-host loss, buffering and lost-record accounting
@@ -5192,9 +5650,10 @@ erDiagram
 | Spool | One per host: a small local SQLite file owned by the forwarder, bounded in records and bytes (`P-DAT-02`). Producers hand records to the forwarder on the same host; a record is in the spool before the producer continues |
 | Delivery | At-least-once: the forwarder deletes a record from the spool only after the store acknowledges its identifier. Retries use back-off. Duplicates are suppressed by the store |
 | Overflow | When the spool is full the forwarder discards in a fixed order, lowest value first: periodic state samples, thermal summaries, spatial samples, health snapshots; then closed intervals; never, until last, mission records, faults and lost-record accounts. Every discard updates a lost-record account (class, count, time span) that is itself delivered with the highest priority |
-| Pi unreachable from the Jetson | Jetson records spool; the Pi's own producers continue into the store. The console shows the spool level. A new mission is not started (V2-SAF-021) |
+| Pi unreachable from the Jetson | Jetson records spool; the Pi's own producers continue into the store. The console shows the spool level. An active mission ends and a new mission is not started (V2-SAF-021, C14) |
 | Store down on the Pi | Both spools fill; behaviour as above |
-| What cannot be accounted | A producer or host that dies before a record is built. The per-process sequence and the coverage intervals expose the resulting gap as unobserved time, never as observed inactivity |
+| Persistence-loss policy during a mission (PC-08) | A mission continues while its records can be held reliably: the store acknowledges, or the Jetson spool is below its high-water mark (80 % of `P-DAT-02`). When the spool reaches the high-water mark, or the spool itself fails, the mission ends `ABORTED_SYSTEM_FAILURE` with the reason *persistence lost*, so that mission and fault records are not discarded. Stationary sensing and spooling continue |
+| What cannot be accounted | A producer or host that dies before a record is built. The per-process sequence and the coverage intervals expose the resulting gap as unobserved time, never as observed inactivity. More detailed data-loss accounting is a deferred refinement (DFR-07) |
 
 ### 24.8 AN-18 — Data persistence: record generation and storage
 
@@ -5251,7 +5710,7 @@ erDiagram
 | Visually unobserved time | \|D\| − C<sub>v</sub> |
 | Moving, stationary, motion-unknown | Unions of motion activity intervals by value, inside T<sub>det</sub>; T<sub>det</sub> = T<sub>mov</sub> + T<sub>sta</sub> + T<sub>unk</sub> |
 | Acoustic coverage C<sub>a</sub> | Union of coverage intervals with acoustic `VALID` |
-| Barking episodes | Number of distinct episode identifiers whose start lies in D; total episode duration; split by attribution value |
+| Barking episodes | Number of distinct episode identifiers whose start lies in D; total episode duration; split by attribution value. An episode that crosses midnight is counted, with its whole duration, on the day of its start; finer allocation across days is a deferred refinement (DFR-06) |
 | Loud-noise events | Number and list |
 | Locations | Share of valid spatial-observation samples per operator-defined zone; "no zone" for samples outside all zones |
 
@@ -5259,7 +5718,8 @@ erDiagram
    points, and summed. **No interval is extended beyond its recorded end**, no state is carried
    across a gap, and overlapping intervals of one dimension are an error that is reported in the
    data-quality section.
-4. **Inputs.** Records only. Zones from untracked site configuration (V2-DAT-020).
+4. **Inputs.** Records only. Zones from site configuration, which may be tracked in the repository
+   (owner decision OQ-04; V2-DAT-020).
 5. **Status.** Proposed; the existing report does the opposite (§24.2).
 6. **Assumption.** Producers close and split intervals as specified (§24.4).
 7. **Representative example** [illustrative data].
@@ -5347,7 +5807,8 @@ integration and report accuracy in the end-to-end validation.
 
 Give the operator one small local console for requesting and cancelling missions, supervising,
 seeing status and faults, requesting a software stop and re-authorizing; with RViz as the
-engineering visualization tool. Requirements: V2-HMI-001 to -010; V2-SAF-008, -009.
+engineering visualization tool and Foxglove as an approved means of viewing telemetry. The
+workstation is the owner's MacBook Pro (OQ-03). Requirements: V2-HMI-001 to -010; V2-SAF-008, -009.
 
 ### 25.2 AS IMPLEMENTED
 
@@ -5363,19 +5824,19 @@ Result of TS-09: a single local web page served by `operator_gateway` on the Jet
 | Aspect | Design |
 |---|---|
 | Structure | One process on the Jetson: a ROS node plus a small HTTP and WebSocket server. One static page with no external resources, so that it works without Internet access (V2-SYS-011) |
-| Workstation | Any device with a current browser on the local network; no ROS installation. The device itself is the owner's choice (OQ-03) |
+| Workstation | The owner's MacBook Pro, the sole intended operator workstation (OQ-03, [APP]), with a current browser on the local network; no ROS installation is needed for the console. Tablet, phone and other workstations are not acceptance targets |
 | Transport | HTTP for the page; one WebSocket for status push, heartbeat and requests |
 | Binding | The local network interface only; the port and address are site configuration |
 | Sessions | One **controlling** session at a time, created by an explicit operator action, identified by a random session identifier issued by the supervisor through the gateway. Additional connections are view-only |
-| Access control | A passphrase from untracked site configuration is required to open a controlling session [PRO]. This is protection against accidental control on a trusted home network (AS-08), not a security boundary; transport encryption is not proposed for V2 |
-| Scope | Fixed by V2-HMI-001 and -009. No map editor, no video, no tuning panels, no history browser (V2-HMI-010). The initial-pose and route-selection steps use a simple map view because localization requires them |
+| Access control | A passphrase from untracked site configuration is required to open a controlling session [PRO]. This establishes **logical command ownership** and protects against accidental control on a controlled home network (AS-08). It is not complete access-control enforcement and not a security boundary: the passphrase travels without transport encryption, and any participant on the network that can reach the DDS domain could publish to ROS interfaces directly (§23.10). Further hardening is deferred (DFR-05). No passphrase or credential is stored in the repository |
+| Scope | Exactly the functions in the table below, which are those of V2-HMI-001 and -009. No map editor, no video, no tuning panels, no history browser, no comprehensive dashboard (V2-HMI-010). The initial-pose and route-selection steps use a simple map view because localization requires them. Telemetry viewing beyond the console is done in Foxglove or RViz, which need no new dashboard |
 | Failure | If the gateway stops, sessions end; the supervisor sees the heartbeat stop and applies the supervision-loss response. The gateway restarts automatically and comes back with no session |
 
 **Console functions (V2-HMI-001).**
 
 | Function | Element | Backing interface |
 |---|---|---|
-| Supervision | Open and close session; attention confirmation control with a countdown | IF-ROS-21, -22 |
+| Supervision | Open and close the session; connection state and heartbeat round-trip time; optional non-blocking attention reminder (§25.4) | IF-ROS-21, -22 |
 | Readiness | Per capability (motion, navigation, RGB-D, thermal, acoustic, persistence, reporting), each with blocking reasons | IF-ROS-25 |
 | Motion status | The six distinctions shown side by side, never merged (V2-HMI-004): command accepted; mission authorized; software motion authorization and active source and envelope; motor power — **not sensed**; command acknowledged by firmware; measured wheel motion | IF-ROS-05, -17 |
 | Battery | Voltage with uncertainty, validity, calibrated or not, policy state | IF-ROS-16 |
@@ -5392,21 +5853,32 @@ Result of TS-09: a single local web page served by `operator_gateway` on the Jet
 
 ### 25.4 Supervision contract
 
+**Operating concept** [APP, OQ-02 resolution, §3.4]. BillieBot operates only while the owner is
+physically nearby. The owner may watch the robot directly, view telemetry in Foxglove or on the
+console, or move away from the MacBook Pro while staying nearby. The owner does not operate the robot
+unattended. The software is **not** required to verify the owner's presence or attention. The
+software supervision condition is that the robot keeps communicating with the designated operator
+workstation; loss of that communication inhibits motion and ends or faults the active mission. This
+is a **connectivity-based supervision contract supported by the owner's operating assumption of
+nearby human supervision**. It is not a hardware safety device.
+
 | Element | Definition | Status |
 |---|---|---|
-| Establishment | Only by the operator opening a controlling session on the console. An SSH connection, an RViz window, a view-only page or a ROS command-line tool does not establish supervision (V2-HMI-002) | [APP] V2D-AD-05 |
-| Heartbeat | The page sends an application-level heartbeat every 0.5 s on the WebSocket; the gateway forwards it as IF-ROS-21. It is generated by script on the page, so it proves that the page is loaded and that the path page → network → gateway → supervisor is alive. It does not prove that a person is watching | `P-HMI-01` [PRV] |
-| Attention confirmation | While motion is authorized the operator confirms attention at least every 120 s with a deliberate control; a warning appears at 90 s. This is the only element that shows a person is present | `P-HMI-02` [PRV] |
-| Time-out | No valid heartbeat for 2.0 s, or a missed attention confirmation, or the session closed while a lease is active ⇒ `FLT-SUP-LOSS`, latched (§23.5). With no lease active the session simply ends | [PRV] |
-| Page in the background | Browsers slow down scripts in hidden pages; the heartbeat then stops and supervision is lost. This is the intended behaviour: a hidden page is not supervision | [PRO] |
+| Establishment | Only by the operator opening a controlling session on the console from the MacBook Pro. An SSH connection, an RViz window, a Foxglove session, a view-only page or a ROS command-line tool does not establish supervision (V2-HMI-002) | [APP] V2D-AD-05, OQ-02 |
+| Heartbeat | Every 0.5 s an application-level heartbeat travels on the console's WebSocket; the gateway forwards it as IF-ROS-21. It shows that the path workstation → network → gateway → supervisor is alive. It does **not** show human attention, physical presence, obstacle clearance, an electrical stopping capability or that any DD-01 prerequisite is met | `P-HMI-01` [PRV] first-pass |
+| Connectivity time-out | No valid heartbeat for 2.0 s, or the controlling session closed, while a lease is active ⇒ `FLT-SUP-LOSS`: motion inhibited, active mission ended, fault latched (§23.5, §23.7). With no lease active the session simply ends | `P-HMI-01` [PRV] first-pass |
+| Attention | No attention confirmation is required. No continuous hold-to-enable is required for autonomous patrol or search. The operator need not stay seated at the MacBook Pro or keep the console in the foreground. An optional **non-blocking** reminder (about every 300 s while motion is authorized) may be shown; ignoring it has no effect on authorization | [APP] OQ-02; `P-HMI-02` [PRV], optional |
+| Manual driving | Unchanged: hold-to-run controls send commands only while held, and the arbiter discards manual commands older than the command-freshness limit. This is command freshness for manual motion, not an attention check | [PRO] §23.3 |
+| Console in the background | The initial approach is the page heartbeat. Browsers may throttle timers in hidden or background pages, and that behaviour is browser- and version-dependent and not guaranteed. If, on the MacBook Pro, the heartbeat stays within the time-out while Foxglove or another application is in the foreground, the page heartbeat is the V2 mechanism. If it does not, implementation may evaluate a simple alternative — for example generating the heartbeat in a worker, a server-initiated ping answered by the page, or a small workstation-side heartbeat process — without adding a substantial application or networking subsystem. Throttling is never relied on as a means of proving or enforcing attention. A late heartbeat causes a nuisance supervision fault (an availability problem), never continued motion | [PRO]; characterization SC-16 |
 | Round-trip time | Measured on the heartbeat and displayed; a degraded link is shown before it fails | [PRO] |
-| Operator responsibilities assumed by the software design | To remain able to observe the robot and to reach the console while motion is authorized; to request a software stop or cancel when needed; to confirm attention; to judge the area clear before clearing a proximity hold. The operator's physical actions around powered hardware are defined by the Integration Plan, not here | [PRO]; open points in OQ-02 |
+| Restoration | Restoration of the connection does not resume motion or a mission and does not clear the latch. The operator reviews and clears the fault and makes a new explicit request (§25.5) | [APP] |
+| Operator responsibilities assumed by the software design | To remain physically nearby whenever motion may occur, able to observe the robot; to request a software stop or cancel when needed; to judge the area clear before clearing a proximity hold. The operator's physical actions around powered hardware are defined by the Integration Plan, not here | [APP] operating assumption (AS-02) |
 | What supervision is not | It is not a safety device, does not make the software stop an emergency stop, and does not satisfy any DD-01 prerequisite (§23.9) | [APP] |
 
 Loss of the **operator connection** and loss of the **Jetson–Pi link** are different conditions
-(V2-HMI-008): the first is a class A fault when motion is authorized; the second is a class C
-degradation that blocks only the start of a new mission. They are detected by different means and
-shown by different indicators.
+(V2-HMI-008), detected by different means and shown by different indicators. The first is a
+class A fault when motion is authorized (latched). The second ends an active autonomous mission in an
+orderly way and blocks new missions without latching a safety fault (V2-SAF-021, §29.3).
 
 ### 25.5 Re-authorization workflow
 
@@ -5436,22 +5908,23 @@ console, not in RViz.
 
 | Parameter | Owner | Class |
 |---|---|---|
-| Heartbeat and attention timing `P-HMI-01`, `-02` | Safety parameter file | Engineering-authorized |
+| Heartbeat and connectivity time-out `P-HMI-01`; optional reminder `P-HMI-02` | Safety parameter file | Engineering-authorized |
 | Manual command rate `P-HMI-03` | Gateway parameter file | Restart |
 | Bind address, port, passphrase | Untracked site configuration | Operator data |
 
 ### 25.8 IMPLEMENTATION GAP
 
 IG-066 no operator console, with mission and stop control through open services; IG-067 no
-supervision session, heartbeat or attention concept; IG-068 visualization tools able to inject
+supervision session or workstation-connectivity heartbeat; IG-068 visualization tools able to inject
 navigation goals and velocity commands; IG-069 a report server bound to all interfaces without
 access restriction, inside a ROS node.
 
 ### 25.9 VERIFICATION STATUS
 
 No element exists. Objectives SVO-HMI-001 to -010: demonstration of each console function against
-the mocked stack; supervision-loss timing by test with a controlled link interruption; inspection
-of texts for the terms required and forbidden by V2-SAF-013.
+the mocked stack; supervision-loss timing by test with a controlled link interruption; a check on
+the MacBook Pro that the heartbeat stays within the time-out with the console window in the
+background (SC-16); inspection of texts for the terms required and forbidden by V2-SAF-013.
 
 ---
 
@@ -5463,8 +5936,8 @@ of texts for the terms required and forbidden by V2-SAF-013.
 
 Translate the accepted Option C+ groundwork (EBR-F03) into a runtime architecture in which every
 parameter has one owner, every consumer receives the same effective value, and the identity of the
-configuration in force is known and recorded. Requirements: V2-CFG-001 to -011; V2-MOB-003;
-V2-PWR-003.
+configuration in force is known and recorded. Requirements: V2-CFG-001 to -012; V2-MOB-003;
+V2-PWR-003; V2-SAF-022 (association with the physical qualification record).
 
 ### 26.2 AS IMPLEMENTED
 
@@ -5478,7 +5951,7 @@ V2-PWR-003.
 | In-file calibration slots | `geometry.yaml` has calibration slots that are null and stay null by owner decision of 2026-12-01 | `geometry.yaml` |
 | Operational configuration | Package YAML files read as ROS parameters. Duplicated physical values with different defaults (wheel separation 0.298 in code, 0.31 in the file); a declared and unused parameter; a personal absolute path; unknown keys are silently ignored by the parameter mechanism | §13.2, §18.2, §21.2 |
 | Protected files | Five operational configuration and launch files that V2 must change are byte-protected under `ebr-strict` (§16.6) | `tools/validation/` |
-| Site data in the repository | Network peer addresses, a residential map and placeholder room rectangles are tracked | IG-070, IG-071 |
+| Site data in the repository | Network peer addresses, a residential map and placeholder room rectangles are tracked. The owner accepts residential maps, site network configuration and personal paths in the public repository (OQ-04); only the placeholders are a defect | IG-070, IG-071 (closed by OQ-04); IG-092 |
 | Configuration identity | None | — |
 
 ### 26.3 Ownership model and change classes
@@ -5493,8 +5966,9 @@ V2-PWR-003.
 | Safety timing and authorization conditions | Safety parameter file in `billiebot_safety` | — | **Not allowed** (V2-CFG-006) |
 | Motion envelopes | Envelope file in `billiebot_safety` | — | Not allowed |
 | Software tuning (thresholds, filters, rates) | The parameter file of the owning package | — | Not allowed through the calibration mechanism; changed by a tracked commit |
-| Mission configuration (routes, waypoints, budgets within bounds, zones) | Untracked site configuration (§26.6) | — | — |
-| Site and network data | Untracked site configuration | — | — |
+| Mission configuration (routes, waypoints, budgets within bounds, zones, degraded-monitoring policy) | Site configuration (§26.6); may be tracked (OQ-04) | — | — |
+| Site and network data | Site configuration; may be tracked (OQ-04) except secrets, which are never tracked | — | — |
+| Physical qualification | The PQR (§23.9; IF-FILE-04), owner-accepted, versioned | — | Not overridable; it states which registry parameters may be overridden |
 | Models | Profile manifest (asset and hash) | — | — |
 
 **Change classes (V2-CFG-008).**
@@ -5518,7 +5992,8 @@ flowchart TB
   N["Nominal layer<br/>geometry.yaml, registry nominal values,<br/>package parameter files"] --> R
   A["Accepted calibration layer<br/>hardware/calibration/accepted_calibration.yaml<br/>owner-accepted, bound to a CAD baseline tag"] --> R
   O["Temporary override layer<br/>local, untracked, attributed, expiring,<br/>registry parameters only"] --> R
-  S["Site configuration<br/>untracked: network, map, routes, zones"] --> R
+  S["Site configuration<br/>network, map, routes, zones; may be tracked;<br/>secrets in an untracked local file"] --> R
+  Q["Physical qualification record<br/>owner-accepted, versioned"] --> R
   R{"Resolver, at launch<br/>schema validation, unknown keys are errors,<br/>precedence override > accepted > nominal,<br/>cross-parameter constraints"}
   R -->|"any error"| F["Resolution fails<br/>motion-capable nodes do not start,<br/>status FLT-CFG"]
   R -->|"success"| E["Effective parameter set<br/>generated override files, not tracked,<br/>protected files untouched"]
@@ -5527,6 +6002,7 @@ flowchart TB
   E --> NV["Nav2 parameters<br/>limits generated from the envelope"]
   E --> XD["Robot description arguments<br/>calibrated frames, if accepted"]
   I --> RI["Runtime identity IF-ROS-26<br/>and every record"]
+  I --> QM["PQR match: firmware applicability,<br/>configuration identity, permitted overrides<br/>(readiness only; never a start-up failure)"]
   ND --> CK["Each node reports the identity it loaded<br/>the supervisor compares them"]
 ```
 
@@ -5534,12 +6010,13 @@ flowchart TB
 |---|---|---|
 | Where it runs | A resolver program run by each host's bring-up before any node starts (TS-11). It reuses the existing layer library | V2-CFG-003 |
 | Output | A set of generated parameter files in an untracked runtime directory, passed to each node **after** its nominal file so that later values win; arguments for the description; a generated Nav2 parameter overlay; and an identity file (IF-FILE-01) | V2-CFG-003 |
-| Protected files | Never rewritten. A calibrated value reaches a node through the generated file. Structural changes that an overlay cannot express (launch composition, new nodes) need the governance action of OQ-05 | CAD policy |
+| Protected files | Never rewritten. A calibrated value reaches a node through the generated file. Structural changes that an overlay cannot express (launch composition, new nodes) are made in new files where practical; a protected file changes only with explicit authorization (OQ-05 hybrid governance) | CAD policy |
 | Consistency | r, b, N, k, V<sub>ref</sub>, envelopes and frames each appear once in the effective set; every consumer is given that value. No node carries a private default for a physical parameter: a missing value is a start-up error, not a fallback | V2-CFG-004 |
 | Cross-parameter constraints | Checked by the resolver: time-out ordering of AN-08; body envelopes consistent with the wheel limit (AN-03); navigation limits equal to the envelope; minimum commanded speed above the firmware's minimum effective target; near-dog envelope not above the normal one; budgets inside their bounds | V2-NAV-016; V2-MOB-019 |
 | Schema validation | Every tracked and site configuration file has a schema; unknown keys, wrong units, non-finite or out-of-range values are errors | V2-CFG-009 |
 | Provenance | For each effective value the identity file states the layer it came from and, for accepted calibration, the record (procedure, evidence, acceptance) | V2-MOB-003 |
-| Identity | A hash over the effective set, the layer files, the schema versions and the site configuration identifiers (not their private content). Published by each host, compared by the supervisor (interface and configuration compatibility between hosts), stamped on every record | V2-DEP-004 |
+| Identity | A hash over the effective set, the layer files, the schema versions and the site configuration identifiers (not the content of the secrets file). Published by each host, compared by the supervisor (interface and configuration compatibility between hosts), stamped on every record. A separate *motion-relevant* identity (calibration, geometry, envelopes, timing) is what the PQR names | V2-DEP-004; V2-SAF-022 |
+| PQR association | The resolver loads and validates the PQR and reports whether it matches the running firmware applicability and motion-relevant configuration identity. A mismatch makes the operational modes unavailable (C6, §23.4); it is not a resolution failure, so that the system can still start, sense and run commissioning activities | V2-SAF-022 |
 | Both hosts | Each host resolves from the same tagged source and the same accepted-calibration file; a mismatch between the two identities' shared part blocks mission readiness | V2-IF-005 |
 
 ### 26.5 Invalid, stale and temporary values; allowed change conditions
@@ -5548,21 +6025,25 @@ flowchart TB
 |---|---|---|
 | Accepted calibration bound to a different CAD baseline tag (stale) | Resolution error | V2-CFG-005 |
 | Accepted calibration record incomplete, non-finite, wrong unit, outside its plausible range, or for an unknown parameter | Resolution error | V2-CFG-005 |
-| No accepted value for a parameter | Nominal value is used and the identity marks it *nominal*. Functions that require an accepted value refuse to run: closed-loop motor commands without the sign record (V2-MOB-016); missions without battery calibration (V2-PWR-003); IMU fusion without the orientation record (V2-NAV-007) | — |
-| Temporary override present and valid | Applied; identity carries `override_active` with author, reason and expiry; every record produced carries the flag; the console shows it | V2-CFG-006 |
-| Override expired at launch | Ignored with a warning (existing groundwork behaviour) | — |
-| Override expires during operation | Flagged in health records and on the console; no new mission is authorized until the system is restarted and resolves again | [PRO] |
+| No accepted value for a parameter | Nominal value is used and the identity marks it *nominal*. Functions that require an accepted value refuse to run: non-zero closed-loop motor commands without the PQR sign qualification (V2-MOB-016); **all operational motion, manual included,** without battery calibration (V2-PWR-003, -013); IMU fusion without the orientation record (V2-NAV-007) | — |
+| Temporary override present and valid | Applied; identity carries `override_active` with author, reason and expiry; every record produced carries the flag; the console shows it with the remaining validity. The precedence `temporary_override > accepted_calibration > nominal` is unchanged | V2-CFG-006 |
+| Override expired at launch | Ignored with a warning (existing groundwork behaviour); the value falls back to the next layer, which changes the configuration identity | — |
+| **Override expires during operation** (Revision 1, SR-10) | The effective values are **not** changed while the robot runs: no geometry, calibration or control value is swapped during motion. Instead, if the override is motion-relevant, the supervisor stops renewing the lease at expiry (`CND-CFG-EXPIRED`, class B, all operational sources): manual motion stops, an active mission ends `ABORTED_SYSTEM_FAILURE` with the reason *configuration expired*, and no motion is authorized until the configuration is resolved again at a restart (with the override renewed by its author, or with the next layer) and the operator makes a new explicit request. An expiring override of a parameter that is not motion-relevant is only flagged | V2-CFG-012 |
 | Override names a parameter outside the registry, or a safety, envelope or firmware-bound parameter | Resolution error | V2-CFG-006 |
 | A historical or candidate value (for example k = 5.7012, V<sub>ref</sub> = 4.573 V, N = 1970) | Remains evidence. It enters the accepted layer only through a recorded owner acceptance; this document accepts none | V2-CFG-007 |
 | Change to an RQ or EA parameter | By a tracked commit; the verification objectives that depend on the parameter (§32) return to *not verified* | V2-CFG-008 |
 
 ### 26.6 Site configuration
 
-An untracked directory on each host, outside the repository checkout, holding: DDS peer addresses
-and domain; console bind address, port and passphrase; time zone; maps with their identity files;
-routes, waypoints, scan patterns and permitted stops per map identity; report zones; the bad-pixel
-mask and other per-unit assets. The repository contains schemas and synthetic examples only
-(V2-DAT-020; V2-OPS-010; EBR-F07). Site configuration cannot contain RQ or EA parameters other
+A site-configuration layer on each host holding: DDS peer addresses and domain; console bind
+address and port; time zone; maps with their identity files; routes, waypoints, scan patterns,
+permitted stops and the degraded-monitoring policy per map identity; report zones; the bad-pixel
+mask and other per-unit assets. **Owner decision OQ-04 (Revision 1):** residential maps, site
+network configuration and personal filesystem paths are accepted in the public repository, so this
+layer **may be tracked**; the existing tracked site files stay where they are, and no removal or
+history rewrite is planned. **Secrets are never tracked:** the console passphrase and any other
+credential, token or key live in a separate untracked local file referenced by the site
+configuration (V2-DAT-020; V2-OPS-010). Site configuration cannot contain RQ or EA parameters other
 than mission budgets inside tracked bounds.
 
 ### 26.7 Consolidated engineering parameter register
@@ -5590,7 +6071,7 @@ validity conditions and the verification approach are defined.
 | P-MOB-09 | Boot wait after opening the Motor Nano port | None | 2.5 s | EA | Reset and bootloader duration of the installed Nano | Q |
 | P-MOB-10 | Wheel-speed limit v<sub>w,max</sub> | None | 0.25 m/s | RQ | Wheel-speed capability versus voltage and load | Q |
 | P-MOB-11 | Normal envelope (v, ω) | 0.3 m/s; 1.0 rad/s (Nav2) | 0.20 m/s; 0.8 rad/s | RQ | Stopping distance; controller behaviour | Q |
-| P-MOB-12 | Near-dog envelope and radius | None | 0.10 m/s; 0.5 rad/s; 2.0 m | RQ | Operating experience; OQ-01 | Q |
+| P-MOB-12 | Near-dog envelope and radius | None | 0.10 m/s; 0.5 rad/s; 2.0 m | RQ | Operating experience; Billie's dimensions now approximate (OQ-01 resolved), detailed characterization deferred (DFR-03) | Q |
 | P-MOB-13 | Manual envelope | None | 0.15 m/s; 0.6 rad/s | RQ | — | Q |
 | P-MOB-14 | Linear and angular acceleration limits | 2.5 m/s²; 3.2 rad/s² (Nav2) | 0.5 m/s²; 1.5 rad/s² | RQ | Accelerations the PID follows without saturating | Q |
 | P-MOB-15 | Driver per-cycle bound on wheel-target change | None | Twice the smoother's limit per cycle | RQ | — | — |
@@ -5602,15 +6083,15 @@ validity conditions and the verification approach are defined.
 
 | ID | Parameter and significance | Existing | Proposed | Class | Open | Blocks |
 |---|---|---|---|---|---|---|
-| P-PWR-01 | Divider ratio k | 6.0 nominal; 5.7012 candidate [HIS] | **TBD** by accepted calibration | RQ | VO-23 | Q |
-| P-PWR-02 | ADC reference V<sub>ref</sub> | 5.0 V nominal; 4.573 V candidate on the bench host [HIS] | **TBD**, on the Jetson port | RQ | VO-23, VO-22 | Q |
+| P-PWR-01 | Divider ratio k | 6.0 nominal [IMP]; 5.7012 from the owner's resistor measurements (issue #44) [OWN, HIS], consistent with the bench DMM/A0 ratios 5.696–5.703 (§15.2) | **TBD** by accepted calibration | RQ | VO-23 | Q |
+| P-PWR-02 | ADC reference V<sub>ref</sub> | 5.0 V nominal [IMP]. Historical: Nano 5 V rail **measured** ≈ 4.650 V and apparently used at run time in UT-BAT-01 [HIS, inferred from the recorded points]; ≈ 4.573 V is an **inferred effective reference** consistent with the recorded points, not a direct measurement (§15.2) | **TBD**, on the Jetson port | RQ | VO-23, VO-22 | Q |
 | P-PWR-03 | Settle time; record freshness; link time-out | 2.5 s wait (bench); none | 3.0 s; `B` 1.0 s, `S` 3.0 s, `I` 0.1 s; 3.0 s | RQ | Partial-power behaviour (VO-24) | Q |
 | P-PWR-04 | Plausible voltage range | None | 7.5–13.2 V | RQ | — | — |
-| P-PWR-05 | Warning threshold | 10.5 V [HIS] (acts at ≈ 9.13 V actual with nominal constants) | **TBD** by AN-07 | EA | VO-16, -17, -18, -20, -21, -23; battery limits | Q |
-| P-PWR-06 | Critical threshold | 9.9 V [HIS] (≈ 8.60 V actual) | **TBD** by AN-07 | EA | as above | Q |
+| P-PWR-05 | Warning threshold | 10.5 V [HIS]. *Hypothetical:* with the nominal constants on the characterized hardware it would act at ≈ 9.13 V actual [DER] | **TBD** by AN-07 | EA | VO-16, -17, -18, -20, -21, -23; battery limits | Q |
+| P-PWR-06 | Critical threshold | 9.9 V [HIS]. *Hypothetical:* ≈ 8.60 V actual with the nominal constants [DER] | **TBD** by AN-07 | EA | as above | Q |
 | P-PWR-07 | Shutdown-request threshold and hold time | None | **TBD** by AN-07 | EA | Host shutdown durations | Q |
 | P-PWR-08 | Filter and persistence | None | Median 5 s; 10 s warning; 5 s critical; fast path 1 s; latching | RQ | Sag under load steps | Q |
-| P-PWR-09 | Grace time for an invalid battery state while moving | None | 10 s | EA | — | — |
+| P-PWR-09 | Response bound to loss of battery validity while moving (Revision 1: **no grace allowance**; the Revision 0 10 s grace is withdrawn) | None | ≈ 1.4 s from the last valid record to the end of the lease (record freshness 1.0 s + supervisor cycle + lease validity 0.30 s), §15.5 | EA | `B`-record gap distribution, IMU re-initialization pauses (SC-17) | Q |
 
 **Navigation (owner: navigation parameter files; generated overlay).**
 
@@ -5620,8 +6101,8 @@ validity conditions and the verification approach are defined.
 | P-NAV-02 | Recovery retries per goal; attempts per waypoint | Nav2 default tree | 2; 2 | RQ | — | — |
 | P-NAV-03 | Localization validity bounds | None | σ<sub>xy</sub> ≤ 0.15 m; σ<sub>yaw</sub> ≤ 0.15 rad; pose age ≤ 2.0 s | RQ | AMCL covariance behaviour in the home | Q |
 | P-NAV-04 | Scan freshness | None | 0.5 s | EA | Lidar rate (not recorded) | Q |
-| P-NAV-05 | Dog keep-out radius; persistence | None | 0.5 m; 5 s | RQ | OQ-01 | Q |
-| P-NAV-06 | Proximity-hold radius; release distance and time | None | 0.6 m; 0.9 m for 3 s | RQ | OQ-01 | Q |
+| P-NAV-05 | Dog keep-out radius (also the line-of-sight target exclusion radius, §22.7); persistence before the explicit empty update | None | 0.5 m; 5 s | RQ | Checked against Billie's approximate half-length 0.305 m (AN-11); detailed characterization deferred (DFR-03) | Q |
+| P-NAV-06 | Proximity-hold radius; release distance and time | None | 0.6 m; 0.9 m for 3 s | RQ | as above | Q |
 | P-NAV-07 | Rotation-scan clearance | None | Circumscribed radius 0.311 m + 0.15 m | RQ | — | — |
 | P-NAV-08 | Collision-monitor stop and slow-down zones | None | Stop: footprint + 0.10 m ahead; slow-down: + 0.40 m | RQ | Lidar response; stopping distance | Q |
 | P-NAV-09 | Inflation radius | 0.55 m | Retained provisionally | RQ | — | — |
@@ -5640,11 +6121,12 @@ validity conditions and the verification approach are defined.
 | P-MSN-07 | Repositionings per observation | None | 2 | RQ | — | — |
 | P-MSN-08 | Minimum interval between repositionings | None | 20 s | RQ | — | — |
 | P-MSN-09 | Maximum repositioning path length | None | 5 m | RQ | — | — |
-| P-MSN-10 | Observation standoff; minimum standoff; candidates | 1.0–1.5 m approach standoff | 2.0 m; 1.5 m; 16 | RQ | OQ-01; AN-12 trials | Q |
+| P-MSN-10 | Observation standoff; minimum standoff; candidates | 1.0–1.5 m approach standoff | 2.0 m; 1.5 m; 16 | RQ | AN-12 trials (provisional observation geometry, not a qualified clearance) | Q |
 | P-MSN-11 | Reacquisition time | None | 10 s | RQ | — | — |
 | P-MSN-12 | Inadequacy time before repositioning | None | 10 s | RQ | — | — |
 | P-MSN-13 | Scan pattern: step, yaw rate, settle, dwell | None | 30°; ≤ 0.4 rad/s; 1.0 s; 1.5 s | RQ | Detector field of view | — |
-| P-MSN-14 | Adequacy band: range, bearing | None | 1.2–3.0 m; ± 12° | RQ | OQ-01; AN-13 | Q |
+| P-MSN-14 | Adequacy band: range, bearing | None | 1.2–3.0 m; ± 12° | RQ | AN-13 (Billie side-on needs ≈ 0.9 m) | Q |
+| P-MSN-15 | Pose-selection bounds: feasible candidates sought; maximum planner queries; snapshot validity | None | 3; 6; 1.0 s | RQ | Planner load on the Jetson | — |
 
 **Safety supervision and operator interface (owner: safety parameter file; engineering-authorized).**
 
@@ -5656,8 +6138,8 @@ validity conditions and the verification approach are defined.
 | P-SAF-04 | Tracking bound for `FLT-BASE-TRACK` | None | Measured exceeds target by 50 % + 6 counts/frame, or opposite sign, for 0.3 s | EA | PID tracking characterization | Q |
 | P-SAF-05 | Publisher check period on IF-ROS-03 | None | 1.0 s | EA | — | — |
 | P-SAF-06 | Stop-confirmation time | None | 3 s | EA | Stopping time | Q |
-| P-HMI-01 | Heartbeat period; time-out | None | 0.5 s; 2.0 s | EA | Heartbeat jitter over the home network | Q |
-| P-HMI-02 | Attention confirmation interval; warning | None | 120 s; 90 s | EA | OQ-02 | Q |
+| P-HMI-01 | Heartbeat period; connectivity time-out (first-pass values retained by the owner, OQ-02) | None | 0.5 s; 2.0 s | EA | Heartbeat delivery with the console in the background (SC-16); jitter over the home network (SC-12) | Q |
+| P-HMI-02 | Optional non-blocking attention reminder interval (Revision 1: the mandatory 120 s confirmation is withdrawn) | None | ≈ 300 s, or disabled; never an authorization condition | RT | Owner preference | — |
 | P-HMI-03 | Manual command rate | None | 10 Hz, hold-to-run | RS | — | — |
 
 **Perception (owner: detector, thermal and acoustic parameter files; profile manifest for models).**
@@ -5702,7 +6184,7 @@ validity conditions and the verification approach are defined.
 | P-COG-06 | Multiple-detection overlap limit | None | Intersection over union 0.3; 3 of 5 frames | RQ | — | — |
 | P-COG-07 | Robot yaw-rate limit for a valid map position; stationary definition | None | 0.2 rad/s; measured wheel speed zero | RQ | Timing accuracy (AN-10) | Q |
 | P-COG-08 | Acoustic co-occurrence margin | None | 2 s | RQ | — | — |
-| P-DAT-01 | Retention by age; size cap | None | 180 days; cap from the storage medium | RS | OQ-06; storage capacity | — |
+| P-DAT-01 | Retention by age; size cap | None | 180 days (provisionally accepted, OQ-06 / PC-09); cap from the storage medium | RS | Storage capacity | — |
 | P-DAT-02 | Spool bounds and discard order | None | 20 000 records or 50 MB per host; order of §24.7 | RS | — | — |
 | P-DAT-03 | Batch size and period | Per-row commit | ≤ 200 records; 5 s nominal | RS | Commit latency | — |
 | P-DAT-04 | State sample period | 60 s or on transition | 5 s detected; 60 s otherwise | RS | — | — |
@@ -5713,13 +6195,27 @@ validity conditions and the verification approach are defined.
 | P-TIM-02 | Offset measurement period and maximum age | None | 10 s; 60 s | EA | — | — |
 | P-TIM-03 | Host resource budgets (§28.3) | None | Allocations of §28.3 | RQ | Measurement on the targets | Q |
 
+**Environment: Billie's approximate dimensions (owner: this register; source: owner measurements,
+OQ-01; Revision 1).** These are approximate owner measurements [OWN]. They are inputs to analysis,
+not qualified maximum animal dimensions and not obstacle-detection evidence; the owner may supply
+more accurate values later.
+
+| ID | Quantity | Owner measurement | SI value | Used in | Class | Blocks |
+|---|---|---|---|---|---|---|
+| P-ENV-01 | Standing height to back, H<sub>standing</sub> | 10 in | 254 mm | AN-11 (lidar plane 252 mm: not assumed to intersect); AN-13 | RQ | — |
+| P-ENV-02 | Lying height, H<sub>lying</sub> | ≈ 5 in | ≈ 127 mm | AN-11 (below the plane) | RQ | — |
+| P-ENV-03 | Body length, L<sub>body</sub> | 16 in | 406.4 mm | AN-12, AN-13 | RQ | — |
+| P-ENV-04 | Body width, W<sub>body</sub> | ≈ 6 in | ≈ 152.4 mm | AN-11; SW-38 | RQ | — |
+| P-ENV-05 | Nose-to-tail extent, L<sub>total</sub> | ≈ 24 in | ≈ 609.6 mm | AN-11 (keep-out margin); AN-12, AN-13 | RQ | — |
+
 ### 26.8 IMPLEMENTATION GAP
 
 IG-097 no runtime integration of the calibration layers; IG-098 no accepted-calibration file and no
 acceptance procedure for the V2 parameters (signs record, battery constants, boresights); IG-099
 duplicated physical defaults, dead and unvalidated keys, no schemas; IG-100 no configuration
-identity and no cross-consumer consistency check; IG-101 site data and mission placeholders in
-tracked files, and no site-configuration mechanism. IG-025 covers the registry owners.
+identity and no cross-consumer consistency check; IG-101 mission placeholders in tracked files and
+no site-configuration mechanism (tracked site data itself is accepted, OQ-04). IG-025 covers the
+registry owners; IG-116 the physical qualification record.
 
 ### 26.9 VERIFICATION STATUS
 
@@ -5728,7 +6224,7 @@ tracked files, and no site-configuration mechanism. IG-025 covers the registry o
 | Offline tests of `tools/calibration` [HIS; development container and CI] | Precedence, validation rules, ownership checks of the library | Any runtime behaviour |
 | CAD baseline guard and its mutation tests [HIS; CI] | The 18 protected files equal the tagged baseline; the guard detects changes | Correctness of the values on the robot |
 
-Objectives SVO-CFG-001 to -011.
+Objectives SVO-CFG-001 to -012.
 
 ---
 
@@ -5829,7 +6325,7 @@ replaces an acquisition time (V2-IF-002).
 | Delayed message | Accepted if inside the freshness limit, otherwise discarded and counted; never applied late |
 | Out-of-order message | Discarded and counted (V2-COG-012) |
 | Producer restart | Consumers see the documented restart behaviour of Table 11-2; nothing assumes continuity across a restart |
-| Jetson–Pi link | Detected by liveliness of the Pi's node status, the offset measurement's age and the record service's time-outs; shown as its own indicator; class C |
+| Jetson–Pi link | Detected by liveliness of the Pi's node status (3.0 s [PRV]), the offset measurement's age and the record service's time-outs; shown as its own indicator, separate from the operator link; class B for the navigation source (`CND-PI-LINK`, C14): an active mission ends, nothing latches |
 | Operator link | Detected by the heartbeat; class A when a lease is active |
 | Domain | Fixed domain identifier and static peers from site configuration; multicast disabled (V2-OPS-010) |
 
@@ -5962,14 +6458,15 @@ it authorizes nothing (V2-OPS-001, -002).
 
 | Capability | Ready when |
 |---|---|
-| Motion (manual) | Both device roles verified; driver `INHIBITED` or `ACTIVE`; arbiter and supervisor ready; battery valid and not critical; sign record accepted; configuration resolved |
+| Motion (manual) | Both device roles verified; driver `INHIBITED` or `ACTIVE`; arbiter and supervisor ready; battery valid, fresh, calibrated, policy established and not critical; configuration resolved with no expired motion-relevant override; PQR valid, matching, recording the direction and sign qualification and authorizing `MANUAL` (§23.9) |
 | Navigation | Motion ready; lidar ready with fresh scans; EKF and navigation servers active; map loaded with identity; localization valid |
 | RGB-D | Detector ready, frames fresh |
 | Dog awareness | RGB-D ready; estimator ready |
 | Thermal; acoustic | The respective node ready on the Pi; link up; clock offset inside the bound |
 | Persistence | Event store ready (integrity passed, schema compatible); Jetson forwarder connected; spool below its warning level |
 | Reporting | Persistence ready; system time established; last scheduled report present or explained |
-| Mission | Navigation, dog awareness and persistence ready; battery calibrated and `NORMAL`; no latched fault |
+| Mission | Navigation, dog awareness and persistence ready; battery calibrated and `NORMAL`; PQR authorizing `MISSION`; Jetson–Pi link up; thermal and acoustic ready, or the mission's degraded-monitoring policy permits their absence; navigator idle; no latched fault |
+| Commissioning activity | Not a readiness capability of the operational system: the commissioning tool checks its own activity authorization (§23.10) |
 
 ### 29.2 Start-up
 
@@ -5987,27 +6484,47 @@ drivers and platform nodes; then the supervisor; then the functional nodes. Prop
 
 ### 29.3 Degraded-operation table
 
+**Owner-approved degraded-operation policy (PC-08, Revision 1). This table is the authoritative
+statement of the policy; DG rows below and the other sections refer to it.** The owner favours
+conservative termination over mission continuity. No automatic failover or self-healing is
+introduced, unaffected stationary sensing continues where it can, and nothing resumes motion after
+a latched fault.
+
+| Failure | Initial V2 policy | Mechanism |
+|---|---|---|
+| Operator workstation connectivity lost | Inhibit motion; latch | `FLT-SUP-LOSS` (class A); mission `ABORTED_SAFETY` |
+| Jetson failure | No authorized physical motion | All host layers stop; firmware auto-stop only (DG-03) |
+| Motor Nano communication lost | Inhibit motion; latch | `FLT-BASE-COMM` / `FLT-BASE-RESTART` (class A) |
+| Required battery measurement invalid | Inhibit operational motion; no grace | `CND-PWR-INVALID` (class B, all operational sources; §15.5) |
+| Lidar unavailable | Abort the autonomous mission | `CND-LIDAR` (class B); `ABORTED_SYSTEM_FAILURE` |
+| RGB-D unavailable | Abort the autonomous mission | `CND-DOG-AWARENESS` (class B); `ABORTED_SYSTEM_FAILURE` |
+| Localization unavailable | Abort the autonomous mission | `CND-LOC` (class B); `ABORTED_SYSTEM_FAILURE` |
+| Jetson–Pi communication lost | Terminate the active autonomous mission in an orderly way; continue unaffected passive sensing | `CND-PI-LINK` (class B, navigation source; no latch); `ABORTED_SYSTEM_FAILURE` |
+| Thermal or acoustic subsystem failed | Report degraded monitoring; continue motion only under an explicitly established degraded-mission policy | `DEG-THERMAL`, `DEG-ACOUSTIC` (class C); mission policy `degraded_monitoring` = `END_MISSION` (default) or `CONTINUE_DEGRADED` (only if set in the validated mission configuration) |
+| Database unavailable | Persistence-loss policy: end the mission if reliable recording cannot be maintained | `DEG-STORE` (class C); mission ends when the Jetson spool reaches its high-water mark or fails (§24.7) |
+| Report generator unavailable | Continue structured observation collection | Health event only (DG-13) |
+
 "Available" is what still functions. "Authorized" is what the supervisor still permits. The two are
-different columns on purpose (V2-OPS-003). Policies are deliberately conservative for initial
-acceptance.
+different columns on purpose (V2-OPS-003).
 
 | # | Failure | Detection | Immediate response | Remains available | Remains authorized | Recovery |
 |---|---|---|---|---|---|---|
-| DG-01 | Operator connection lost | Heartbeat time-out 2.0 s | If a lease is active: `FLT-SUP-LOSS` latched, motion stopped, mission `ABORTED_SAFETY`. Otherwise the session ends | Sensing, dog state, logging, reporting | No motion | Reconnect, open session, clear latch, new request |
-| DG-02 | Pi communication lost | Status liveliness; offset measurement age; record service time-outs | Thermal and acoustic dimensions unavailable; Jetson records spool; console indicator | Motion chain; navigation; RGB-based dog state. On the Pi: acoustic episodes and storage continue locally | An active mission continues. No new mission (V2-SAF-021) | Automatic when the link returns; spool drains; losses accounted |
+| DG-01 | Operator workstation connection lost | Heartbeat time-out 2.0 s | If a lease is active: `FLT-SUP-LOSS` latched, motion stopped, mission `ABORTED_SAFETY`. Otherwise the session ends | Sensing, dog state, logging, reporting | No motion | Reconnect, open session, clear latch, new request. Restoration alone resumes nothing |
+| DG-02 | Pi communication lost | Status liveliness (3.0 s); offset measurement age; record service time-outs | `CND-PI-LINK`: navigation source withdrawn, active mission ends `ABORTED_SYSTEM_FAILURE` (authority revoked first, §22.10); thermal and acoustic dimensions unavailable; Jetson records spool; separate console indicator | Manual drive; RGB-based dog state; on the Pi: acoustic episodes, thermal summaries and storage continue locally | Manual source only; no mission (V2-SAF-021) | Link returns: spool drains, losses accounted; a new mission needs a new request |
 | DG-03 | Jetson failure (crash, hang, power) | Pi sees Jetson statuses stop; operator sees the console stop | Motor Nano: firmware auto-stop after 0.5 s if still powered and running. If the Jetson's USB power drops, the Nano loses power and the bridge inputs are undriven (HF-06). Pi continues | Acoustic episodes, thermal summaries, storage, reports of stored data | Nothing motion-related | Restart; system returns `MONITORING`; interrupted mission recorded `ABORTED_RESTART` |
-| DG-04 | Motor Nano reset | Counter discontinuity; silence then recovery | `FLT-BASE-RESTART` latched; odometry discontinuity flagged; localization must be re-validated | All sensing and logging | No motion. During the reset itself software controls nothing | Operator checks, clears, re-authorizes |
-| DG-05 | Sensor Nano reset or loss | Sequence or time counter restart; no valid records | Battery state `UNKNOWN`/`UNAVAILABLE` after the settle and freshness times; IMU invalid | Everything except battery state and IMU | Existing motion continues for the grace time `P-PWR-09`, then the lease is withdrawn (`CND-PWR-INVALID`); no new authorization meanwhile | Automatic when valid records return; a new mission needs a new request |
+| DG-04 | Motor Nano reset or communication loss | Counter discontinuity; reply time-outs (`P-MOB-08`) | `FLT-BASE-RESTART` or `FLT-BASE-COMM` latched; odometry discontinuity flagged; localization must be re-validated | All sensing and logging | No motion. During a reset software controls nothing | Operator checks, clears, re-authorizes |
+| DG-05 | Sensor Nano reset or loss | Sequence or time counter restart; no valid records | Battery state `UNKNOWN`/`UNAVAILABLE` after the settle and freshness times; IMU invalid; `CND-PWR-INVALID`: the lease is not renewed for any operational source, **no grace** (≈ 1.4 s, `P-PWR-09`); mission `ABORTED_SYSTEM_FAILURE` | Everything except battery state and IMU | No operational motion | Valid records return; then a new explicit request |
 | DG-06 | OAK-D failure | No frames 1.0 s; device error | Presence `UNKNOWN`; `CND-DOG-AWARENESS`; navigation source withdrawn; mission `ABORTED_SYSTEM_FAILURE` | Lidar, localization, manual drive, thermal candidates (not evaluable), acoustic | Manual source only | Node restarts with back-off; new mission on request |
-| DG-07 | Lidar failure | Scan stale 0.5 s | `CND-LIDAR`; navigation source withdrawn; mission aborted; localization becomes invalid | Dog-state estimation, acoustic, thermal, logging | Manual source only, under supervision | Driver restart; re-localization by the operator |
-| DG-08 | Thermal sensor failure | Node `UNAVAILABLE` or invalid frames | Corroboration `NOT_EVALUABLE`; coverage record | Everything else | Unchanged, including missions | Node restart; automatic |
-| DG-09 | Microphone failure | Device absent; overruns; node `UNAVAILABLE` | Acoustic dimension unavailable; coverage record | Everything else | Unchanged, including missions | Node restart; automatic |
+| DG-07 | Lidar failure | Scan stale 0.5 s | `CND-LIDAR`; navigation source withdrawn; mission `ABORTED_SYSTEM_FAILURE`; localization becomes invalid | Dog-state estimation, acoustic, thermal, logging | Manual source only, under supervision | Driver restart; re-localization by the operator |
+| DG-08 | Thermal sensor failure | Node `UNAVAILABLE` or invalid frames | Corroboration `NOT_EVALUABLE`; coverage record; degraded monitoring reported. Mission per its degraded-monitoring policy: by default it ends `ABORTED_SYSTEM_FAILURE` (reason *degraded monitoring*); it continues, with records marked degraded, only under an explicit `CONTINUE_DEGRADED` setting | Everything else | Manual unchanged; missions per the policy | Node restart; a new mission needs a new request |
+| DG-09 | Microphone failure | Device absent; overruns; node `UNAVAILABLE` | Acoustic dimension unavailable; coverage record; degraded monitoring reported; mission as DG-08 | Everything else | Manual unchanged; missions per the policy | Node restart; a new mission needs a new request |
 | DG-10 | Invalid battery data (stale, out of range, implausible) | Validity logic (§15.5) | As DG-05. If the policy state was already `WARNING` or `CRITICAL`, that state is held | Everything else | As DG-05; `CRITICAL` stays latched | Valid data; operator for latched states |
-| DG-11 | Localization loss | Covariance bounds, pose age, transform availability | `CND-LOC`; navigation source withdrawn; mission aborted; map positions invalid | Presence, relative position, acoustic, thermal, logging | Manual source only | Operator re-localizes |
-| DG-12 | Database failure | Integrity check; write error; disk full | Store `FAULT`; quarantine and new database where possible; persistence not ready; spools hold records | All sensing and motion functions | An active mission continues to its end with records spooled. No new mission | Automatic after quarantine; otherwise operator; losses accounted |
-| DG-13 | Report-generator failure | Non-zero exit; missing report file | Health event; console shows the report as missing | Everything else | Unchanged | Retried at the next run; missed days regenerated |
+| DG-11 | Localization loss | Covariance bounds, pose age, transform availability | `CND-LOC`; navigation source withdrawn; mission `ABORTED_SYSTEM_FAILURE`; map positions invalid | Presence, relative position, acoustic, thermal, logging | Manual source only | Operator re-localizes |
+| DG-12 | Database failure | Integrity check; write error; disk full | Store `FAULT`; quarantine and new database where possible; persistence not ready; spools hold records. Persistence-loss policy: an active mission continues only while the Jetson spool is below its high-water mark, then ends `ABORTED_SYSTEM_FAILURE` (*persistence lost*) | All sensing; manual motion | Manual source; no new mission | Automatic after quarantine; otherwise operator; losses accounted |
+| DG-13 | Report-generator failure | Non-zero exit; missing report file | Health event; console shows the report as missing; structured collection continues | Everything else | Unchanged | Retried at the next run; missed days regenerated |
 | DG-14 | Software process restart | Node status `STARTING`; epoch or sequence change | Per §23.7: motion-chain processes latch or return inhibited; mission manager returns idle; passive nodes resume with unknown state | The rest of the system | No automatic resumption of motion or mission (V2-OPS-004) | Per process class |
 | DG-15 | Power interruption | Clean-shutdown marker absent at next start | At restart: database recovery; interruption recorded; unknown interval in coverage; supervisor starts inhibited | — | Nothing until an operator request | Normal start-up. What the hardware did during the interruption is outside software knowledge |
+| DG-16 | Motion-relevant temporary override expires | Override expiry time reached (one supervisor cycle) | `CND-CFG-EXPIRED`: lease not renewed for any operational source; mission `ABORTED_SYSTEM_FAILURE` (*configuration expired*); no value changed while moving | All sensing and logging | No operational motion until restart and re-resolution | Restart with a renewed override or the next layer; new explicit request (V2-CFG-012) |
 
 ### 29.4 Passive monitoring
 
@@ -6066,18 +6583,19 @@ in it.
 flowchart TB
   SRC["Tagged repository commit"] --> SEL["Selective checkout and build<br/>per profile, from the profile manifest"]
   MAN["Profile manifest<br/>package roots, external dependencies with versions,<br/>model assets with hashes, device rules, entry points"] --> SEL
-  SEL --> JO["Jetson operational<br/>11 of 18 packages"]
-  SEL --> PO["Pi operational<br/>6 of 18 packages"]
-  SEL --> JC["Jetson commissioning<br/>operational + commissioning tools"]
-  SEL --> PC["Pi commissioning<br/>operational + commissioning tools"]
-  SEL --> DV["Development<br/>all packages, container"]
+  SEL --> JO["Jetson operational<br/>11 of 19 packages"]
+  SEL --> PO["Pi operational<br/>6 of 19 packages"]
+  SEL --> JC["Jetson commissioning<br/>12: operational + sensor_tests_jetson"]
+  SEL --> PC["Pi commissioning<br/>7: operational + sensor_tests_pi"]
+  SEL --> DV["Development<br/>all 19 packages, container"]
   SEL --> CI["CI and simulation<br/>no physical device access"]
   JO -.->|"mutually exclusive on the<br/>Motor Nano and Sensor Nano ports"| JC
   PO -.->|"mutually exclusive on the<br/>thermal and audio devices"| PC
-  SITE["Untracked site configuration<br/>per host"] --> JO
+  SITE["Site configuration per host<br/>(secrets kept untracked)"] --> JO
   SITE --> PO
-  ACC["Accepted calibration<br/>tracked, owner-accepted"] --> JO
+  ACC["Accepted calibration and PQR<br/>tracked, owner-accepted"] --> JO
   ACC --> PO
+  ACC --> JC
   JO --> RID["Runtime identity<br/>published and recorded at start"]
   PO --> RID
 ```
@@ -6088,10 +6606,10 @@ flowchart TB
 |---|---|---|---|---|---|
 | Jetson operational | Jetson Orin Nano; Ubuntu 22.04; Humble native [UNV] | `bringup_jetson` | 11: interfaces, common, description, base, safety, navigation, perception_rgbd, cognition, mission, operator, bringup_jetson | `jetson_operational.launch.py` (localization mode); mapping mode as a launch argument that swaps AMCL for SLAM Toolbox | Tracked nominal; accepted calibration; site |
 | Pi operational | Raspberry Pi 5; Ubuntu 22.04 container with Humble [UNV] | `bringup_pi` | 6: interfaces, common, perception_thermal, audio, reporting, bringup_pi | `pi_operational.launch.py`; host timer for `daily_report`; `report_access` service | Tracked nominal; site |
-| Jetson commissioning | As Jetson operational | Operational roots + `sensor_tests`, `tests` | Operational + 2 | Per-device characterization launch files; the Motor Nano commissioning tool. **Never together with the operational entry point** | As operational, plus capture settings |
-| Pi commissioning | As Pi operational | Operational roots + `sensor_tests` | Operational + 1 | Thermal and audio characterization launch files with explicit capture | As operational |
-| Development | Developer host, container `billiebot-dev` (Humble, arm64 or amd64) | All | 18 | Any, with `sim` | Synthetic site examples |
-| CI and simulation | Hosted runner (offline checks today) and the simulation image | `description`, `interfaces`, `common`, `sim`, `tests` and the packages under test | By job | Offline tests; mocked-integration launch; Gazebo launch | Synthetic only |
+| Jetson commissioning | As Jetson operational | Operational roots + `sensor_tests_jetson` | 12: operational + `sensor_tests_jetson` (its edges to `base`, `safety`, `perception_rgbd` are inside the operational closure) | Per-device characterization launch files; the Motor Nano commissioning tool, each under an activity authorization (§23.10). **Never together with the operational entry point** | As operational, plus capture settings |
+| Pi commissioning | As Pi operational | Operational roots + `sensor_tests_pi` | 7: operational + `sensor_tests_pi` | Thermal and audio characterization launch files with explicit capture | As operational |
+| Development | Developer host, container `billiebot-dev` (Humble, arm64 or amd64) | All | 19 | Any, with `sim` | Synthetic site examples |
+| CI and simulation | Hosted runner (offline checks today) and the simulation image | `tests` for mocked integration (closure 12: `tests`, `sim`, `safety`, `mission`, `cognition`, `operator`, `navigation`, `reporting`, `base`, `description`, `common`, `interfaces`); otherwise the package under test | By job | Offline tests; mocked-integration launch; Gazebo launch | Synthetic only |
 
 **Table 30-2 — Profile dependencies and qualification.**
 
@@ -6103,8 +6621,12 @@ flowchart TB
 | Development | Full development image | Synthetic assets | None physical | — | All | Build and full test suite |
 | CI and simulation | Offline: Python tooling. Simulation: Gazebo image | Synthetic | **None** (V2-SIM-003) | — | All | Jobs pass; no job has device access |
 
-The closure figures follow from the package dependency design of §10.3 and are to be confirmed by
-the closure tool once the packages exist. A closure calculation is not qualification (EBR-F09).
+The closure figures follow from the edge table of §10.3, recomputed recursively in Revision 1, and
+are to be confirmed by the closure tool once the packages exist. Unit tests of the device-SDK
+packages (`perception_rgbd`, `perception_thermal`, `audio`) run in the development profile or in a
+CI job that installs that package's own dependencies; they are not pulled into the integration-test
+closure. A closure calculation is not qualification (EBR-F09); clean-environment qualification of
+each target profile remains required (V2-DEP-006).
 
 ### 30.3 Deployment mechanism
 
@@ -6129,8 +6651,8 @@ identity (V2-DEP-007). This document deploys nothing and qualifies nothing.
 | Microphone | Audio device by name with a uniqueness check; a USB rule for the control interface so that no elevated privileges are needed | [PRO] |
 | Exclusivity | An advisory lock on each serial device; operational and commissioning entry points refuse to start if the lock is held | V2-DEP-008 |
 
-Port paths are properties of how the robot is cabled. They are site data, recorded in untracked
-configuration with a tracked template.
+Port paths are properties of how the robot is cabled. They are site data, recorded in the site
+configuration (which may be tracked, OQ-04) with a tracked template.
 
 ### 30.5 Runtime identity
 
@@ -6144,6 +6666,7 @@ Published once per host at start (IF-ROS-26) and stored as a record (V2-DEP-004,
 | Motor Nano firmware identity | An accepted record of what was installed | **No.** The installed build is unrecorded and unverified (VO-01). The firmware has no version command. Reported as *not established*; the protocol check shows only RevB-like behaviour (§12.2). Never fabricated |
 | Sensor Nano firmware identity | As above | **No.** No version field in the protocol; *not established* |
 | Effective configuration identity | Resolver | No (no resolver) |
+| Physical qualification record version and match | PQR (§23.9) and resolver | **No**: no record exists; reported as *no operational mode authorized*, never inferred |
 | Calibration identity | Accepted-calibration file and override state | **Partly**: the layer library can report that no accepted calibration exists |
 | Detector model identity | Hash of the deployed model file | No: the file is outside the repository, with no recorded hash |
 | Acoustic model and class-map identity | Hashes of the deployed files | No: same |
@@ -6160,7 +6683,8 @@ record) is listed in §12.5; it is not authorized here.
 IG-102 single bring-up package couples the hosts; IG-103 undeclared external dependencies and no
 manifests; IG-104 model assets without hashes or controlled location; IG-105 no role-named devices
 and no exclusivity; IG-106 no runtime identity; IG-107 no clean-environment qualification of any
-target profile, and platform compatibility unevidenced; IG-108 no resource measurement.
+target profile, and platform compatibility unevidenced; IG-108 no resource measurement. The
+commissioning-tool split of TS-15 is part of IG-102 and IG-111.
 
 | Evidence | Establishes | Does not establish |
 |---|---|---|
@@ -6180,8 +6704,8 @@ Objectives SVO-DEP-001 to -011.
 | Development container (`docker/Dockerfile`) | ROS Humble with the project dependencies; used for the recorded regression | **Retained** |
 | Mock modes inside operational nodes | `MockSerial` in the base node; fabricated detections, thermal blobs and audio events in the perception and audio nodes; `mock_scan` selected by a `mock` argument of the operational launch files | **Removed from operational nodes**; equivalents move to the simulation package (V2-SIM-002) |
 | Gazebo simulation (`tools/onshape/sim/`) | A simulation image and smoke tests that load the CAD-derived description and run Nav2 in simulation | **Retained** as environment E3 |
-| Bench suite (`billiebot_sensor_tests`) | Characterization launches, scoring tools and a test registry for the sensors; depends on mission, perception, audio and visualization packages | **Refactored** into commissioning tools that use the production drivers |
-| Integration test package (`billiebot_tests`) | Interface and topic-contract tests | **Refactored** to the V2 interfaces |
+| Bench suite (`billiebot_sensor_tests`) | Characterization launches, scoring tools and a test registry for the sensors; depends on mission, perception, audio and visualization packages | **Refactored and split by host** into `billiebot_sensor_tests_jetson` and `billiebot_sensor_tests_pi`, commissioning tools that use the production drivers (TS-15) |
+| Integration test package (`billiebot_tests`) | Interface and topic-contract tests | **Refactored** to the V2 interfaces; no dependency on the bring-up or device-SDK packages (§10.3) |
 | Continuous integration | One workflow with offline checks (CAD guard and its mutation tests, calibration, deployment, kinematics, CAD suite); no ROS build | Retained; extension is a proposal, not made here |
 | Offline engineering tools | Kinematics, calibration layers, deployment closure, CAD guard, each with tests | **Retained**; the first two become library code used at run time |
 
@@ -6228,7 +6752,7 @@ firmware behaviour: they say nothing about motors.
 |---|---|
 | Test tiers | Unit tests in each package (E1); integration tests in `billiebot_tests` against the simulators (E2); simulation scenarios in `billiebot_sim` (E3); replay cases with labelled data kept outside the repository (E4) |
 | Transition-table tests | Each row of the mission and supervisor tables is one test |
-| Fault-injection suite | One scenario per row of §29.3 and per fault code of §23.6 |
+| Fault-injection suite | One scenario per row of §29.3 and per fault code of §23.6, including PQR absent or mismatched, battery uncalibrated, override expiry during a mission, Pi link loss during a mission, and cancellation with Nav2 not answering |
 | Traceability | Each test names the SVO it serves; a report lists SVOs without evidence |
 | Continuous integration | A proposed addition of a ROS build and the E1 and E2 tiers in the development image. **Not made in this document**; CI workflows are unchanged |
 | Physical procedures | Not defined here (Integration Plan) |
@@ -6330,8 +6854,8 @@ which profile they run under; the data-source label and the separate store keep 
 | Status | Implementation / verification status (§1.4) |
 | Outstanding evidence | What is still needed. "All" means all evidence for the criterion |
 
-**Status of the baseline** (counted from §7): implementation — 97 NI, 75 CF, 44 PI, 8 IU;
-verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
+**Status of the baseline** (counted from §7): implementation — 101 NI, 75 CF, 44 PI, 8 IU;
+verification — 204 NV, 17 AN, 7 HD (228 requirements). **No requirement is verified.**
 
 ### 32.4 Requirements verification matrix
 
@@ -6347,13 +6871,13 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-SYS-006 | Outputs carry validity, time and source; nothing unknown is replaced by a default | I, T | E1, E2 | SIM | Schema inspection finds the three items on every state and observation message; with inputs made invalid, no in-range default value appears on any output | None. Existing code conflicts | CF / NV | All |
 | V2-SYS-007 | The robot stays stationary while observation is adequate and repositions only within bounds | T, M | E2, E3, E7 | SIM; P-MSN-07 to -12; IP for E7 | No motion command during adequate observation; repositionings per observation ≤ budget, each with a recorded reason | None | NI / NV | All |
 | V2-SYS-008 | Operational profiles persist structured records only | I, T | E1, E2 | — | The operational schema has no binary payload class; a file-system audit after a run finds no audio, image or thermal-frame file | None. Existing code conflicts (snapshots) | CF / NV | All |
-| V2-SYS-009 | Motion is possible only during an active supervision session | T, D | E2, E6 | SIM; P-HMI-01, -02; IP for E6 | The lease is never valid without an open session; after heartbeat loss it is invalid within 2.2 s [PRV] | AN-08 [DER] | NI / NV | Tests; timing on the targets |
+| V2-SYS-009 | Motion is possible only while a session with a live workstation connection exists; no presence or attention check is required | T, D | E2, E6 | SIM; P-HMI-01; IP for E6 | The lease is never valid without an open session; after heartbeat loss it is invalid within 2.2 s [PRV, conditional estimate]; no authorization path depends on an attention input | AN-08 [DER] | NI / NV | Tests; timing on the targets |
 | V2-SYS-010 | No required function depends on excluded hardware | I | E1 | — | No required node imports, launches or waits for the NoIR camera, a speaker, an amplifier or a dispenser | None. Existing code conflicts | CF / NV | Inspection after refactoring |
 | V2-SYS-011 | Required functions work without Internet access | I, T | E2, E6 | IP for E6 | Every readiness capability reaches ready with the external network disconnected | None (no run-time external dependency is known) | IU / NV | Test on the targets |
 | V2-SYS-012 | The software conforms to the approved hardware design | I, A | E1 | — | Every HF and VO row of §33 has an allocated design element; inspection finds no code that assumes a hardware function the design does not provide | §33 [DER] | CF / NV | Inspection of the implementation |
 | V2-SYS-013 | Software inhibition is never represented as isolation, a defined electrical state or an emergency stop | I | E1 | — | Review of interface names, status values and operator texts finds no such representation | None. Existing code conflicts (`/e_stop`) | CF / NV | All |
 | V2-SYS-014 | Orchestration and fusion are deterministic and rule-based | I, T | E1, E4 | — | No learned policy or generative model in the mission, estimator or report code paths; the replay determinism test of SVO-COG-014 passes | None | PI / NV | All |
-| V2-SYS-015 | Optional capabilities can be disabled one by one | I, T | E1, E2 | SIM | With each optional capability disabled in turn, all required capabilities reach ready and their tests pass | None | PI / NV | All |
+| V2-SYS-015 | Optional capabilities can be disabled one by one, and restrictions they would relax then apply | I, T | E1, E2 | SIM | With each optional capability disabled in turn, all required capabilities reach ready and their tests pass, and the AN-11 restrictions remain enforced with the depth-derived source disabled | None | PI / NV | All |
 
 **Table 32-4 — Verification matrix: Mobility and motor control (V2-MOB).**
 
@@ -6366,7 +6890,7 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-MOB-005 | Targets that the firmware will not execute are reported | T | E1, E2 | SIM | Targets of 1 or 2 counts per frame are reported as below the minimum effective target and not as executed | AN-02 [DER] | NI / AN | All |
 | V2-MOB-006 | The port is opened once; the driver stays inhibited through boot wait and role check | T, I | E2, E5 | SIM; P-MOB-09; IP for E5 | No command precedes boot wait and role verification; one open per driver lifetime | None | CF / NV | All; boot time of the installed Nano |
 | V2-MOB-007 | The device role is verified by protocol before any motor command | T | E2, E5 | SIM; VO-11; IP for E5 | With the Sensor Nano simulator on the motor port: `FLT-ROLE-MOTOR` raised and no `m` command sent | None | NI / NV | All |
-| V2-MOB-008 | Only whitelisted firmware commands are issued | I, T | E1, E2 | SIM | The serial trace of an operational run contains only `m`, `e`, `r` and `b` | None. Existing code conflicts | CF / NV | All |
+| V2-MOB-008 | Only whitelisted firmware commands are issued; generic pin commands never | I, T | E1, E2 | SIM | The serial trace of an operational run contains only `m`, `e`, `r` and `b`; no V2 package, commissioning tools included, contains a code path that emits `a`, `c`, `d`, `p`, `w` or `x` | None. Existing code conflicts | CF / NV | All |
 | V2-MOB-009 | Only `m 0 0` is issued while motion is not authorized | T | E2 | SIM | No non-zero `m` on the serial trace in any lease state other than valid | None | NI / NV | All |
 | V2-MOB-010 | A stale command or an expired lease gives zero | T | E2, E6 | SIM; P-MOB-07; P-SAF-02; IP for E6 | Zero command within one driver cycle after the command age exceeds 0.25 s or the lease expires [PRV] | AN-08 [DER] | PI / AN | Tests; cycle jitter on the Jetson |
 | V2-MOB-011 | Transactions are sequential, timed, counted, and a bounded failure count raises a fault | T | E2 | SIM; P-MOB-08 | Every injected fault class is counted; `FLT-BASE-COMM` after 5 consecutive failures [PRV]; no interleaved transaction | None | PI / NV | All |
@@ -6374,7 +6898,7 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-MOB-013 | Odometry has a model-based covariance and the driver publishes no transform | T, I | E1, E2 | P-MOB-17 | Covariance diagonal positive and consistent with the AN-05 model; no `odom → base_link` transform from the driver | AN-05 [DER], model only | PI / NV | Tests; coefficient characterization |
 | V2-MOB-014 | Targets, measurements and their difference are published; no-motion and uncommanded motion are detected | T | E2, E6 | SIM; P-MOB-18; IP for E6 | Simulated stalled wheel → `FLT-BASE-NOMOTION` within 1.0 s plus one cycle; simulated motion while inhibited → `FLT-BASE-UNCMD` within 0.3 s plus one cycle [PRV] | None | NI / NV | All; false-alarm rate on hardware |
 | V2-MOB-015 | Acceleration is limited upstream, the driver bounds the per-cycle change, and zero is never delayed | T | E2, E3 | SIM; P-MOB-14, -15 | A step command gives a ramp within the limit; a zero command reaches the serial line in the next cycle whatever the limiter state | None | NI / NV | All |
-| V2-MOB-016 | Non-zero `m` commands are refused without an accepted sign record | T, I | E2 | SIM | Without the record the driver stays inhibited with the reason shown; with a synthetic record in a test profile, commands pass | None | NI / NV | All. The record itself needs VO-06 |
+| V2-MOB-016 | Non-zero `m` commands are refused unless the PQR records the direction and sign qualification | T, I | E2 | SIM | Without the PQR qualification the driver stays inhibited with the reason shown; with a synthetic PQR in a test profile, commands pass | None | NI / NV | All. The record itself needs VO-06 |
 | V2-MOB-017 | Firmware identity is reported as not established | I | E1, E2 | — | The runtime identity shows *not established* for both Nanos unless an accepted record exists | None | NI / NV | All. The record needs VO-01 |
 | V2-MOB-018 | The motor driver has no battery function | I, T | E1, E2 | — | No battery publisher, parameter or computation in the driver; `b` is used only in the role check | None. Existing code conflicts | CF / NV | All |
 | V2-MOB-019 | Every motion limit is a named parameter with derivation and status | I, A | E1 | — | Each limit in the effective configuration maps to a row of §26.7; the code contains no unnamed literal limit | §26.7, AN-03 [DER] | CF / AN | Inspection of the implementation |
@@ -6385,13 +6909,14 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 |---|---|---|---|---|---|---|---|---|
 | V2-PWR-001 | Battery voltage comes only from Sensor Nano `B` records | I, T | E1, E2 | SIM | The only input of `battery_monitor` is IF-ROS-11; no other node computes a battery voltage | None. Existing code conflicts | CF / NV | All |
 | V2-PWR-002 | `/battery_state` has one publisher, on the Jetson | I, T | E2 | SIM | Publisher count is one in every profile launch | None. Existing code conflicts | CF / NV | All |
-| V2-PWR-003 | Conversion uses the effective constants; uncalibrated state is marked | T, I | E1, E2 | SIM | Output equals the AN-06 conversion within one count; with nominal constants the state is uncalibrated and mission readiness is false | AN-06 [DER] | CF / NV | Tests. Accepted constants need VO-23 |
+| V2-PWR-003 | Conversion uses the effective constants; uncalibrated state is marked | T, I | E1, E2 | SIM | Output equals the AN-06 conversion within one count; with nominal constants the state is uncalibrated and manual and mission readiness are both false | AN-06 [DER] | CF / NV | Tests. Accepted constants need VO-23 |
 | V2-PWR-004 | Battery validity is explicit and nothing is published before a measurement | T | E2 | SIM | State sequence unknown → valid → stale, invalid or unavailable under the injected conditions; the voltage field is NaN whenever not valid | None. Existing code conflicts | CF / NV | All |
 | V2-PWR-005 | No per-cell voltage and no state of charge | I, T | E1 | — | Cell fields empty, percentage NaN, no state-of-charge code | None. Existing code conflicts | CF / NV | All |
 | V2-PWR-006 | Listed measurement faults are detected, and no others are claimed | T, I | E2 | SIM | Each injected fault (gap, CRC error, stale data, range, rate, frozen value) gives its documented status within its limit | None | PI / NV | All |
 | V2-PWR-007 | Policy state follows valid measurements with persistence; thresholds follow AN-07 | A, T | E1, E2 | SIM; P-PWR-05 to -08; VO-16 to -21, VO-23 | Transition-table tests pass with test thresholds; each operational threshold has a recorded AN-07 derivation | AN-07 [DER], method only | CF / AN | Tests; threshold values |
 | V2-PWR-008 | Warning blocks missions; critical inhibits, aborts and latches; nothing clears on rebound | T | E2 | SIM | A voltage profile that crosses each threshold and rebounds gives the specified states and latches, with no automatic clear | None | PI / NV | All |
-| V2-PWR-009 | An invalid battery state refuses authorization and stops a mission after the grace time | T | E2 | SIM; P-PWR-09 | Request refused while invalid; active lease withdrawn 10 s after validity is lost [PRV] | None. Existing code conflicts (fails open) | CF / NV | All |
+| V2-PWR-009 | An invalid battery state refuses authorization and ends operational motion without a grace allowance | T | E2 | SIM; P-PWR-09 | Request refused while invalid; after the last valid record the lease ends within ≈ 1.4 s [PRV], for manual and navigation sources; an active mission ends `ABORTED_SYSTEM_FAILURE`; nothing resumes when validity returns | None. Existing code conflicts (fails open) | CF / NV | All |
+| V2-PWR-013 | Operational motion needs accepted battery calibration, valid fresh data, an established policy and PQR power qualification | T, I | E1, E2 | SIM | With nominal constants, missing thresholds or no PQR power qualification, both `MANUAL` and `MISSION` requests are refused with the reason; a commissioning activity runs only under its activity authorization | None. Existing code conflicts | NI / NV | All. Accepted calibration needs VO-23 |
 | V2-PWR-010 | Records in the settling time are invalid; no ADC-protection claim is made | T, I | E1, E2 | SIM; P-PWR-03; VO-24 | Records in the first 3.0 s after connection or reset are invalid [PRV]; no text claims protection of the input | None | PI / NV | All |
 | V2-PWR-011 | Software shutdown follows the defined order and informs the operator | T, D | E2, E6 | SIM; IP for E6 | Order inhibit → flush → Pi → Jetson; clean-shutdown marker written; the notice states that the battery bus remains energized | None | NI / NV | All |
 | V2-PWR-012 | Threshold evaluation is robust to sag | A, T | E1, E4 | REP (voltage traces under load, VO-20); P-PWR-08 | Sag steps shorter than the persistence time cause no state change; a deep excursion triggers the fast path within 1 s [PRV] | AN-07 [DER] | NI / AN | Tests; recorded sag data |
@@ -6412,7 +6937,7 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-NAV-010 | Goals are in the map frame of an identified map, with tolerances | I, T | E1, E2 | — | Every goal sent carries frame `map`, the map identity and both tolerances | None | NI / NV | All |
 | V2-NAV-011 | A goal is reached only on success and measured pose; other outcomes are distinct | T | E2, E3 | P-NAV-01 | A success result with the pose outside tolerance is classified as not reached; abort, cancel and time-out map to different results | None. Existing code conflicts | CF / NV | All |
 | V2-NAV-012 | Autonomous motion needs fresh lidar data and costmaps | T | E2, E3, E6 | P-NAV-04; IP for E6 | Scan stopped → navigation source withdrawn within 0.67 s [PRV, AN-08] | AN-08 [DER] | NI / NV | All; lidar rate |
-| V2-NAV-013 | No protection is claimed below the scan plane; the AN-11 restrictions are enforced | A, I, T | E1, E2 | — | Restrictions R-1 to R-6 are present as configuration and checks; no text claims low-obstacle protection | AN-11 [DER] | NI / AN | Inspection and tests. Validation of a low-obstacle source is deferred |
+| V2-NAV-013 | No protection is claimed below the scan plane; the AN-11 restrictions are enforced | A, I, T | E1, E2 | — | Restrictions R-1 to R-7 are present as configuration, checks or PQR environmental restrictions; no text claims low-obstacle protection or that standing Billie intersects the scan plane | AN-11 [DER] | NI / AN | Inspection and tests. Validation of a low-obstacle source is deferred |
 | V2-NAV-014 | Routes are validated on load | T | E1, E3 | P-NAV-07 | A route with a waypoint in occupied or unknown space, or without the clearance, is rejected and the waypoint named | None | NI / NV | All |
 | V2-NAV-015 | Unreachable waypoints are skipped after bounded attempts | T | E3 | P-NAV-02, -10 | A blocked waypoint is skipped after 2 attempts and recorded; 3 consecutive skips end the mission `ABORTED_NAVIGATION` [PRV] | None | NI / NV | All |
 | V2-NAV-016 | Navigation limits are generated from the envelope | I, T | E1, E2 | — | Generated limits ≤ the active envelope for every envelope; the resolver fails on a violation | None. Existing configuration conflicts | CF / NV | All |
@@ -6450,14 +6975,14 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 
 | Requirement | Verification objective | M | Env. | Prerequisites | Proposed acceptance criterion | Existing evidence | Status | Outstanding evidence |
 |---|---|---|---|---|---|---|---|---|
-| V2-COG-001 | One Jetson node is the sole authority for dog state | I, T | E1, E2 | — | One publisher of IF-ROS-35 and IF-ROS-36; none on the Pi | None. Existing code conflicts | CF / NV | All |
+| V2-COG-001 | One node is the sole authority for dog state (allocated to the Jetson by the V2D-SA-02 preference) | I, T | E1, E2 | — | One publisher of IF-ROS-35 and IF-ROS-36, in the allocated node | None. Existing code conflicts | CF / NV | All |
 | V2-COG-002 | Dog state is reported as independent dimensions | I, T | E1 | — | The message definition matches the dimension table of §21.4 | None. Existing code conflicts | CF / NV | Inspection |
 | V2-COG-003 | Presence needs valid RGB detections that meet the confirmation rule | T | E1, E4 | REP; P-COG-01 | Presence is detected if and only if 3 of the last 5 valid frames hold an associated detection [PRV] | None. Existing code conflicts | CF / NV | All; rule value |
 | V2-COG-004 | Thermal or acoustic evidence alone never asserts presence | T | E1 | — | Exhaustive rule test: with no RGB detection, presence is never detected | None. Existing code conflicts | CF / NV | Tests |
 | V2-COG-005 | Thermal corroboration needs time and bearing consistency and does not affect presence | T | E1, E4, E5 | P-THM-05, -06; IP for E5 | The three results follow the evaluability rules of §19; presence is identical with and without thermal input | AN-14 [DER] | CF / NV | All; boresight measurement |
 | V2-COG-006 | No detection is reported as not detected or unknown, never as absent | T, I | E1 | — | No *absent* value exists; sensor-invalid cases give unknown | None. Existing code conflicts | CF / NV | Tests |
 | V2-COG-007 | Presence and position expire; the last known position is labelled historical | T | E1 | P-COG-02, -03 | Presence leaves detected within 2.0 s of the last valid detection [PRV]; the last known position keeps its time and is never copied into the current position | None. Existing code conflicts | CF / NV | Tests |
-| V2-COG-008 | Motion state is moving, stationary or unknown, evaluated with the robot stationary | A, T | E1, E4, E6 | REP; P-COG-05; IP for E6 | Unknown whenever the robot moves; agreement with labelled sequences at a rate to be set with the labelled data | AN-16 [DER] | CF / AN | All; thresholds; labelled data |
+| V2-COG-008 | Motion state is moving, stationary (no motion above threshold established) or unknown, evaluated with the robot stationary | A, T | E1, E4, E6 | REP; P-COG-05; IP for E6 | Unknown whenever the robot moves; agreement with labelled sequences at a rate to be set with the labelled data; no output or report text presents `STATIONARY` as proof that the dog is motionless | AN-16 [DER] | CF / AN | All; thresholds; labelled data |
 | V2-COG-009 | No behavioural or emotional state is produced | I, T | E1 | — | No such value in any enumeration, message or record | None. Existing code conflicts | CF / NV | Inspection |
 | V2-COG-010 | Scores are raw, per source, never summed or shown as probabilities | I, T | E1 | — | Output scores equal their inputs; no arithmetic across sources | None. Existing code conflicts | CF / NV | Inspection and tests |
 | V2-COG-011 | Simultaneous incompatible detections set an ambiguity flag; continuation is deterministic | T | E1, E4 | REP; P-COG-06 | Two non-overlapping detections in 3 of 5 frames set the flag; the continued track follows the stated rule | None | NI / NV | All |
@@ -6477,16 +7002,16 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-MSN-004 | In patrol a confirmed detection gives a bounded observation, then the patrol resumes | T, M | E2, E3, E7 | SIM; P-MSN-02, -03, -05; IP for E7 | Observation ≤ 60 s [PRV]; the next goal after it is the waypoint that was active | None | NI / NV | All |
 | V2-MSN-005 | Search is sequential; a detection ends it; an exhausted route ends as not found | T, M | E2, E3, E7 | SIM; IP for E7 | Visit order equals configured order; outcomes `COMPLETED_FOUND` and `COMPLETED_NOT_FOUND` as scripted | None | NI / NV | All |
 | V2-MSN-006 | The robot holds position while observation is adequate, within the budget | T | E2, E3 | SIM; P-MSN-02, -04, -14 | No motion command while adequacy holds; observation ends at its budget | None | NI / NV | All |
-| V2-MSN-007 | Observation poses come from a valid position and pass all checks | A, T | E1, E3 | P-MSN-10; OQ-01 | On synthetic maps every selected pose satisfies standoff, clearance, line of sight and a computed path; none is selected when no candidate passes | AN-12 [DER] | CF / AN | Tests; trials |
+| V2-MSN-007 | Observation poses come from a valid position, pass all checks and are selected by the single deterministic policy | A, T | E1, E3 | P-MSN-10, -15 | On synthetic maps every selected pose satisfies standoff, clearance, line of sight (with the target exclusion radius) and a computed path; the same inputs give the same pose; none is selected, and no motion occurs, when no candidate passes | AN-12 [DER] | CF / AN | Tests; trials |
 | V2-MSN-008 | Repositioning is triggered, counted and spaced as specified, never a moving goal | T | E2, E3 | SIM; P-MSN-07, -08, -12 | Goals per observation ≤ 2; interval ≥ 20 s; each after ≥ 10 s of inadequacy [PRV]; no goal update while navigating | None. Existing code conflicts | CF / NV | All |
 | V2-MSN-009 | The dog's position is never a goal and the minimum standoff holds | T, I | E1, E3 | P-MSN-10 | Distance from every goal to the dog estimate ≥ 1.5 m [PRV] in all scenario runs | None. Existing code conflicts | CF / NV | All |
 | V2-MSN-010 | Inside the proximity radius the robot holds with zero motion | T | E2, E3 | SIM; P-NAV-06 | Dog within 0.6 m → zero commanded motion until the release rule; no reverse and no rotation issued [PRV] | None | NI / NV | All |
 | V2-MSN-011 | Each budget bounds its quantity | T | E1, E2 | SIM; P-MSN-01 to -12 | Each budget, exhausted in a scripted run, gives its documented transition | None | PI / NV | All |
-| V2-MSN-012 | Cancellation works in every state | T, D | E2, E3, E6 | SIM; P-SAF-06; IP for E6 | From each state: navigation canceled, stop confirmed within 3 s [PRV], outcome `CANCELED_BY_OPERATOR` | None | NI / NV | All |
+| V2-MSN-012 | Cancellation revokes authority first and works in every state | T, D | E2, E3, E6 | SIM; P-SAF-06; IP for E6 | From each state: the lease is withdrawn before the Nav2 cancel is requested; with Nav2 made unresponsive the arbiter still forwards nothing; stop confirmed within 3 s [PRV] or reported *not confirmed* (never zero when encoder data are missing); outcome `CANCELED_BY_OPERATOR` | None | NI / NV | All |
 | V2-MSN-013 | Results are matched to goals; stale results are ignored | T | E1, E2 | SIM | One test per row of the race table of §22.10: a late result of a canceled goal is ignored and logged | None | NI / NV | All |
 | V2-MSN-014 | Every mission ends with one outcome from the closed set | T | E1, E2 | SIM | Every scripted run ends with exactly one outcome record | None | NI / NV | All |
 | V2-MSN-015 | Normal termination is at a permitted location and returns to monitoring | T, M | E2, E3, E7 | SIM; IP for E7 | Normal outcomes end at a permitted-stop waypoint or carry the outside-permitted flag; mode returns to `MONITORING` | None | NI / NV | All |
-| V2-MSN-016 | Loss of authorization ends the mission as aborted for safety | T | E2 | SIM | Lease withdrawn → no new goal, navigation canceled, outcome `ABORTED_SAFETY` | None | NI / NV | All |
+| V2-MSN-016 | Loss of authorization ends the mission without moving to any location, with the outcome by cause | T | E2 | SIM | Latched fault → no new goal, navigation canceled, `ABORTED_SAFETY`; class B condition lost → the same with `ABORTED_SYSTEM_FAILURE` and the condition as reason | None | NI / NV | All |
 | V2-MSN-017 | The mission manager neither clears faults nor authorizes motion | I, T | E1 | — | It has no client of the clear service and publishes no lease | None. Existing code conflicts | CF / NV | Inspection |
 | V2-MSN-018 | Waypoint order is immune to run-time evidence | I, T | E1, E2 | SIM | Order is identical with and without acoustic, thermal and last-known inputs | None | PI / NV | All |
 | V2-MSN-019 | Patrol context survives an observation | T | E1, E2 | SIM | Lap, waypoint index and consumed budgets are unchanged after an observation | None | NI / NV | All |
@@ -6502,10 +7027,10 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-SAF-003 | One command source is selected; others are discarded | T | E2 | SIM | Commands from an unselected source never appear on IF-ROS-03 | None | NI / NV | All |
 | V2-SAF-004 | Authorization is a lease; arbiter and driver enforce expiry independently | T | E2, E6 | SIM; P-SAF-01, -02; IP for E6 | Supervisor stopped → arbiter output zero within 0.30 s plus one cycle; arbiter stopped → driver zero within 0.25 s plus one cycle [PRV] | AN-08 [DER] | NI / AN | Tests; timing on the Jetson |
 | V2-SAF-005 | A missing, expired or malformed lease, or a restart, gives zero motion | T | E2 | SIM | Each case (absent, expired, wrong epoch, wrong sequence, restart of each of the three processes) gives a zero command | None | NI / NV | All |
-| V2-SAF-006 | Authorization requires all stated conditions | T | E1, E2 | SIM | Truth-table test: the lease is valid if and only if every condition of C1 to C13 that applies to the source holds | None | NI / NV | All |
+| V2-SAF-006 | Authorization requires all stated conditions | T | E1, E2 | SIM | Truth-table test: the lease is valid if and only if every condition of C1 to C14 that applies to the source holds, including the PQR (C6) and battery calibration (C5) | None | NI / NV | All |
 | V2-SAF-007 | Faults latch and are cleared only by the operator through the supervisor | T | E2 | SIM | Clearing is refused while the cause persists and accepted afterwards; no other path clears a latch | None. Existing code conflicts | CF / NV | All |
 | V2-SAF-008 | A software stop request inhibits immediately and latches | T, D | E2, E6 | SIM; IP for E6 | Zero command within 0.17 s of receipt [PRV, AN-08]; `FLT-OP-STOP` latched | AN-08 [DER] | CF / NV | All |
-| V2-SAF-009 | Loss of heartbeat or attention confirmation inhibits and latches | T | E2, E6 | SIM; P-HMI-01, -02; IP for E6 | Heartbeat stopped → `FLT-SUP-LOSS` and zero command within 2.17 s; no confirmation at 120 s → the same [PRV] | AN-08 [DER] | NI / NV | All |
+| V2-SAF-009 | Loss of the workstation connection inhibits and latches; restoration resumes nothing | T | E2, E6 | SIM; P-HMI-01; IP for E6 | Heartbeat stopped → `FLT-SUP-LOSS` and zero command within 2.17 s [PRV, conditional estimate]; after reconnection no lease is issued until the latch is cleared and a new request is made | AN-08 [DER] | NI / NV | All |
 | V2-SAF-010 | The supervisor starts inhibited and needs an explicit authorization after every start | T | E2 | SIM | After each start the lease source is `NONE` until a request with a session | None | NI / NV | All |
 | V2-SAF-011 | Six motion-status items are reported separately | I, T | E1, E2 | — | The status message has the six fields; power availability always reads *not sensed* | None | NI / NV | All |
 | V2-SAF-012 | Wheel motion while inhibited latches a fault with the required text | T | E2, E6 | SIM; P-MOB-18; IP for E6 | Simulated uncommanded motion → `FLT-BASE-UNCMD` latched; the alert states that software cannot remove motor power | None | NI / NV | All |
@@ -6517,7 +7042,9 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-SAF-018 | Raw-PWM and gain commands exist only in the Jetson commissioning profile | I, T | E1, E2 | SIM | The operational driver has no code path for `o` or `u`; the commissioning tool refuses to start while the device lock is held | None | NI / NV | All |
 | V2-SAF-019 | Each lower layer bounds motion when the layer above stops | A, T | E1, E2, E6 | SIM; VO-01; IP for E6 | With the layers above stopped, motion ends within 0.30 s (arbiter), 0.25 s (driver) and 0.5 s (firmware) | AN-08 [DER]; firmware source [IMP] | PI / AN | Tests; auto-stop of the installed firmware |
 | V2-SAF-020 | Loss of lidar or RGB-D during a mission ends it | T | E2 | SIM; P-NAV-04 | Each loss withdraws the navigation source; outcome `ABORTED_SYSTEM_FAILURE` | None | NI / NV | All |
-| V2-SAF-021 | Loss of the Pi link does not inhibit motion and blocks a new mission | T | E2 | SIM | Link down: the active lease is unaffected; a new request is `REJECTED` | None | NI / NV | All |
+| V2-SAF-021 | Loss of the Pi link ends an active mission in an orderly way, blocks new missions and latches nothing | T | E2 | SIM | Link down: navigation source withdrawn, mission `ABORTED_SYSTEM_FAILURE` (reason Pi link lost), no latch, manual source still authorizable; a new mission request is `REJECTED`; Pi-side records continue | None | NI / NV | All |
+| V2-SAF-022 | Operational motion only under a valid, matching PQR | T, I | E1, E2 | SIM | With no PQR, an invalid one, a firmware or configuration mismatch, or a mode not authorized, the corresponding request is refused with the reason; no PQR field is ever set by software | None | NI / NV | All. Real PQR content needs VO-01, VO-06 and the DD-01 prerequisites |
+| V2-SAF-023 | Commissioning activities only under an activity authorization | I, T | E1, E2 | SIM | The commissioning tool refuses to start without a matching authorization, issues only the commands it lists, logs each one, and grants no operational mode | None | NI / NV | All |
 
 **Table 32-11 — Verification matrix: Persistence and reporting (V2-DAT).**
 
@@ -6530,7 +7057,7 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-DAT-005 | A batch is one atomic, durable transaction | T | E2 | — | A process kill during ingestion leaves the whole batch or none of it | None | PI / NV | All |
 | V2-DAT-006 | Integrity is checked at start; damage is quarantined and recorded | T | E2 | — | A corrupted file is quarantined, a new database started and the gap recorded | None | NI / NV | All |
 | V2-DAT-007 | Producers spool within bounds and account for losses | T | E2 | SIM; P-DAT-02 | In an outage longer than the spool capacity, discards follow the priority order and the lost-record account equals the number discarded | None | NI / NV | All |
-| V2-DAT-008 | Retention is bounded and pruning recorded | T | E1, E2 | P-DAT-01; OQ-06 | Records older than the limit are removed; a pruning record is written | None | NI / NV | All |
+| V2-DAT-008 | Retention is bounded and pruning recorded | T | E1, E2 | P-DAT-01 (180 days, OQ-06 resolved) | Records older than the limit are removed; a pruning record is written | None | NI / NV | All |
 | V2-DAT-009 | Schema version, forward-only migration, refusal of incompatible versions | T | E1, E2 | — | A reader opened on a newer schema refuses; each migration is recorded | None | NI / NV | All |
 | V2-DAT-010 | Coverage intervals record when each capability was valid | T | E1, E2 | SIM | A scripted availability pattern is reproduced by the coverage records within one sample period | None | NI / NV | All |
 | V2-DAT-011 | The daily report is deterministic and reproducible | T | E1 | — | Two generations from one database and configuration are identical | None | PI / NV | All |
@@ -6542,7 +7069,7 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-DAT-017 | Report access is read-only, local, without control functions | I, T | E1, E2 | — | The server binds to the configured local address; only retrieval of static files succeeds | None | PI / NV | All |
 | V2-DAT-018 | Raw capture exists only in commissioning profiles | I | E1 | — | Capture code is absent from the operational profile closure | None | NI / NV | Inspection |
 | V2-DAT-019 | Record times are UTC with a monotonic sequence | T | E1 | — | Records have UTC bounds and a source sequence; the report states its time zone | None. Existing code conflicts | CF / NV | All |
-| V2-DAT-020 | Location labels come from untracked site configuration | I | E1 | OQ-04 | The repository holds no map or zone data other than synthetic examples | None. Existing content conflicts (IG-070, IG-092) | CF / NV | Inspection after the owner's decision |
+| V2-DAT-020 | Location labels come from operator-defined site configuration; no secrets tracked | I | E1 | — | Zones are read only from the site configuration bound to a map identity; no placeholder zones remain in package configuration; no credential, passphrase, token or key is tracked | None. Existing content conflicts (placeholder rooms, IG-092) | CF / NV | Inspection |
 
 **Table 32-12 — Verification matrix: Interfaces (V2-IF).**
 
@@ -6571,7 +7098,8 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-CFG-007 | No historical value is accepted without a recorded owner acceptance | I | E1 | — | Each entry of the accepted-calibration file cites an acceptance record | None (no accepted file exists) | IU / NV | Inspection when the file is created |
 | V2-CFG-008 | Each parameter has a change class | I | E1 | — | Every parameter of the effective set has a class in its schema | §26.7 [PRO] | NI / NV | Inspection |
 | V2-CFG-009 | Configuration is schema-validated; unknown keys are errors | T | E1 | — | An unknown key, a wrong unit or an out-of-range value gives a resolver error naming the key | None | NI / NV | All |
-| V2-CFG-010 | Mission configuration is validated, bound to a map and untracked | T, I | E1, E2 | — | A route file without a map identity, or outside the budget bounds, is rejected; the repository has no site route data | None. Existing content conflicts | CF / NV | All |
+| V2-CFG-010 | Mission configuration is validated and bound to a map | T, I | E1, E2 | — | A route file without a map identity, outside the budget bounds or without a degraded-monitoring policy is rejected; the placeholder waypoint file is not used | None. Existing content conflicts | CF / NV | All |
+| V2-CFG-012 | Override expiry during operation ends motion without changing values | T | E1, E2 | SIM | With a motion-relevant override expiring mid-mission: the lease is not renewed, the mission ends `ABORTED_SYSTEM_FAILURE` (*configuration expired*), no effective value changes before restart, and no lease is issued until re-resolution and a new request | None | NI / NV | All |
 | V2-CFG-011 | The calibration slots of `geometry.yaml` stay null | I | E1 | — | Slots are null at every commit | CAD baseline guard in CI [HIS] | IU / HD | Continued guard evidence |
 
 **Table 32-14 — Verification matrix: Deployment and runtime identity (V2-DEP).**
@@ -6579,7 +7107,7 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | Requirement | Verification objective | M | Env. | Prerequisites | Proposed acceptance criterion | Existing evidence | Status | Outstanding evidence |
 |---|---|---|---|---|---|---|---|---|
 | V2-DEP-001 | Six profiles with roots and entry points | I | E1 | — | The manifest defines six profiles, each with roots and entry points | Groundwork `profiles.yaml` for the existing packages [HIS] | PI / NV | The V2 manifests |
-| V2-DEP-002 | Operational profiles contain only what their host needs | A, I | E1 | — | Closure tool: 11 packages for the Jetson, 6 for the Pi, none unneeded | §30.2 [DER]; closure-tool tests [HIS] | CF / AN | Closure computed on the V2 packages |
+| V2-DEP-002 | Operational profiles contain only what their host needs | A, I | E1 | — | Closure tool on the 19-package graph: 11 for the Jetson, 6 for the Pi operational; 12 and 7 for the commissioning profiles; none unneeded | §30.2 [DER]; closure-tool tests [HIS] | CF / AN | Closure computed on the V2 packages |
 | V2-DEP-003 | Each profile has a manifest with versions and hashes | I, T | E1, E2 | — | Every external dependency and asset of a clean install appears in the manifest; none is undeclared | None | PI / NV | All |
 | V2-DEP-004 | A runtime identity is published and recorded at start | T, I | E2, E6 | IP for E6 | The identity message and record contain every element of §30.5 | None | NI / NV | All |
 | V2-DEP-005 | Unestablished identity elements are reported as such | I, T | E1, E2 | — | Elements without a source read *not established* | None | NI / NV | All |
@@ -6595,7 +7123,7 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | Requirement | Verification objective | M | Env. | Prerequisites | Proposed acceptance criterion | Existing evidence | Status | Outstanding evidence |
 |---|---|---|---|---|---|---|---|---|
 | V2-HMI-001 | The console provides the listed functions | D, T | E2, E6 | SIM; IP for E6 | Each listed function is demonstrated from the console against the simulators | None | NI / NV | All |
-| V2-HMI-002 | Supervision needs an explicit action, a heartbeat and attention confirmation | T | E2 | SIM; P-HMI-01, -02; OQ-02 | A session exists only after the explicit action; an SSH session or an RViz window never creates one | None | NI / NV | All |
+| V2-HMI-002 | Supervision needs an explicit action from the workstation and a live connection | T | E2 | SIM; P-HMI-01 | A session exists only after the explicit action; an SSH session, an RViz window or a Foxglove session never creates one; no attention input is required (SC-16 for the background-page heartbeat) | None | NI / NV | All |
 | V2-HMI-003 | The software stop is always available and correctly labelled | D, I | E2 | — | The control is present and enabled in every console state, with the specified label | None | NI / NV | All |
 | V2-HMI-004 | Motion-status distinctions, battery validity and link states are shown separately | D, I | E2 | — | Each item of §25.3 has its own indicator | None | NI / NV | All |
 | V2-HMI-005 | Re-authorization is an explicit sequence | T, D | E2 | SIM | A request before clearing is refused; the full sequence succeeds | None | NI / NV | All |
@@ -6618,7 +7146,7 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | V2-OPS-007 | Time-outs are monotonic; records are UTC | I, T | E1, E2 | — | A wall-clock step of one hour during a run changes no time-out behaviour | None | PI / NV | All |
 | V2-OPS-008 | Shutdown is orderly and claims nothing about physical power | T | E2 | SIM | The sequence runs in order; no text makes a claim about the physical power state | None | NI / NV | All |
 | V2-OPS-009 | Restarted motion-chain processes are inhibited | T | E2 | SIM | Kill and restart of each motion-chain process gives the inhibited state, latched where §23.7 says so | None | NI / NV | All |
-| V2-OPS-010 | DDS peers are static, multicast is off, addresses are untracked | I | E1 | OQ-04 | The tracked DDS configuration has no site address; multicast is disabled | None. Existing content conflicts (IG-071) | PI / NV | Inspection after the change |
+| V2-OPS-010 | DDS peers are static and multicast is off; no secrets tracked | I | E1 | — | Peers come from the site configuration; multicast is disabled; no credential or key is tracked | Existing static-peer configuration [IMP] | PI / NV | Inspection |
 | V2-OPS-011 | Resources are measured on the targets against budgets | T | E6 | IP; P-TIM-03 | CPU, memory, storage, latency and bandwidth recorded per process against §28.3; reserves at least as allocated | None | NI / NV | All |
 | V2-OPS-012 | After power loss the database recovers and the system starts inhibited | T | E2 | — | Abrupt termination: database recovers, interruption recorded, start inhibited | None | NI / NV | All |
 | V2-OPS-013 | Health changes are recorded, with periodic snapshots | T | E2 | SIM; P-DAT-07 | Each status change gives one health event; a snapshot every 60 s [PRV] | None | NI / NV | All |
@@ -6648,8 +7176,9 @@ verification — 200 NV, 17 AN, 7 HD. **No requirement is verified.**
 | DT-THM-01 [HIS] **fail** | Bench: existing absolute-threshold method; hot-object target | The existing method gave 7.84 % false positives on an empty scene | Anything about the proposed contrast method |
 | UT-AUD-01 [HIS] **fail** | Bench: XVF3800 at the bench gain | Clipping occurred (0.785 % of samples on speech; impulses above the 0.1 % criterion) | A usable gain setting |
 | DT-AUD-01 [HIS] smoke; DT-AUD-02 deferred | Bench: one bark, existing classifier and model file (identity not recorded) | One bark produced two consecutive positive windows with different top classes | Detection performance; episode behaviour |
-| Battery divider bench [HIS, issue #44] | Sensor Nano on a bench host | Resistances measured; a candidate ratio 5.7012 and reference 4.573 V on that host | The reference on the Jetson port (VO-23); in-system accuracy |
-| Fail-open battery test [HIS] **fail** | Existing mission node | The existing low-battery path fails open | — |
+| Battery divider and UT-BAT-01 points [HIS, OWN; issue #44 and the recovered bench records, §15.2] | Sensor Nano on the bench host; run-time constants apparently k = 5.7012 and V<sub>ref</sub> = 4.650 V (inferred from the recorded points) | Resistances measured (ratio 5.7012); measured rail ≈ 4.650 V; five-point error against a DMM: mean +0.187 V (+1.7 %), maximum 0.223 V, RMSE 0.188 V; an inferred effective reference ≈ 4.573 V | The reference on the Jetson port (VO-23); in-system accuracy; acceptance (the provisional bench criteria of 0.20 V maximum and 0.15 V RMSE were not met). The **+15.1 %** figure is a prediction for the nominal constants, not a measured error |
+| UT-BAT-02 [OWN, reported] | Bench host, existing mission node | Owner-reported: a low-voltage condition propagated to `SAFE` (≈ 52.55 ms reported); raw records not in the repository | Independent confirmation; behaviour with the V2 monitor |
+| UT-BAT-02B [HIS] **fail** | Existing mission controller, injected voltages, no hardware | At exactly 10.5000 V the controller does not enter `SAFE` (strict comparison, BLK-05); 10.5001 V and 10.4999 V behave as required | Any V2 behaviour; any motion effect (`SAFE` is a label, §22.2). The fail-open handling of missing data is a code-inspection finding (§15.2), not a result of this test |
 | Motor and encoder tests [HIS] | Firmware `d3224f0` with the **previous** J4 harness | Behaviour of that configuration | Anything about the rewired harness (HF-03) or the installed firmware (VO-01) |
 
 Use of the historical sensor results in this design: they set expectations for rates and noise
@@ -6667,16 +7196,19 @@ now or must come from characterization.
 | Encoder signs and calibration | SVO-MOB-016, -003; VO-06, VO-07 | E2 for the gating logic; E5 for the physical record | That no closed-loop command is possible without the record; then, on hardware, wheel identity, direction per command sign, count sign, counts per revolution | Gating: binary. Physical values: from VO-06 and VO-07, with an acceptance procedure defined by the Integration Plan |
 | Serial parser validity | SVO-MOB-011, -012; SVO-PWR-006; SVO-IF-008 | E1, E2 | Every documented reply and record form; every malformed form (truncation, bad CRC, wrong length, interleaving, text lines) | Binary: each malformed input rejected and counted; no exception; no value published from a rejected record |
 | Battery source ownership | SVO-PWR-001, -002; SVO-MOB-018 | E1, E2 | Publisher count; inputs of the battery monitor; absence of battery code in the motor driver | Binary |
-| Measurement uncertainty and stale data | SVO-PWR-003, -004, -006, -010 | E1, E2; E5 for accuracy | Validity state sequence under injected faults; conversion arithmetic; on hardware, reading against a reference meter | Logic: binary. Accuracy: ±0.15 V is the AN-06 estimate with an in-situ reference; the accepted figure follows VO-23 |
+| Measurement uncertainty and stale data | SVO-PWR-003, -004, -006, -009, -010, -013 | E1, E2; E5 for accuracy | Validity state sequence under injected faults; response to loss of validity (no grace); refusal of manual and mission motion when uncalibrated; conversion arithmetic; on hardware, reading against a reference meter | Logic: binary. Accuracy: ±0.15 V is the AN-06 estimate with an in-situ reference; the historical error (≈ 0.19 V, 1.7 %) did not meet the bench criteria; the accepted figure follows VO-23 |
+| Physical qualification gating | SVO-SAF-022, -023; SVO-MOB-016 | E1, E2 | Refusal of each operational mode for each missing or mismatched PQR element; commissioning tool refusal without an activity authorization | Binary |
 | Command gating | SVO-MOB-009; SVO-SAF-003, -006, -017 | E2 | Serial trace for every combination of lease state and source selection | Binary: no non-zero motor command outside a valid lease |
-| Authorization expiration | SVO-SAF-004, -005, -019; SVO-MOB-010 | E2; E6 for timing | Time from the triggering event to a zero command on the serial line, per layer | AN-08 bounds [PRV], confirmed or revised with measured jitter |
-| Operator supervision loss | SVO-SAF-009; SVO-HMI-002, -008 | E2; E6 | Time from heartbeat stop to zero command and latch; behaviour on page close, network loss, missed attention confirmation | 2.17 s [PRV] from AN-08; depends on OQ-02 |
+| Authorization expiration | SVO-SAF-004, -005, -019; SVO-MOB-010 | E2; E6 for timing | Time from the triggering event to a zero command on the serial line, per layer; separately, firmware acknowledgement, measured wheel cessation and (E6) physical cessation | AN-08 conditional estimates [PRV], confirmed or revised with measured jitter; not stopping times |
+| Operator supervision loss | SVO-SAF-009; SVO-HMI-002, -008 | E2; E6 | Time from heartbeat stop to zero command and latch; behaviour on page close and network loss; heartbeat delivery with the console in the background on the MacBook Pro (SC-16); no resumption on reconnection | 2.17 s [PRV] from AN-08 (OQ-02 resolved: connectivity only) |
 | Fault latching | SVO-SAF-007, -010; SVO-OPS-004 | E2 | For each class A code: latch set, persistence across supervisor restart, refusal to clear while the cause persists | Binary |
-| Mission cancellation | SVO-MSN-012, -013 | E2, E3; E6 | Cancellation from every state; every row of the race table; stop confirmation time | Binary for logic; 3 s [PRV] for stop confirmation |
+| Mission cancellation | SVO-MSN-012, -013 | E2, E3; E6 | Cancellation from every state; order of revocation before the Nav2 cancel; behaviour with Nav2 unresponsive; every row of the race table; stop confirmation time | Binary for logic; 3 s [PRV] for stop confirmation |
+| Degraded-operation policy | SVO-SAF-020, -021; SVO-OPS-003 | E2 | Each row of the PC-08 table of §29.3 by fault injection during a mission | Binary: the specified outcome and authorization state |
+| Override expiry | SVO-CFG-012 | E1, E2 | Expiry mid-mission | Binary |
 | Sequential search ordering | SVO-MSN-005, -018 | E2, E3 | Order of goals sent, with and without acoustic, thermal and last-known inputs | Binary: identical order |
 | Bounded recovery | SVO-NAV-009, -015; SVO-MSN-011 | E3 | Retries per goal, attempts per waypoint, absence of reverse motion, outcome after consecutive skips | Binary against the configured budgets |
 | Observation-driven repositioning | SVO-MSN-006 to -010; SVO-SYS-007 | E1, E3; E7 | Motion during adequate observation (none); number, spacing and trigger of repositionings; distance of every goal to the dog estimate | Binary against the budgets and the minimum standoff [PRV] |
-| Small-animal obstacle coverage | SVO-NAV-013 | E1 (geometry); E5 and E6 for confirmation | The blind regions of AN-11 against measurements with objects of known height at known positions; presence of restrictions R-1 to R-6 | Geometry: the AN-11 values within measurement tolerance. No protection criterion is proposed, because none is claimed |
+| Small-animal obstacle coverage | SVO-NAV-013 | E1 (geometry); E5 and E6 for confirmation | The blind regions of AN-11 against measurements with objects of known height at known positions; presence of restrictions R-1 to R-7; keep-out removal at expiry (explicit empty update) | Geometry: the AN-11 values within measurement tolerance. No protection criterion is proposed, because none is claimed |
 | RGB dog detection precision and recall | SVO-PER-001; SVO-COG-003 | E4 with labelled data from E5 | Per-frame precision and recall by range band and pose; rate of false confirmed presence per hour of valid observation; time to confirmation | **No numerical target is proposed.** No evidence exists for this detector on this dog in this home. The target is set after the first labelled data set, as a trade between missed observation and false records |
 | Dog localization uncertainty | SVO-PER-005; SVO-COG-016 | E5; E4 | Range and bearing error against a surveyed target position at 1 to 3 m, stationary robot; then on a dog-like target | The AN-13 model is the proposed bound [DER]; it is accepted or revised from the data |
 | Thermal candidate and association performance | SVO-PER-011; SVO-COG-005 | E4; E5 | Candidate rate on an empty scene; candidate presence and bearing error on a warm target by range; share of detections that are evaluable; corroboration rate when the dog is present and visible | Geometry: bearing within the AN-14 gate. Rates: no target proposed; corroboration is supporting evidence only and gates nothing |
@@ -6691,8 +7223,9 @@ now or must come from characterization.
 
 **End-to-end mission validation scenario MV-01 (defined, not executed).** Approval of this document
 does not authorize it. It presupposes an approved Integration Plan, the applicable DD-01
-prerequisites, completed subsystem objectives, accepted calibration, a mapped home with validated
-routes, and a supervising operator throughout.
+prerequisites, a PQR that authorizes `MISSION` with environmental restrictions permitting the
+scenario, completed subsystem objectives, accepted calibration, a mapped home with validated
+routes, and the owner nearby throughout.
 
 | Step | Activity | What it demonstrates | Pass criterion |
 |---|---|---|---|
@@ -6704,8 +7237,8 @@ routes, and a supervising operator throughout.
 | 6 | Search with the dog at a later waypoint; during observation the dog moves so that framing becomes inadequate | Sequential search; observation; one repositioning | Waypoints visited in order; `COMPLETED_FOUND`; at most the budgeted repositionings, each with a recorded reason |
 | 7 | Search with the dog not on the route | Exhaustion | `COMPLETED_NOT_FOUND`, reported as not found on the route, not as absent |
 | 8 | Operator cancels during a navigation leg | Cancellation | Stop confirmed within the stated time; `CANCELED_BY_OPERATOR` |
-| 9 | The console page is closed during a navigation leg | Supervision loss | Stop and latch within the stated time; no motion until the re-authorization sequence |
-| 10 | The Pi link is interrupted during a mission | Degraded operation | Mission continues; thermal and acoustic unavailable; spool drains afterwards; losses accounted |
+| 9 | The MacBook Pro's connection is interrupted during a navigation leg (for example Wi-Fi off) | Supervision loss | Stop and latch within the stated time; no motion on reconnection until the re-authorization sequence |
+| 10 | The Pi link is interrupted during a mission | Degraded operation (PC-08) | Mission ends in an orderly way, `ABORTED_SYSTEM_FAILURE` (reason Pi link lost), no latch; Pi-side sensing continues; spool drains afterwards; losses accounted; a new mission is possible after the link returns and a new request |
 | 11 | Naturally occurring barking and household noise during monitoring | Acoustic episodes without provocation | Episodes and loud-noise events recorded with attribution limits. The dog is not provoked and no sound is played to it |
 | 12 | Daily report generated after local midnight | Reporting | Report sections complete; durations and counts agree with the observer's annotated timeline within the tolerance set beforehand; every reported gap corresponds to a real one |
 | 13 | Audit | Privacy and integrity | No raw audio, image or thermal frame stored; every record carries a configuration identity; no motion command in the serial trace outside a valid lease |
@@ -6719,19 +7252,19 @@ has the same structure.
 ```mermaid
 flowchart LR
   subgraph C1["Chain from an owner decision"]
-    D1["V2D-AD-05<br/>supervised operation"] --> S1["V2-SYS-009<br/>motion only with a session"]
-    S1 --> R1["V2-SAF-009<br/>heartbeat loss inhibits and latches"]
+    D1["V2D-AD-05<br/>supervised operation;<br/>OQ-02 connectivity contract"] --> S1["V2-SYS-009<br/>motion only with a live<br/>workstation connection"]
+    S1 --> R1["V2-SAF-009<br/>connection loss inhibits and latches"]
     S1 --> R2["V2-HMI-002<br/>explicit supervision"]
-    R1 --> A1["Allocation<br/>safety_supervisor, operator_gateway<br/>IF-ROS-21, IF-ROS-22<br/>P-HMI-01, P-HMI-02, AN-08"]
+    R1 --> A1["Allocation<br/>safety_supervisor, operator_gateway<br/>IF-ROS-21, IF-ROS-22<br/>P-HMI-01, AN-08"]
     R2 --> A1
     A1 --> V1["SVO-SAF-009, SVO-HMI-002<br/>E2 fault injection, E6 timing"]
     A1 --> G1["Gap IG-067<br/>no supervision session today"]
   end
   subgraph C2["Chain from a hardware finding"]
-    H1["HF-03, VO-06, DD-01<br/>direction and sign unverified"] --> R3["V2-MOB-016<br/>refuse non-zero m without the record"]
-    R3 --> A2["Allocation<br/>motor_nano_driver, resolved configuration<br/>P-MOB-04, condition C6"]
-    A2 --> V2["SVO-MOB-016<br/>E2 gating test"]
-    A2 --> G2["Gap IG-006, IG-098<br/>no gating, no acceptance record"]
+    H1["HF-03, VO-06, DD-01<br/>direction and sign unverified"] --> R3["V2-MOB-016, V2-SAF-022<br/>refuse non-zero m without<br/>the PQR qualification"]
+    R3 --> A2["Allocation<br/>motor_nano_driver, resolver, PQR<br/>P-MOB-04, condition C6"]
+    A2 --> V2["SVO-MOB-016, SVO-SAF-022<br/>E2 gating test"]
+    A2 --> G2["Gap IG-006, IG-098, IG-116<br/>no gating, no acceptance record, no PQR"]
     V2 -.-> P2["Physical record itself: VO-06<br/>Integration Plan, not this document"]
   end
 ```
@@ -6762,14 +7295,14 @@ outcome, by keeping the affected function disabled, parameterized or flagged.
 |---|---|---|---|---|
 | HF-01 | RevB firmware applies; the installed build is unrecorded; generic pin commands can drive bridge inputs | Firmware identity reported *not established*; protocol role check; command whitelist; raw-PWM and gain commands only in the commissioning tool | V2-MOB-008, -017; V2-SAF-018; V2-DEP-005 | §12.2, §12.3, §30.5 |
 | HF-02 | PID frame 33 ms; integer counts per frame; auto-stop 500 ms | Conversion with the firmware frame period; quantization and dead band handled and reported; driver cycle and freshness below the auto-stop; time-out ordering checked by the resolver | V2-MOB-002, -005, -010; V2-SAF-019 | §13.6, §23.8, §26.4 |
-| HF-03 | Wheel identity, direction and encoder sign unverified with the corrected J4 harness | No sign parameter changed; closed-loop commands refused until an accepted record exists | V2-MOB-016; V2-SAF-006 | §13, §23.4 |
+| HF-03 | Wheel identity, direction and encoder sign unverified with the corrected J4 harness | No sign parameter changed; non-zero closed-loop commands refused until the PQR records the VO-06 qualification | V2-MOB-016; V2-SAF-006, -022 | §13, §23.4, §23.9 |
 | HF-04 | Speed zero is a brake | The software stop is `m 0 0`; described as braking by command, not as removal of power | V2-SAF-014 | §23.5 |
 | HF-05 | 2000 counts per revolution is historical | N is a calibration parameter; nominal until accepted; odometry marked accordingly | V2-MOB-003; V2-CFG-007 | §13.8, §26.7 |
 | HF-06 | Opening the Motor Nano port resets it; inputs undriven meanwhile | One open per driver lifetime; boot wait; inhibited until verified; device lock; no claim about the reset interval | V2-MOB-006; V2-DEP-008 | §12.2, §13, §29.5 |
 | HF-07 | Two CH340 devices on the Jetson may be indistinguishable | Role names by physical port path **and** protocol role verification by each driver; a role fault latches | V2-MOB-007; V2-DEP-010 | §12.2, §30.4 |
 | HF-08 | Motor Nano A0 unconnected | Motor Nano battery path removed; the driver has no battery function | V2-MOB-018; V2-PWR-001 | §13, §15 |
 | HF-09 | Sensor Nano is the sole battery source; `B` is a raw count referenced to AVcc | One battery publisher on the Jetson; ratio and reference are calibration parameters | V2-PWR-001, -002, -003 | §14, §15 |
-| HF-10 | Nominal constants over-read by about 15.1 %; thresholds not approved | No inherited threshold; state marked uncalibrated; thresholds by the AN-07 method | V2-PWR-003, -007 | §15.4, §15.6 |
+| HF-10 | The nominal constants would over-read by a **predicted** ≈ 15.1 % on the characterized hardware (hypothetical, not measured); the measured historical error with bench constants was ≈ 0.19 V (≈ 1.7 %); thresholds not approved. The hardware design's wording about the 4.573 V figure is the subject of the proposed erratum ERR-HW-02 (§36.6) | No inherited threshold; state marked uncalibrated; **no operational motion, manual included, without accepted calibration**; thresholds by the AN-07 method | V2-PWR-003, -007, -013 | §15.2, §15.4, §15.6 |
 | HF-10a | Some measurement faults are undetectable in software | The detectable checks are implemented; no claim of complete detection; residual risk stated | V2-PWR-006 | §15.5 |
 | HF-10b | The divider can drive A0 while the Sensor Nano is unpowered | Readings in the settling time and in partial-power conditions are invalid; software sequencing is not presented as protection | V2-PWR-010; V2-OPS-008 | §15, §29.5 |
 | HF-11 | Pack voltage only | No per-cell values; no state of charge | V2-PWR-005 | §15 |
@@ -6798,7 +7331,7 @@ so that the disposition is complete.
 | VO-03 | PCB inspection and harness continuity | None | — |
 | VO-04 | Encoder connector mapping | None directly; precedes VO-06 | — |
 | VO-05 | Distribution wiring | None | — |
-| VO-06 | Wheel identity, direction, encoder sign, negative feedback | The sign record of `P-MOB-04`; authorization condition | **No non-zero closed-loop command** (V2-MOB-016) |
+| VO-06 | Wheel identity, direction, encoder sign, negative feedback | Recorded in the PQR; condition C6; performed under a commissioning activity authorization (§23.10) | **No non-zero closed-loop command** (V2-MOB-016) |
 | VO-07 | Encoder counts per revolution | `P-MOB-03` through accepted calibration | Odometry scale nominal; localization and envelope evidence provisional |
 | VO-08 | Motor suppression capacitors | None directly; serial error counters will show noise effects | — |
 | VO-09 | Motor current, L298N drop and temperature | Informs envelopes and duty; no software protection is claimed | Envelopes provisional |
@@ -6815,13 +7348,13 @@ so that the disposition is complete.
 | VO-20 | Power per scenario | Input to AN-07 and AN-17; mission duration budget | `P-MSN-01` provisional |
 | VO-21 | Endurance | Mission duration budget | as above |
 | VO-22 | Ground offsets | Battery measurement uncertainty (AN-06) | Battery state uncalibrated |
-| VO-23 | ADC reference on the Jetson port and divider calibration | `P-PWR-01`, `P-PWR-02` through accepted calibration | Battery state uncalibrated; missions refused (V2-PWR-003) |
+| VO-23 | ADC reference on the Jetson port and divider calibration | `P-PWR-01`, `P-PWR-02` through accepted calibration; PQR power-system qualification | Battery state uncalibrated; **all operational motion refused**, manual included (V2-PWR-003, -013) |
 | VO-24 | Sensor Nano partial-power behaviour and sequencing | Settling-time invalidation; shutdown text; no protection claim | No software sequencing is treated as safe |
 | VO-25 | IMU orientation | Accepted orientation record enables the optional IMU input | IMU not fused |
 | VO-26 | Pi I²C loading | Thermal bus speed is a deployment parameter | `P-THM-08` provisional |
 | VO-27 | ReSpeaker variant | Channel selection and control interface | `P-AUD-08` provisional |
 | VO-28 | Sensor Nano location, masses, antenna clearance | None for software; CAD review | — |
-| VO-29 | DD-01 motor safety functions | None is designed or assumed here (§23.9) | The software stop remains the only motor-specific stop; all DD-01 prerequisites remain |
+| VO-29 | DD-01 motor safety functions | None is designed or assumed here (§23.9). Their status is recorded in the PQR, which restricts the modes it authorizes accordingly | The software stop remains the only motor-specific stop; all DD-01 prerequisites remain |
 
 ### 33.3 DD-01 prerequisites
 
@@ -6829,11 +7362,12 @@ so that the disposition is complete.
 |---|---|
 | Independent motor-power isolation method before powered motor commissioning | Not designed, not selected and not substituted. The software has no interface to such a function. If one is later installed with a feedback signal, the status item "motor-power availability" has a defined place for it (§23.9) |
 | Defined safe start-up and reset behaviour before powered motor operation | Not established by software. The driver's open-once policy and boot wait reduce how often the undefined interval occurs; they do not define it |
-| Direction and encoder-sign verification before closed-loop operation | Enforced as a software gate (V2-MOB-016); the verification itself is physical (VO-06) |
+| Direction and encoder-sign verification before closed-loop operation | Enforced as a software gate through the PQR (V2-MOB-016, V2-SAF-022); the verification itself is physical (VO-06) |
 | Power-protection suitability before battery-powered tests | No software relation |
 | Other distribution components | No software relation |
 | Sensor Nano partial-power evaluation and arrangement | Readings invalidated in the conditions software can recognize; nothing more is claimed |
 | Qualified emergency stopping capability before unrestricted autonomous operation | Not provided. V2 initial acceptance is supervised operation only (V2D-AD-05); this design proposes no unrestricted autonomous mode |
+| Every prerequisite, for every powered activity | Recorded, satisfied or not, in the PQR (operational modes) or in the restrictions of a commissioning activity authorization; never inferred by software and never deferred beyond the activity that requires it |
 
 Connector handling (J5, J6 and the battery connectors) appears in no software procedure, state or
 operator text as a control or a response. The Figure 18 erratum is recorded in §3.3 and §36.6.
@@ -6843,7 +7377,7 @@ operator text as a control or a response. The Figure 18 erratum is recorded in �
 | Item | Software disposition |
 |---|---|
 | CAD baseline tag `billiebot-cad-ros-baseline-v1.0.0` | Geometry, frames and footprint are taken from it unchanged; its identity is part of the runtime identity |
-| 18 protected files, `ebr-strict` | Unchanged by this document. The design reaches calibrated values through generated overlays (§26.4). Changes that implementation will need in five Tier 2 files require the governance action of OQ-05 |
+| 18 protected files, `ebr-strict` | Unchanged by this document. The design reaches calibrated values through generated overlays (§26.4). Under the owner's hybrid governance decision (OQ-05) implementation supersedes the five affected Tier 2 files by new files where practical; any change to a protected file needs explicit authorization and the geometry, configuration and equivalence checks |
 | Option C+ layers | Become the run-time resolution of §26.4; precedence unchanged; in-file slots stay null |
 | Nominal r 0.034 m, b 0.310 m | Used as nominal values with status; never called calibrated |
 
@@ -6878,7 +7412,7 @@ and no existing component is carried forward merely because it exists.
 | Sensor Nano bench bridge and protocol parser | Refactor | Parser, CRC, reader thread, queue, message shape | Nominal conversion, bench topics, second battery publisher | `sensor_nano_driver` + protocol library in `billiebot_base` | IG-013 to IG-017 |
 | — | Add | — | — | `battery_monitor`, `motion_arbiter`, `safety_supervisor` (`billiebot_safety`) | IG-019, IG-021 to IG-024, IG-083 to IG-088 |
 | Nav2, AMCL, SLAM Toolbox, EKF configuration | Refactor | Stack selection, CAD footprint, costmap structure, planner and controller choice | Velocity path, limits, recovery behaviours, forced initial pose, pose fusion, autostart assumptions | `billiebot_navigation` with generated overlays | IG-026 to IG-040 |
-| Tracked map and placeholder waypoints | Remove from the repository (owner decision) | — | — | Site configuration | IG-036, IG-070 |
+| Tracked map and placeholder waypoints | Map: **Retain** in the repository (owner decision OQ-04: residential maps accepted); placeholder waypoints: Remove from operational use | Map file | Placeholder waypoints | Site configuration (may be tracked) | IG-036 |
 | `oakd_dog_detector` | Redesign | Device pipeline construction; class filter; start-up failure exit | Stamps, per-detection messages, presence flag, zero coordinates, mock, blocking read | `oakd_detector` (`billiebot_perception_rgbd`) | IG-041 to IG-047 |
 | `dog_locator` | Remove | — | Function moves into the estimator | `dog_state_estimator` | IG-045 |
 | `thermal_node` | Redesign | Sensor access through the existing library; frame timing | Pooled centroid, absolute thresholds, image topic, silent failure, mock | `thermal_camera` (`billiebot_perception_thermal`) | IG-048 to IG-051 |
@@ -6893,10 +7427,10 @@ and no existing component is carried forward merely because it exists.
 | `approach_dog_server`, `retreat_server` | Remove | — | All | Observation-pose selection inside `mission_manager`; no retreat | IG-077, IG-078 |
 | `speak_server`, `dispense_treat_server` | Exclude | — | All | — | IG-080 |
 | Behaviour-tree library and tree | Remove | — | All | — | IG-079 |
-| `billiebot_bringup` | Split | Launch structure per function; DDS configuration structure; lidar configuration | Cross-host dependency; mock arguments; committed addresses; legacy device rule | `billiebot_bringup_jetson`, `billiebot_bringup_pi` | IG-040, IG-071, IG-102, IG-105, IG-109 |
-| — | Add | — | — | `billiebot_common` (resolver, node status, record forwarder, host monitor), `billiebot_operator`, `billiebot_sim` | IG-066, IG-067, IG-097, IG-100, IG-106, IG-110, IG-114, IG-115 |
-| `billiebot_sensor_tests` | Refactor | Characterization launches, scoring tools, test registry | Own Sensor Nano bridge; dependencies on operational packages | Commissioning tools | IG-111 |
-| `billiebot_tests` | Refactor | Test structure | Tests of retired interfaces | Integration tier against the simulators | IG-112 |
+| `billiebot_bringup` | Split | Launch structure per function; DDS configuration structure; lidar configuration; site addresses (may stay tracked, OQ-04) | Cross-host dependency; mock arguments; legacy device rule | `billiebot_bringup_jetson`, `billiebot_bringup_pi` | IG-040, IG-102, IG-105, IG-109 |
+| — | Add | — | — | `billiebot_common` (resolver, PQR check, node status, record forwarder, host monitor), `billiebot_operator`, `billiebot_sim` | IG-066, IG-067, IG-097, IG-100, IG-106, IG-110, IG-114, IG-115, IG-116 |
+| `billiebot_sensor_tests` | Split and refactor | Characterization launches, scoring tools, test registry | Own Sensor Nano bridge; dependencies on operational packages of the other host | `billiebot_sensor_tests_jetson`, `billiebot_sensor_tests_pi` (TS-15): commissioning tools under activity authorizations | IG-111, IG-116 |
+| `billiebot_tests` | Refactor | Test structure | Tests of retired interfaces; dependencies on the bring-up packages | Integration tier against the simulators | IG-112 |
 | Motor Nano firmware RevB | Retain | Protocol, PID, auto-stop | — (proposed future changes in §12.5 are not authorized) | unchanged | IG-106 (identity) |
 | Sensor Nano firmware | Retain | Record protocol | — | unchanged | IG-106 |
 | `tools/kinematics`, `tools/calibration` | Refactor | Algorithms and tests | Stand-alone status | Libraries used at run time | IG-003, IG-097 |
@@ -6964,8 +7498,10 @@ port is opened with no boot wait or role check (IG-006); odometry and the fused 
 covariance (IG-010, IG-026); navigation recovery includes autonomous reversing (IG-034); nothing
 accounts for objects below the scan plane (IG-039); the authoritative dog state is computed on the
 Pi (IG-058); no operator console, supervision session or access control exists (IG-066, IG-067);
-the calibration layers have no run-time integration (IG-097); a residential map, network peer
-addresses and a personal path are tracked in the public repository (IG-070 to IG-072).
+the calibration layers have no run-time integration (IG-097); a hard-coded personal model path
+makes deployment non-portable (IG-072). (A residential map, network peer addresses and personal
+paths are tracked in the public repository; the owner accepts this, OQ-04, so IG-070 and IG-071 are
+closed by decision.)
 
 ---
 
@@ -7036,7 +7572,7 @@ issue must be carried forward.
 | IG-036 | Navigation | A placeholder waypoint file that no node loads; no route validation | Route loader with validation, in site configuration | `config/patrol_waypoints.yaml`; §17 | V2-NAV-014; V2-CFG-010 |
 | IG-037 | Navigation | Planning through unknown space is allowed | Planning restricted to known free space | `nav2_params.yaml`; §17 | V2-NAV-013, -014 |
 | IG-038 | Navigation | The navigation action accepts goals from any client | The mission manager is the only client; a foreign goal is canceled and latches a fault | `navigation.launch.py`; §17, §23.6 | V2-HMI-007; V2-SAF-006 |
-| IG-039 | Navigation | No account of objects below the scan plane (0.252 m) and no operating restriction | Restrictions R-1 to R-6; dog keep-out; no protection claim | `geometry.yaml`; AN-11 | V2-NAV-013 |
+| IG-039 | Navigation | No account of objects below the scan plane (0.252 m) and no operating restriction | Restrictions R-1 to R-7; dog keep-out with a defined lifecycle; no protection claim | `geometry.yaml`; AN-11 | V2-NAV-013 |
 | IG-040 | Navigation | Lifecycle managers autostart with no readiness contract | Activation is not authorization; readiness per capability | Navigation launch files; §17.8, §29 | V2-OPS-001, -002 |
 | IG-041 | RGB-D | Detections stamped with the publication time | Camera capture time; latency reported separately | `billiebot_perception/oakd_dog_detector.py`; §18.2 | V2-PER-002; V2-IF-002 |
 | IG-042 | RGB-D | No depth validity; an invalid depth is published as (0, 0, 0); no uncertainty | Validity flag and reason; NaN when invalid; uncertainty by the AN-13 model | `oakd_dog_detector.py`; §18.2 | V2-PER-003, -004, -005 |
@@ -7064,12 +7600,12 @@ issue must be carried forward.
 | IG-064 | Cognition | Hysteresis measured from the last change; a declared, unused parameter | Persistence rules of AN-16; no dead configuration | `state_fusion.py`; `cognition.yaml` | V2-COG-008; V2-CFG-009 |
 | IG-065 | Cognition | No tracking, no multiple-detection handling, no motion estimate, no tests | Track life cycle, ambiguity flag, motion classification, deterministic replay tests | `billiebot_cognition` | V2-COG-011, -014 |
 | IG-066 | Operator | No operator console; services and actions open to any client; no manual command source | Local console through `operator_gateway`; session-bound requests; hold-to-run manual source | —; §25.2 | V2-HMI-001, -006 |
-| IG-067 | Operator | No supervision session, heartbeat or attention confirmation | Explicit session with heartbeat and attention confirmation as an authorization condition | —; §25.4 | V2-SYS-009; V2-HMI-002; V2-SAF-009 |
+| IG-067 | Operator | No supervision session or workstation heartbeat | Explicit session with a workstation-connectivity heartbeat as an authorization condition; no attention confirmation (OQ-02) | —; §25.4 | V2-SYS-009; V2-HMI-002; V2-SAF-009 |
 | IG-068 | Operator | Visualization and teleoperation tools can inject goals and velocities | RViz configuration without command tools; no velocity path outside the arbiter | Installation guide; development image | V2-HMI-007 |
 | IG-069 | Reporting | The report server runs inside a ROS node, bound to all interfaces, without restriction | Static read-only access bound to the local interface | `billiebot_cognition/report_server.py`; `cognition.yaml` | V2-DAT-017 |
-| IG-070 | Privacy | A residential map is tracked in the public repository | Maps in untracked site configuration; synthetic examples only | `billiebot_navigation/maps/` (content not reproduced) | V2-DAT-020; EBR-F07 |
-| IG-071 | Privacy | Network peer addresses are committed in the DDS configuration | Addresses in untracked site configuration; tracked template | `billiebot_bringup/config/cyclonedds.xml` (values not reproduced) | V2-OPS-010; EBR-F07 |
-| IG-072 | Privacy | A personal absolute path is committed as the model location | Model location from the profile manifest | `billiebot_perception/config/perception.yaml` (value not reproduced) | V2-DEP-003; EBR-F07 |
+| IG-070 | Privacy | A residential map is tracked in the public repository | **Closed by owner decision OQ-04** (Revision 1): retained; no removal and no history rewrite | `billiebot_navigation/maps/` | OQ-04 |
+| IG-071 | Privacy | Network peer addresses are committed in the DDS configuration | **Closed by owner decision OQ-04** (Revision 1): may stay tracked; secrets are never tracked | `billiebot_bringup/config/cyclonedds.xml` | OQ-04; V2-OPS-010 |
+| IG-072 | Deployment | A personal absolute path is committed as the model location. Accepted in the repository (OQ-04); it remains a **portability** defect | Model location from the profile manifest, so that deployment does not depend on one home directory | `billiebot_perception/config/perception.yaml` | V2-DEP-003 |
 | IG-073 | Mission | No navigation goal is ever sent; the waypoint index never advances | Mission manager executes patrol and search over validated routes | `billiebot_mission/mission_controller.py`; §22.2 | V2-MSN-001, -004, -005 |
 | IG-074 | Mission | `/set_mode` lets any client set any mode, including leaving `SAFE` | Missions only through the action from the gateway, with validation | `mission_controller.py` | V2-MSN-002; V2-HMI-006; V2-SAF-017 |
 | IG-075 | Mission | Mode switching follows a raw per-frame flag with two publishers | Transitions on confirmed presence from the estimator | `mission_controller.py` | V2-MSN-004; V2-COG-003 |
@@ -7089,7 +7625,7 @@ issue must be carried forward.
 | IG-089 | Persistence | Database writes committed inside a subscription callback of the fusion-side logger | One store process with batch ingestion; producers use a forwarder with a spool | `billiebot_cognition/dog_logger.py`; §24.2 | V2-DAT-001, -005 |
 | IG-090 | Persistence | One table of state rows in naive local time, with no identifier, source, schema version or configuration identity | Typed records with an envelope, UTC bounds and schema version | `dog_logger.py` | V2-DAT-002, -003, -009, -019 |
 | IG-091 | Persistence | Snapshots enabled: a zero-byte image file per transition | No image capture in operational profiles | `dog_logger.py`; `cognition.yaml` | V2-SYS-008; V2-DAT-018 |
-| IG-092 | Persistence | Positions always written, (0, 0) when the dog was never seen; rooms from placeholder rectangles in tracked configuration | Positions only when valid; zones from untracked site configuration | `dog_logger.py`; `rooms.yaml` | V2-SYS-006; V2-DAT-020 |
+| IG-092 | Persistence | Positions always written, (0, 0) when the dog was never seen; rooms from placeholder rectangles in package configuration | Positions only when valid; zones from operator-defined site configuration | `dog_logger.py`; `rooms.yaml` | V2-SYS-006; V2-DAT-020 |
 | IG-093 | Reporting | Durations credit each row with the time to the next row (capped at 300 s), across unobserved time | Interval aggregation over recorded validity only | `billiebot_cognition/daily_report.py`; AN-19 | V2-DAT-013 |
 | IG-094 | Reporting | "Bark count" is the number of state rows | Episode count and duration with the attribution limitation | `daily_report.py` | V2-DAT-014 |
 | IG-095 | Reporting | Generation only if a timer fires in one exact minute; ROS dependency; no coverage, quality, mission or version content | Scheduled program with catch-up; required content | `daily_report.py` | V2-DAT-011, -012, -016 |
@@ -7098,8 +7634,8 @@ issue must be carried forward.
 | IG-098 | Configuration | No accepted-calibration file and no acceptance procedure for the V2 parameters | Owner-accepted records for signs, N, r, b, battery constants, boresights, IMU orientation | `hardware/calibration/` (absent); §26.5 | V2-CFG-007; V2-MOB-016; V2-PWR-003 |
 | IG-099 | Configuration | Duplicated physical defaults, unused and unvalidated keys, no schemas | One owner per parameter; schemas; unknown keys are errors | `base_bridge.py`; `base_driver.yaml`; `cognition.yaml`; `perception.yaml` | V2-CFG-002, -004, -009 |
 | IG-100 | Configuration | No configuration identity and no consistency check between consumers | Identity hash reported by every node, compared by the supervisor, stamped on records | —; §26.4 | V2-CFG-004; V2-DEP-004 |
-| IG-101 | Configuration | Site data and mission placeholders live in tracked files; no site-configuration mechanism | Untracked site configuration with tracked schemas and synthetic examples | `patrol_waypoints.yaml`; `rooms.yaml`; `cyclonedds.xml` | V2-CFG-010; V2-OPS-010 |
-| IG-102 | Deployment | One bring-up package depends on every subsystem (Pi closure 9 of 11); one perception package holds Jetson and Pi nodes; cognition, persistence and reporting share a package | Packages split by host and fault boundary (§10.3): Jetson 11, Pi 6 of 18 | `billiebot_bringup/package.xml`; `billiebot_perception/setup.py`; §10.2 | V2-DEP-002 |
+| IG-101 | Configuration | Mission placeholders live in package files; no site-configuration mechanism | A site-configuration layer with schemas (may be tracked, OQ-04); secrets in an untracked local file | `patrol_waypoints.yaml`; `rooms.yaml`; `cyclonedds.xml` | V2-CFG-010; V2-OPS-010 |
+| IG-102 | Deployment | One bring-up package depends on every subsystem (Pi closure 9 of 11); one perception package holds Jetson and Pi nodes; cognition, persistence and reporting share a package | Packages split by host and fault boundary (§10.3): Jetson 11, Pi 6 of 19 | `billiebot_bringup/package.xml`; `billiebot_perception/setup.py`; §10.2 | V2-DEP-002 |
 | IG-103 | Deployment | External Python dependencies are imported and undeclared; no manifests | Profile manifests with versions; declared dependencies | Package manifests; `tools/deployment/README.md` | V2-DEP-003 |
 | IG-104 | Deployment | Model files are outside the repository, without recorded hashes or a controlled location | Assets in the manifest with hashes; identity reported at run time | `perception.yaml`; `audio.yaml` | V2-DEP-003; V2-PER-001, -016 |
 | IG-105 | Deployment | No role-named devices for the two Nanos and no device exclusivity | Device rules by physical port path; advisory locks | `billiebot_bringup/udev/99-billiebot.rules`; §30.4 | V2-DEP-008, -010 |
@@ -7108,11 +7644,12 @@ issue must be carried forward.
 | IG-108 | Operations | No resource measurement and no budget | Budgets of §28.3 and measurement on the targets | —; AN-17 | V2-OPS-011 |
 | IG-109 | Simulation | Mock code inside operational nodes and a mock argument on operational launch files | Mocks only in `billiebot_sim`; no mock option in operational launch | `01_lidar.launch.py`; node sources; §31.1 | V2-SIM-001, -002 |
 | IG-110 | Simulation | No device simulator reproduces firmware timing and fault modes | Simulators for both serial protocols with fault injection | `base_bridge.py` (`MockSerial`); §31.4 | V2-SIM-005 |
-| IG-111 | Verification | The bench suite depends on operational packages and carries its own Sensor Nano bridge | Commissioning tools that use the production drivers, with explicit capture | `billiebot_sensor_tests` | V2-DAT-018; V2-DEP-008 |
+| IG-111 | Verification | The bench suite depends on operational packages of both hosts and carries its own Sensor Nano bridge | Host-specific commissioning tools (`sensor_tests_jetson`, `sensor_tests_pi`, TS-15) that use the production drivers, with explicit capture, under activity authorizations | `billiebot_sensor_tests` | V2-DAT-018; V2-DEP-008 |
 | IG-112 | Verification | No ROS build or integration tier in continuous integration; no replay infrastructure | Build, offline and mocked-integration tiers; replay cases with labelled data | `.github/workflows/`; §31.5 | V2-SIM-004 |
 | IG-113 | Interfaces | Interface definitions lack validity fields and a version; definitions for excluded functions remain | V2 messages of Appendix A; version constant; excluded definitions removed | `billiebot_interfaces`; §11.5, §11.6 | V2-IF-003, -005, -007 |
 | IG-114 | Timing | No clock synchronization or offset check; no consumer enforces a maximum age | Local time synchronization with a measured offset; freshness limits per interface | —; §27 | V2-OPS-006; V2-IF-009 |
 | IG-115 | Operations | No node status, readiness or defined degraded behaviour | Node status, readiness per capability, degraded-operation table | —; §29 | V2-OPS-002, -003, -005 |
+| IG-116 | Safety | Physical qualification is not represented anywhere: no record, no readiness check, no commissioning activity authorization | Versioned owner-accepted physical qualification record matched by the resolver and checked by the supervisor (C6); activity authorizations for the commissioning tools (Revision 1, SR-01) | —; §23.9, §23.10 | V2-SAF-022, -023; V2-MOB-016; V2-PWR-013 |
 
 **Table 35-2 — Gap disposition.**
 
@@ -7139,7 +7676,7 @@ issue must be carried forward.
 | IG-019 | Redesign | D: consumers cannot know which value they read | IG-013, IG-018 | SVO-PWR-002 | #44 | I, V |
 | IG-020 | Remove | D: fabricated measurement | — | SVO-PWR-005 | #44 | I, V |
 | IG-021 | Redesign | S: protection thresholds far below intent | VO-16 to -18, -20, -21, -23 | SVO-PWR-007 | — | I, V, H |
-| IG-022 | Redesign | S: fails open (historical test failed) | — | SVO-PWR-004, -009 | — | I, V |
+| IG-022 | Redesign | S: fails open (code inspection; the historical boundary test also failed) | — | SVO-PWR-004, -009 | — | I, V |
 | IG-023 | Add (`battery_monitor`) | S: low battery has no effect on motion | IG-083 | SVO-PWR-008, -012 | — | I, V |
 | IG-024 | Add | D: records lost at shutdown; false sense of a powered-down robot | VO-24 | SVO-PWR-011 | — | I, V |
 | IG-025 | Refactor | B: wrong authority recorded | IG-097 | SVO-CFG-002 | — | I, V |
@@ -7156,7 +7693,7 @@ issue must be carried forward.
 | IG-036 | Add | F: no routes | IG-035, IG-101 | SVO-NAV-014 | #9 | I, V |
 | IG-037 | Reconfigure | S: paths through unmapped areas | — | SVO-NAV-014 | — | I, V |
 | IG-038 | Add (goal ownership check) | S: motion without a mission | IG-068 | SVO-HMI-007 | — | I, V |
-| IG-039 | Add | S: contact with low objects and a lying dog is not prevented by sensing | OQ-01 | SVO-NAV-013 | #57 | I, V, H |
+| IG-039 | Add | S: contact with low objects and a lying dog is not prevented by sensing | OQ-01 resolved (approximate dimensions); detailed sensing analysis deferred (DFR-03) | SVO-NAV-013 | #57 | I, V, H |
 | IG-040 | Reconfigure | S: start-up reaches a motion-capable state unsupervised | IG-115 | SVO-OPS-001 | — | I, V |
 | IG-041 | Redesign | D: wrong transforms and ages | — | SVO-PER-002 | — | I, V, H |
 | IG-042 | Redesign | D: a dog "at the camera"; false positions in the map | — | SVO-PER-003, -005 | — | I, V, H |
@@ -7184,12 +7721,12 @@ issue must be carried forward.
 | IG-064 | Redesign | D: single-sample state flips | — | SVO-COG-008 | — | I, V |
 | IG-065 | Add | D/V: no basis for motion state; no evidence | — | SVO-COG-011, -014 | — | I, V |
 | IG-066 | Add | F/S: no operator interface; no access control | OQ-02, OQ-03 | SVO-HMI-001, -006 | #51 | I, V |
-| IG-067 | Add | S: motion without supervision | IG-083; OQ-02 | SVO-SAF-009, SVO-HMI-002 | — | I, V |
+| IG-067 | Add | S: motion without supervision | IG-083 | SVO-SAF-009, SVO-HMI-002 | — | I, V |
 | IG-068 | Reconfigure | S: motion from an engineering tool | IG-038 | SVO-HMI-007 | — | I, V |
 | IG-069 | Replace | P: reports exposed on every interface | IG-103 | SVO-DAT-017 | — | I, V |
-| IG-070 | Owner decision (OQ-04) | P: private floor plan is public | OQ-04 | SVO-DAT-020 | — | O, I |
-| IG-071 | Owner decision (OQ-04) | P: home network details are public | OQ-04 | SVO-OPS-010 | — | O, I |
-| IG-072 | Owner decision (OQ-04); refactor | P: personal path is public | OQ-04; IG-104 | SVO-DEP-003 | — | O, I |
+| IG-070 | Closed by owner decision (OQ-04) | — (accepted) | — | — | — | — |
+| IG-071 | Closed by owner decision (OQ-04) | — (accepted) | — | — | — | — |
+| IG-072 | Refactor | B: deployment not portable | IG-104 | SVO-DEP-003 | — | I |
 | IG-073 | Redesign | F: no mission is performed | IG-036 | SVO-MSN-004, -005 | #8, #9 | I, V |
 | IG-074 | Remove; redesign | S: unvalidated mode changes | IG-066 | SVO-MSN-002 | — | I, V |
 | IG-075 | Redesign | D: mode chatter on single frames | IG-044 | SVO-MSN-004 | #14 | I, V |
@@ -7218,7 +7755,7 @@ issue must be carried forward.
 | IG-098 | Add (procedure in the Integration Plan) | S: functions stay disabled until records exist | VO-06, -07, -23, -25 | SVO-CFG-007 | #52 | I, V, H |
 | IG-099 | Refactor | D: consumers can disagree silently | IG-097 | SVO-CFG-004, -009 | #47 | I, V |
 | IG-100 | Add | D: evidence cannot be tied to a configuration | IG-097, IG-106 | SVO-CFG-004 | — | I, V |
-| IG-101 | Add | P/B: private data in the repository; placeholders used as data | OQ-04 | SVO-CFG-010 | — | I, V, O |
+| IG-101 | Add | B/D: placeholders used as data; no site-configuration mechanism | — | SVO-CFG-010 | — | I, V |
 | IG-102 | Split | B: each host carries the other's dependencies | OQ-05 | SVO-DEP-002 | — | I, V |
 | IG-103 | Add | B: a clean target cannot be reproduced | — | SVO-DEP-003 | — | I, V |
 | IG-104 | Add | D: results cannot be tied to a model | — | SVO-DEP-003 | — | I, V |
@@ -7233,6 +7770,7 @@ issue must be carried forward.
 | IG-113 | Refactor | D/B: invalid values travel as numbers | — | SVO-IF-003, -005 | #15 | I, V |
 | IG-114 | Add | D: cross-host times are not comparable | — | SVO-OPS-006, SVO-IF-009 | — | I, V, H |
 | IG-115 | Add | S/D: failures are silent | IG-083 | SVO-OPS-002, -003 | — | I, V |
+| IG-116 | Add | S: motion authorization not connected to physical qualification | IG-083, IG-097, IG-098; VO-01, VO-06, VO-29 | SVO-SAF-022, -023 | — | I, V, H |
 
 ### 35.3 Summary
 
@@ -7249,20 +7787,27 @@ issue must be carried forward.
 | Cognition | 8 | 1 | 8 | — | — | — | 1 |
 | Operator | 3 | 3 | — | 1 | — | — | — |
 | Reporting | 4 | — | 3 | 1 | 1 | — | — |
-| Privacy | 3 | — | — | — | 3 | — | — |
 | Mission | 10 | 4 | 2 | 2 | — | 2 | 1 |
-| Safety | 6 | 6 | — | — | — | — | — |
+| Safety | 7 | 7 | — | — | — | — | — |
 | Persistence | 5 | — | 5 | — | 1 | — | — |
-| Configuration | 5 | 1 | 3 | — | 1 | 1 | — |
-| Deployment | 6 | 1 | 2 | — | — | 3 | — |
+| Configuration | 5 | 1 | 4 | — | — | 1 | — |
+| Deployment | 7 | 1 | 2 | — | — | 4 | — |
 | Operations | 2 | 2 | 1 | — | — | 1 | — |
 | Simulation | 2 | — | 1 | — | — | — | 1 |
 | Verification | 2 | — | — | — | — | 1 | 2 |
 | Interfaces | 1 | — | 1 | — | — | 1 | — |
 | Timing | 1 | — | 1 | — | — | — | — |
-| **Total** | **115** | **40** | **57** | **6** | **7** | **13** | **7** |
+| **Total (open)** | **114** | **41** | **58** | **6** | **3** | **14** | **7** |
 
 A gap can carry more than one impact class, so the class columns do not sum to the gap count.
+Revision 1 changes: IG-116 added (Safety); IG-070 and IG-071 are **closed by owner decision OQ-04**
+and kept in the register for traceability only, so they are not counted; IG-072 is reclassified
+from privacy to deployment portability; IG-101 is no longer a privacy gap. The register now holds
+116 identifiers, 114 open.
+
+**Required work versus deferred refinement.** Every open gap above is a required correction for the
+initial V2 design. The deferred refinements of §36.9 are deliberately **not** entered as gaps; one
+is promoted to a gap only if testing reveals a material problem (§36.9).
 
 ### 35.4 Existing GitHub issues (read-only cross-reference)
 
@@ -7302,14 +7847,15 @@ to the V2 design, as input to Prompt 4. It proposes no change to any issue.
 
 ## 36. Open decisions, provisional parameters and verification obligations
 
-Seven kinds of item are kept apart so that an unresolved number is not mistaken for an unresolved
-design, and an engineering choice is not presented as an owner decision.
+Eight kinds of item are kept apart so that an unresolved number is not mistaken for an unresolved
+design, an engineering choice is not presented as an owner decision, and a deferred refinement is
+not mistaken for a required function or an outstanding physical qualification.
 
 ### 36.1 Owner decisions already approved
 
-The 30 decisions of §3.1, the EBR dispositions of §3.2 and DD-01 (§3.3). **None is reopened.** Both
-architectural preferences (V2D-SA-02, V2D-SA-05) were evaluated by trade study and are followed; no
-departure is proposed.
+The 30 decisions of §3.1, the EBR dispositions of §3.2, DD-01 (§3.3) and the Prompt 3B owner
+dispositions of §3.4. **None is reopened.** Both architectural preferences (V2D-SA-02, V2D-SA-05)
+were evaluated by trade study and are followed; no departure is proposed.
 
 ### 36.2 Technical decisions resolved by engineering analysis
 
@@ -7335,28 +7881,32 @@ or rejected with the document; they are not separate questions for the owner.
 | TD-15 | Existing database not migrated; a new schema starts empty | §24.5 |
 | TD-16 | Role names by physical port path **and** protocol role verification | §12.2, §30.4 |
 
-### 36.3 Proposed design choices awaiting document approval
+### 36.3 Proposed design choices and their Revision 1 dispositions
 
-Choices that go beyond direct engineering consequence, or that shape how the robot is used. They
-are flagged so that the reviewer and the owner see them individually.
+Choices that go beyond direct engineering consequence, or that shape how the robot is used. The
+owner dispositioned each in Prompt 3B (§3.4). The last column separates **owner decisions** (the
+owner directed or accepted the content) from **engineering choices retained by recommendation**
+(the owner retained the proposal without a new trade study; it is approved or rejected with the
+document). No velocity, timing, calibration or sensing value in this table is an approved operating
+limit.
 
-| ID | Proposed choice | Why it is flagged | Alternative |
+| ID | Choice (as revised) | Owner disposition (Prompt 3B) | Classification |
 |---|---|---|---|
-| PC-01 | Operator console as a local web page served from the Jetson (TS-09) | Shapes the operator's equipment and the supervision evidence | Native ROS console on the workstation |
-| PC-02 | Supervision evidenced by a page heartbeat plus an attention confirmation every 120 s; a hidden or closed page ends supervision | Defines what "active supervision" means in software (V2D-AD-05) | Heartbeat only; or a shorter interval (OQ-02) |
-| PC-03 | Console access by a passphrase from site configuration; one controlling session; no DDS security | Residual risk on a trusted home network (AS-08) | Stronger authentication; DDS security |
-| PC-04 | Provisional motion envelopes: normal 0.20 m/s and 0.8 rad/s; near-dog 0.10 m/s and 0.5 rad/s inside 2.0 m; manual 0.15 m/s and 0.6 rad/s | Values set how the robot moves near the dog; lower than the existing limits | Other values after characterization |
-| PC-05 | Observation standoff 2.0 m nominal and 1.5 m minimum; proximity hold at 0.6 m with zero motion, released by distance or by the operator | Defines behaviour close to the dog | Depends on OQ-01 |
-| PC-06 | Operating restrictions R-1 to R-6 in place of any claim of low-obstacle protection (AN-11) | They constrain where and how missions may run | A validated low-obstacle source later |
-| PC-07 | Manual source permitted with an uncalibrated battery measurement, with a console warning; missions refused | Allows placement and calibration before battery calibration exists | Refuse all motion until calibrated |
-| PC-08 | Conservative degraded-operation policy: loss of lidar or RGB-D ends the mission; loss of the Pi link lets an active mission finish and blocks a new one | Trades mission continuity against simplicity | Per-row alternatives in §29.3 |
-| PC-09 | Retention of 180 days with a size cap | Data-keeping policy | OQ-06 |
-| PC-10 | Whine detection and direction of arrival are outside the V2 output set (deferred; optional and off) | Scope clarification within V2D-PD-03 | Enable after validation |
-| PC-11 | Records and reports are kept in UTC with the local zone for presentation; the Jetson is the time reference without Internet time | Affects how reports read after a clock loss | An Internet time source when available |
+| PC-01 | Operator console as a local web page served from the Jetson (TS-09) | Retain as the proposed initial architecture | Engineering choice retained by recommendation |
+| PC-02 | Connectivity-based supervision: a workstation heartbeat (0.5 s; time-out 2.0 s, provisional); no attention confirmation; optional non-blocking reminder ≈ 300 s; connection loss inhibits and latches (§25.4) | Revise to the relaxed supervision contract (OQ-02) | **Owner decision**; numeric values provisional |
+| PC-03 | Lightweight command ownership: one controlling session, passphrase from an untracked file, no DDS security; logical ownership, not enforcement (§23.10) | Retain; defer hardening (DFR-05) | Engineering choice retained by recommendation |
+| PC-04 | Provisional motion envelopes: normal 0.20 m/s and 0.8 rad/s; near-dog 0.10 m/s and 0.5 rad/s inside 2.0 m; manual 0.15 m/s and 0.6 rad/s; clamped by the PQR's qualified envelope | Retain as provisional analytical candidates | Engineering choice retained by recommendation; **not** approved limits |
+| PC-05 | Observation geometry (2.0 m nominal, 1.5 m minimum standoff) and the proximity hold at 0.6 m, with the SR-07 consistency corrections | Retain with the limited corrections | Engineering choice retained by recommendation; provisional geometry, not qualified clearance |
+| PC-06 | Operating restrictions R-1 to R-7 in place of any claim of low-obstacle protection, with Billie's approximate dimensions (AN-11) | Retain; incorporate the dimensions; defer detailed characterization (DFR-03) | Engineering choice retained by recommendation |
+| PC-07 | **No operational motion, manual included, without accepted battery calibration, valid fresh data, established policy and PQR power qualification; no grace time**; commissioning activities under their own authorizations | Revise per the battery calibration and operational motion policy (SR-02). The Revision 0 manual allowance is withdrawn | **Owner decision** |
+| PC-08 | Conservative degraded-operation policy (§29.3): Pi link loss now ends an active mission | Implement the owner-approved policy | **Owner decision** |
+| PC-09 | Structured record retention ≈ 180 days with a size cap | Retain, provisionally accepted (OQ-06) | **Owner decision** (provisional) |
+| PC-10 | Whine detection and direction of arrival outside the V2 output set (deferred; optional and off) | Retain the deferral | Engineering choice retained by recommendation |
+| PC-11 | UTC storage, local-time presentation, the Jetson as time reference, with clock-validity handling | Retain | Engineering choice retained by recommendation |
 
 ### 36.4 Provisional engineering parameters
 
-The complete register is §26.7: 103 parameters, each with its significance, existing or historical
+The complete register is §26.7: 109 parameters, each with its significance, existing or historical
 value, proposed value, change class, outstanding characterization and blocking effect. The owner of
 each group is named in its heading. **No parameter blocks approval of the design.** The parameters
 with the greatest safety or operational consequence are expanded below.
@@ -7368,12 +7918,13 @@ with the greatest safety or operational consequence are expanded below.
 | P-MOB-10, -11 envelope | Maximum wheel and body speeds | Nominal no-load speed 0.463 m/s [APP nominal, UNV] | 0.3 m/s; 1.0 rad/s | 0.25 m/s per wheel; 0.20 m/s; 0.8 rad/s | Envelope file (requalification) | Wheel-speed capability against voltage and load; stopping distance | Commands the wheels cannot track; longer stops | Operation |
 | P-MOB-12 near-dog envelope | Speed near the dog | None | None | 0.10 m/s; 0.5 rad/s; inside 2.0 m | Envelope file | Stopping distance; operating experience | Contact energy and startle near the dog | Operation |
 | P-MOB-07, P-SAF-01, -02 timing | Bound on motion after a lost authorization | Firmware auto-stop 0.5 s [IMP] | 0.5 s host time-out | 0.25 s; 0.10 s; 0.30 s | Safety file (engineering-authorized) | Scheduling jitter on the Jetson | Spurious stops if too tight; longer coast if too loose | Operation |
-| P-HMI-01, -02 supervision | Bound on motion after losing the operator | None | None | 0.5 s and 2.0 s; 120 s and 90 s | Safety file | Heartbeat jitter on the home network; OQ-02 | 0.43 m travelled at 0.20 m/s before the stop (AN-08) | Operation |
-| P-PWR-01, -02 constants | Battery voltage accuracy | Bench: 5.7012 and 4.573 V on another host [HIS] | 6.0 and 5.0 V nominal | To be determined | Accepted calibration | VO-23, VO-22 | Nominal constants over-read by about 15 % | Operation |
+| P-HMI-01 supervision | Bound on motion after losing the workstation connection | None | None | 0.5 s and 2.0 s (first-pass, OQ-02); no attention interval | Safety file | Heartbeat delivery in the background (SC-16); jitter on the home network (SC-12) | ≈ 0.43 m travelled at 0.20 m/s before the zero command (AN-08, conditional estimate) | Operation |
+| P-PWR-01, -02 constants | Battery voltage accuracy | Bench host: k = 5.7012 [OWN]; rail measured 4.650 V; ≈ 4.573 V an inferred effective reference; historical error ≈ + 0.19 V (+ 1.7 %) [OWN, DER] | 6.0 and 5.0 V nominal | To be determined | Accepted calibration | VO-23, VO-22 | With the nominal constants, a **predicted** over-read of ≈ 15 % (hypothetical) | Operation |
+| P-PWR-09 validity response | Motion after the battery measurement becomes invalid | None | 10 s grace (Revision 0, withdrawn) | No grace; ≈ 1.4 s response bound | Safety file | `B`-record gaps (SC-17) | Motion on an unmeasured battery, or nuisance stops | Operation |
 | P-PWR-05 to -07 thresholds | Battery protection | None valid: converter minimums unconfirmed | 10.5 V and 9.9 V | To be determined by AN-07 | Power-policy file (engineering-authorized) | VO-16 to VO-21, VO-23; battery limits | Brown-out of a computer, or over-discharge | Operation |
 | P-NAV-03 localization validity | Gate on autonomous motion | None | None | 0.15 m; 0.15 rad; 2.0 s | Navigation file | Covariance behaviour in the home | Motion while lost, or needless aborts | Operation |
-| P-NAV-06 proximity hold | Zero-motion distance to the dog | None; dog dimensions not provided | None | 0.6 m; release 0.9 m for 3 s | Navigation file | OQ-01; AN-13 | Motion too close to the dog | Operation |
-| P-MSN-10 standoff | Distance kept by observation poses | None | 1.0–1.5 m (approach) | 2.0 m; minimum 1.5 m | Mission bounds | OQ-01; AN-12 trials | Truncated views or approach too close | Operation |
+| P-NAV-06 proximity hold | Zero-motion distance to the dog | Billie's approximate dimensions [OWN] (half-length ≈ 0.31 m) | None | 0.6 m; release 0.9 m for 3 s | Navigation file | Operating experience; DFR-03 | Motion too close to the dog | Operation |
+| P-MSN-10 standoff | Distance kept by observation poses | Billie's approximate dimensions [OWN]; AN-12 [DER] | 1.0–1.5 m (approach) | 2.0 m; minimum 1.5 m | Mission bounds | AN-12 trials | Truncated views or approach too close | Operation |
 | P-PER-07 metric range | Limit of valid positions | Depth resolution analysis (AN-13) [DER] | 5.0 m | 3.0 m | Detector file | Depth noise on a furred target | Position error beyond the motion thresholds | Operation |
 | P-COG-01 confirmation | When presence is asserted | None | Per-frame flag | 3 of 5 frames | Estimator file | False-positive behaviour of the detector | False records, or late detection | Operation |
 | P-COG-05 motion thresholds | Moving versus stationary | AN-16 [DER] | None | AN-16 values | Estimator file | Labelled position series | Wrong activity totals in reports | Operation |
@@ -7396,7 +7947,7 @@ when they are made belongs to the Integration Plan.
 
 | ID | Measurement | Needed for |
 |---|---|---|
-| SC-01 | Scheduling jitter of the driver, arbiter and supervisor cycles on the Jetson under navigation load | AN-08; P-MOB-07; P-SAF-02 |
+| SC-01 | Scheduling jitter of the driver, arbiter and supervisor cycles on the Jetson under navigation load, including lease delivery delay from supervisor to arbiter and driver | AN-08; P-MOB-07; P-SAF-02 |
 | SC-02 | Motor Nano reset and boot duration after the port is opened | P-MOB-09 |
 | SC-03 | Wheel-speed capability and PID tracking against battery voltage and load; stopping distance and time from the envelope speeds | P-MOB-10 to -14; P-SAF-04, -06; P-NAV-08 |
 | SC-04 | Odometry error growth on the home's floor surfaces | P-MOB-17; AN-05 |
@@ -7411,8 +7962,15 @@ when they are made belongs to the Integration Plan.
 | SC-13 | CPU, memory, storage and power per process on both hosts | AN-17; P-TIM-03 |
 | SC-14 | Whether the Jetson keeps time across power cycles | §27.4 |
 | SC-15 | Clean-environment install, build and launch of each profile on its target | §28.2; V2-DEP-006 |
+| SC-16 | Supervision heartbeat on the owner's MacBook Pro with the console window in the background and Foxglove or another application in the foreground: delivery within the connectivity time-out (Revision 1) | P-HMI-01; §25.4 |
+| SC-17 | Sensor Nano `B`-record inter-arrival and gap distribution on the Jetson port, including IMU re-initialization pauses (Revision 1) | P-PWR-03, P-PWR-09 |
 
-### 36.6 ERR-HW-01 — Figure 18 erratum in the hardware design
+### 36.6 Hardware-document errata: ERR-HW-01 and ERR-HW-02
+
+The two errata are separate items with separate authorizations. Neither is applied by this
+document; the approved hardware design is unchanged.
+
+**ERR-HW-01 — Figure 18 erratum.**
 
 | Item | Content |
 |---|---|
@@ -7423,20 +7981,29 @@ when they are made belongs to the Integration Plan.
 | Required action | A separately authorized, narrowly scoped correction of Figure 18 and its caption in the hardware document |
 | Effect on this design | None |
 
-### 36.7 Consequential owner questions
+**ERR-HW-02 — battery reference and conversion-bias wording (Revision 1, proposed).**
 
-These need the owner because they concern the dog, the home, the operator or public content, not
-because several implementations are possible. **None blocks review or approval of the design**; each
-states what happens meanwhile.
+| Item | Content |
+|---|---|
+| Document | Approved V2 Hardware and Electrical Design, Revision 1: the `+5V_LOGIC` discussion (§6), the Sensor Nano pin table, §12.2 to §12.5, SH-09, CP-04 and CP-05, EV-05, EV-06 and EV-09, DX-05, HF-10, the VO-19 and VO-23 texts and Appendix C, wherever ≈ 4.573 V or the + 15.1 % figure appears |
+| Defect | ≈ 4.573 V is called the "characterized" or "measured" AVcc or Sensor Nano ADC reference, and ≈ 4.573–4.8 V a measured logic-supply range. The directly measured rail was ≈ 4.650 V; 4.573 V is an **effective reference inferred** from measured A0 voltages and counts. The + 15.1 % figure is presented without saying that it is a **predicted bias of the nominal constants** on the characterized hardware rather than a measured error; the measured historical error was ≈ + 0.19 V (+ 1.7 %) |
+| Treatment here | Corrected characterization used throughout (§15.2, §26.7, §33.1 HF-10). The hardware document was not edited |
+| Required action | Owner-authorized correction of the listed passages; exact proposed wording is given in the Prompt 3B report. The wording keeps the hardware conclusions (no inherited threshold, calibration required, VO-23) and corrects only the characterization of the evidence |
+| Effect on this design | None beyond the corrected characterization already applied |
 
-| ID | Question | Why it matters | Meanwhile |
+### 36.7 Owner questions — resolved in Revision 1
+
+All six owner questions of Revision 0 were answered in the Prompt 3B assignment (§3.4). None remains
+open.
+
+| ID | Question (Revision 0) | Owner answer | Effect |
 |---|---|---|---|
-| OQ-01 | What are Billie's approximate dimensions (standing height at the back, body length, lying height)? | They set the lower bound of the observation band, the standoff, the proximity radius, and how much of a lying dog is below the lidar plane (AN-11, AN-12, AN-13) | Analyses are parametric; provisional values are conservative |
-| OQ-02 | Is the proposed supervision contract acceptable: operator able to see the robot and reach the console, page open and visible, attention confirmed every 120 s? | It defines "active operator supervision" (V2D-AD-05) in software and bounds motion after the operator is lost | Proposed values stand as provisional |
-| OQ-03 | Which device will be the operator workstation? | The console needs only a browser; the choice affects screen layout and whether RViz is available beside it | Design assumes a browser on the local network (AS-06) |
-| OQ-04 | The public repository tracks a residential map, network peer addresses and a personal file path (IG-070 to IG-072). Should they be removed, and should history be considered? | Lean public repository rule (EBR-F07). Removal changes files outside the scope of this document; history handling is the owner's call | Recorded without reproducing the data; nothing changed |
-| OQ-05 | How should V2 implementation be governed against the CAD baseline guard? Five Tier 2 protected files must change or be superseded (`pi.launch.py`, `14_full_bringup.launch.py`, `perception.launch.py`, `base_driver.yaml`, `nav2_params.yaml`) | Under `ebr-strict` they must stay byte-identical. Options: a controlled change of guard mode or protected inventory for the implementation phase; or new files beside the protected ones with the old ones retired later | The design reaches calibrated values through generated overlays and does not depend on the answer; the package split and launch changes do |
-| OQ-06 | How long should records and reports be kept? | Retention policy and storage sizing | 180 days provisional (PC-09) |
+| OQ-01 | Billie's approximate dimensions | Standing height to back 10 in (254 mm); lying ≈ 5 in (127 mm); body length 16 in (406 mm); width ≈ 6 in (152 mm); nose-to-tail ≈ 24 in (610 mm). Approximate; more accurate values may follow | `P-ENV-01` to `-05`; AN-11, AN-12, AN-13. Not qualified maximum dimensions; standing Billie is not assumed to intersect the 252 mm lidar plane |
+| OQ-02 | Acceptability of the supervision contract | Relaxed connectivity-based contract with the owner nearby; no mandatory attention confirmation; no autonomous hold-to-enable | §25.4; PC-02 |
+| OQ-03 | Operator workstation | The owner's MacBook Pro, sole workstation; console, Foxglove and RViz | AS-06; §25.3 |
+| OQ-04 | Map, network addresses and personal path in the public repository | Accepted; no removal and no history rewrite; secrets never published; the identified files are not modified in Prompt 3B | §26.6; IG-070, -071 closed; IG-072 portability |
+| OQ-05 | Governance of protected operational files | Hybrid: all 18 files unchanged and `ebr-strict` kept during the EBR; in implementation prefer new launch files and overlays where practical, without needless duplication; change a protected file only with explicit authorization under the CAD protection policy and with the geometry, configuration and equivalence checks; keep the historical CAD tag; establish any later V2 operational baseline through a controlled process | §33.4. Implementation dependency: the five Tier 2 files (`pi.launch.py`, `14_full_bringup.launch.py`, `perception.launch.py`, `base_driver.yaml`, `nav2_params.yaml`) are superseded by new files where practical; any that must change needs that authorization |
+| OQ-06 | Record retention | ≈ 180 days of structured records, provisional, with a storage cap; ancillary retention deferred | §24.6; `P-DAT-01`; DFR-08 |
 
 ### 36.8 Design blockers
 
@@ -7447,14 +8014,46 @@ obligations of §33, together with the characterization needs of §36.5. They ar
 integration and qualification, governed by the future Integration Plan, and are deliberately not
 resolved here.
 
-Two matters are raised for the independent reviewer because they bear on approval rather than on
-later work:
+Matters raised for the independent reviewer because they bear on approval rather than on later
+work:
 
-- The original review record that numbered the EBR findings was not available (§3.2). The
-  dispositions used are those stated in the assignment and the corrective-action record. If the
-  original contains further conditions, they are not reflected here.
-- The supervision contract (OQ-02, PC-02) is the element of this design that most directly bounds
-  risk during motion with the as-built hardware. It deserves explicit review.
+- The original review record that numbered the EBR findings is still not available (§3.2). The
+  dispositions used are those stated in the assignments, the corrective-action record and the
+  context recovered with Prompt 3B for Findings #6, #9 and #10. If the original contains further
+  conditions, they are not reflected here.
+- The relaxed supervision contract (OQ-02, PC-02) rests on the owner's operating assumption of
+  nearby supervision; the software verifies connectivity only. Together with the physical
+  qualification record (§23.9), it is the element of this design that most directly bounds risk
+  during motion with the as-built hardware.
+
+### 36.9 Deferred-refinement register
+
+The owner deliberately deferred several review recommendations. This register keeps them visible
+without turning them into requirements or gaps. Four categories are distinguished:
+
+| Category | What it is | Where it is kept | Can it be deferred? |
+|---|---|---|---|
+| Required initial V2 functionality | What the requirements of §7 demand of the first implementation | §7; gaps in §35 | No |
+| Outstanding physical qualification | Measurements, verifications and prerequisites that powered activities depend on | VO-01 to VO-29 and DD-01 (§33); SC-01 to SC-17 (§36.5); the PQR (§23.9) | **Never beyond the physical activity that requires it** |
+| Deferred engineering refinement | An improvement the review recommended; the first-pass design works without it | DFR-01 to DFR-08 below | Yes, until testing shows a material problem |
+| Potential future enhancement | Optional capabilities outside the initial V2 output | DFR-09 below; optional capabilities of V2-SYS-015 | Yes |
+
+| ID | Subject | Category | What the initial V2 design does instead | Promotion trigger |
+|---|---|---|---|---|
+| DFR-01 | Motion-lease freshness and replay hardening: absolute expiry, elaborate epoch management, command-to-lease binding, replay prevention, custom authorization transport | Deferred refinement (SR-04) | Receipt-timed 0.30 s lease with sequence, latest-message semantics and local command freshness; limitations stated (§23.3) | Measured lease delivery delay comparable to the validity, or an observed stale or out-of-order authorization in integration (SC-01) |
+| DFR-02 | Detailed command-timing characterization and optimization: serial transaction scheduling, watchdog architecture, real-time scheduling | Deferred refinement (SR-05). The **measurements** SC-01 and SC-03 are outstanding qualification and are not deferred beyond powered operation | AN-08 conditional estimates; layered time-outs | Measured responses exceeding the estimates materially, or stop confirmation failures |
+| DFR-03 | Comprehensive small-animal sensing: dynamic animal tracking, uncertainty-aware swept volumes, expanded obstacle-detection architecture (including the conditional depth source, TS-10 c) | Deferred refinement (SR-06) | Restrictions R-1 to R-7, keep-out and proximity hold; PQR environmental restrictions; no protection claim (AN-11) | Any operation with Billie free in the area being considered for the PQR; near-miss or contact in trials |
+| DFR-04 | Advanced observation-pose planning: target trajectory estimation, continuous goal optimization, probabilistic clearance, optimized candidate search, uncertainty propagation, target modelling better than the exclusion radius | Deferred refinement (SR-07) | Deterministic bounded selection of §22.7 with fixed goals and no pursuit | High rate of failed or useless repositionings in trials |
+| DFR-05 | Network and DDS security hardening: DDS security, participant authentication, console transport encryption, cryptographic motion authorization | Deferred refinement (SR-09) | Controlled home network, one workstation, logical command ownership, no secrets in the repository (§23.10, §25.3) | A change of network exposure or of the operating assumption AS-08 |
+| DFR-06 | Cross-midnight reporting semantics for acoustic episodes and intervals | Deferred refinement (SR-11) | Episodes counted on their start day with their whole duration; intervals clipped to the day (AN-19) | Reports found misleading in validation |
+| DFR-07 | Expanded data-loss accounting | Deferred refinement (SR-11) | Lost-record accounts, sequence gaps and coverage intervals (§24.7) | Unexplained data gaps in validation |
+| DFR-08 | Retention of reports, spools and quarantined files | Deferred refinement (SR-11) | Records 180 days with a size cap; reports kept independently (§24.6) | Storage pressure on the Pi |
+| DFR-09 | Whine detection; direction of arrival; moving-robot motion classification | Potential future enhancement (PC-10; V2-SYS-015) | Off and outside the V2 output set | Owner request after validation |
+
+A refinement is promoted into required work only through the approved engineering process — a
+requirement change record (§7.18) and a new implementation gap — when testing reveals a material
+problem. A deferred refinement is never a reason to defer an applicable physical prerequisite, and
+none of them is an approval blocker.
 
 ---
 
@@ -7502,6 +8101,8 @@ All at commit `d85090d` on `main`. Line references are given in the AS IMPLEMENT
 | Installation and set-up guide | `docs/md/INSTALLATION_AND_SETUP.md` | Documented, unverified platform statements |
 | CAD geometry validation and change reports | `docs/md/BILLIEBOT_CAD_GEOMETRY_VALIDATION_REPORT.md`, `…_CHANGE_REPORT.md` | [HIS] |
 | Workspace regression and corrective actions | Owner's EBR records; not in the repository | [HIS]; summarized in §32.5 without reproducing the records |
+| Battery characterization: divider resistances, measured rail, UT-BAT-01 points, UT-BAT-02 result | Issue #44 (read only); the owner's recovered notes supplied with Prompt 3B; bench plan §16.3, §16.8, §18.3. The bench-host result directories were not recovered (EBR-00 MI-09) | [HIS], [OWN]; reconciled in §15.2 |
+| Focused recovery search for the conditions of EBR Findings #6, #9 and #10 (Revision 1, 2026-12-06) | Text search of the repository and of the local EBR record folders (EBR-00 output, corrective-actions output, reference documents) for the finding numbers and the cited section numbers | Found: the Corrective Actions Report's carry-forward lists for the three findings and the finding labels in `tools/deployment/` and `tools/kinematics/`. **Not found:** the verbatim review conditions. Result recorded in §3.2 |
 
 ### 37.4 Standards and component documentation
 
@@ -7531,13 +8132,13 @@ named constants in the definition. No definition file is created by this documen
 | `BatteryRaw` | IF-ROS-11 | Mean ADC count; device sequence; device time; stamp source; CRC-valid flag |
 | `SensorNanoStatus` | IF-ROS-12 | Link state; role verification; per-record rates and ages; error counters; last self-check record; reset count |
 | `PowerStatus` | IF-ROS-16 | Validity (unknown, valid, stale, invalid, unavailable); calibrated flag; policy state (normal, warning, critical, shutdown requested); latched flags; filtered voltage; uncertainty; measurement age; reasons |
-| `SafetyStatus` | IF-ROS-17 | System mode; latched faults (code, class, time, clearable); authorization conditions C1–C13 with state and age; the six motion-status items: command acceptance, mission authorization, software motion authorization, motor-power availability (*not sensed*), execution acknowledgement, measured motion; active source and envelope |
+| `SafetyStatus` | IF-ROS-17 | System mode; latched faults (code, class, time, clearable); authorization conditions C1–C14 with state and age; PQR identity and the mode or commissioning activity it authorizes; the six motion-status items: command acceptance, mission authorization, software motion authorization, motor-power availability (*not sensed*), execution acknowledgement, measured motion; active source and envelope |
 | `RequestStop`, `ClearFault`, `RequestMotion`, `ReleaseMotion` | IF-ROS-18 to -20 | Request: caller, reason, session identifier (where required), fault codes or source requested. Response: accepted, reasons |
 | `OpenSession`, `CloseSession` | IF-ROS-22 | Request: operator action evidence from the gateway. Response: session identifier or refusal with reasons |
-| `OperatorHeartbeat` | IF-ROS-21 | Session identifier; heartbeat sequence; time since the last attention confirmation; page visibility |
+| `OperatorHeartbeat` | IF-ROS-21 | Session identifier; heartbeat sequence; measured workstation round-trip time. No attention or page-visibility field: supervision is connectivity only (§25.4) |
 | `NodeStatus` | IF-ROS-23 | Node name; state; reasons; configuration identity loaded; data source (physical, simulated, mock, replay); software version |
 | `Readiness` | IF-ROS-25 | Per capability: ready flag and blocking reasons |
-| `RuntimeIdentity` | IF-ROS-26 | The elements of §30.5, each with a value or *not established* |
+| `RuntimeIdentity` | IF-ROS-26 | The elements of §30.5, each with a value or *not established*, including the PQR identifier and version |
 | `DogDetection`, `DogDetectionArray` | IF-ROS-31 | Array: acquisition stamp, frame sequence, model identity reference, detections. Each detection: bounding box, score, truncation flags, position in the optical frame (NaN when invalid), position validity and reason, range uncertainty, number of depth pixels used |
 | `ThermalCandidate`, `ThermalCandidateArray` | IF-ROS-32 | Array: frame mid-time and half-spread, frame validity, background statistic, candidates. Each candidate: centroid in pixels, bearing (azimuth, elevation), area, contrast, apparent mean and maximum temperature, edge flag |
 | `AcousticActivity` | IF-ROS-34 | Window bounds; relative level; class-set score; context score; flags (clipped, overrun, gated) |
@@ -7574,7 +8175,7 @@ source is the generator `figures/software_v2/src/make_figures.py`.
 | SW-08 | Runtime nodes and principal interfaces | §11.1 | Mermaid | As designed |
 | SW-09 | Hardware abstraction and serial architecture | §12.1 | Mermaid | As designed |
 | SW-10 | Differential-drive control chain and encoder feedback | §13.3 | Mermaid | As designed |
-| SW-11 | Layered command time-outs and worst-case response | §23.8 | SVG | As designed |
+| SW-11 | Layered command time-outs and estimated response (conditional analytical estimates, not worst-case bounds) | §23.8 | SVG | As designed (revised in Revision 1) |
 | SW-12 | TF tree with owners | §16.6 | Mermaid | As designed |
 | SW-13 | Battery measurement chain | §15.3 | Mermaid | As designed |
 | SW-14 | Power-policy state machine | §15.7 | Mermaid | As designed |
@@ -7583,9 +8184,9 @@ source is the generator `figures/software_v2/src/make_figures.py`.
 | SW-17 | Sequential search activity | §22.5 | Mermaid | As designed |
 | SW-18 | Observation and repositioning activity | §22.6 | Mermaid | As designed |
 | SW-19 | Mission authorization sequence | §22.4 | Mermaid | As designed |
-| SW-20 | Mission cancellation sequence | §22.10 | Mermaid | As designed |
+| SW-20 | Mission cancellation sequence (authority revoked first) | §22.10 | Mermaid | As designed (revised in Revision 1) |
 | SW-21 | RGB-D perception pipeline | §18.3 | Mermaid | As designed |
-| SW-22 | Sensor coverage and blind regions | §17.7 | SVG | As designed |
+| SW-22 | Sensor coverage and blind regions, with Billie's approximate outline | §17.7 | SVG | As designed (revised in Revision 1) |
 | SW-23 | Thermal candidate processing and association | §19.3 | Mermaid | As designed |
 | SW-24 | Analysis windows, positive windows and episode consolidation | §20.4 | SVG | As designed |
 | SW-25 | Multimodal observation fusion | §21.3 | Mermaid | As designed |
@@ -7601,7 +8202,7 @@ source is the generator `figures/software_v2/src/make_figures.py`.
 | SW-35 | Deployment-profile architecture | §30.2 | Mermaid | As designed |
 | SW-36 | Verification architecture | §32.2 | Mermaid | As designed |
 | SW-37 | Traceability from a decision and from a hardware fact to verification (example) | §32.7 | Mermaid | Example |
-| SW-38 | Observation-pose geometry | §22.8 | SVG | As designed |
+| SW-38 | Observation-pose geometry, with Billie's approximate outline | §22.8 | SVG | As designed (revised in Revision 1) |
 
 ---
 
@@ -7621,19 +8222,28 @@ nominal or historical are not accepted values.
 | Outer wheel speed | v + ω·b/2 | 0.3 m/s; 1.0 rad/s | 0.455 m/s = 98 % of 0.463 m/s nominal |
 | Provisional envelope check | v + ω·b/2 | 0.20 m/s; 0.8 rad/s | 0.324 m/s, scaled to the 0.25 m/s wheel limit when both are at maximum |
 | Encoder resolution | 2πr / N | as above | 0.107 mm per count |
-| Battery count weight | V<sub>ref</sub>·k / 1024 | 4.573 V; 5.7012 [HIS, bench] | ≈ 25.5 mV per count |
-| Nominal over-read | (5.0 × 6.0) / (4.573 × 5.7012) − 1 | nominal against bench candidates | +15.1 % |
-| Actual voltage at a nominal threshold | V<sub>thr</sub> / 1.151 | 10.5 V; 9.9 V | 9.13 V; 8.60 V |
+| Divider ratio | (R1 + R2) / R2 | 46.73 kΩ; 9.94 kΩ [OWN] | k = 5.7012 |
+| Divider check at 3.000 V | 3.000 / k | measured A0 0.528 V [OWN] | 0.5262 V calculated; + 1.8 mV (+ 0.34 %) |
+| Battery count weight | V<sub>ref</sub>·k / 1024 | ≈ 4.573 V (inferred effective reference); 5.7012 | ≈ 25.5 mV per count |
+| Measured rail against inferred reference | 4.650 / 4.573 − 1 | measured rail; inferred reference | + 1.68 % |
+| Historical UT-BAT-01 error (five points) | mean, RMSE and maximum of (ROS − DMM) | §15.2 table [OWN] | mean + 0.187 V (+ 1.71 %); RMSE 0.188 V; maximum 0.223 V. **Measured** |
+| Consistency of the UT-BAT-01 runtime parameters | (ROS / 5.7012) / A0<sub>measured</sub>; DMM / A0<sub>measured</sub> | five points | 1.0166–1.0176; 5.696–5.703 (consistent with k = 5.7012 and V<sub>ref</sub> = 4.650 V) [DER] |
+| Hypothetical nominal-configuration bias | G = (5.0 × 6.0) / (4.573 × 5.7012) | nominal constants on the characterized hardware | G = 1.1507: + 15.07 % (+ 15.18 % with a 1023 divisor). **Predicted, not measured** |
+| Actual voltage at a nominal threshold (hypothetical) | V<sub>thr</sub> / G | 10.5 V; 9.9 V | 9.13 V; 8.60 V |
+| Battery validity response bound | freshness + supervisor cycle + lease validity | 1.0 + 0.1 + 0.3 s | ≈ 1.4 s (≈ 2.4 s if the power-status topic stops) [PRV] |
 | Lidar plane height | z<sub>laser</sub> + r | 0.218 m; 0.034 m [APP] | 0.252 m |
 | Stereo focal length | (W/2) / tan(HFOV/2) | 640 px; 73° | ≈ 432 px; f·B ≈ 32.4 px·m with B 0.075 m |
 | Depth step for one disparity level | Z² / (f·B) | Z = 1, 2, 3 m | 0.03, 0.12, 0.28 m |
 | Detector field of view | 2·atan((416/2) / f<sub>nn</sub>) | f<sub>nn</sub> ≈ 590 px [DER, UNV] | ≈ 38.9° |
-| Whole-body visibility distance | (h − z<sub>cam</sub>) / tan(α<sub>up</sub>) | z<sub>cam</sub> 0.154 m; α<sub>up</sub> 14.4° | 0.76, 1.35, 1.73 m for h 0.35, 0.50, 0.60 m |
+| Whole-body visibility distance | (h − z<sub>cam</sub>) / tan(α<sub>up</sub>) | z<sub>cam</sub> 0.154 m; α<sub>up</sub> 14.4° | 0.76, 1.35, 1.73 m for h 0.35, 0.50, 0.60 m; **0.39 m** for Billie standing (h 0.254 m [OWN]) |
+| Side-on length inside the detector field | L / (2·tan(HFOV<sub>nn</sub>/2)) | HFOV<sub>nn</sub> ≈ 38.9°; L 0.61 m and 0.41 m [OWN] | 0.86 m; 0.58 m |
+| Billie against the lidar plane | 0.252 m − 0.254 m | standing height to the back, approximate | −2 mm: within the uncertainty of an approximate measurement; intersection **not inferred** (AN-11) |
 | Thermal pixel field | FOV / pixels | 55° / 32; 35° / 24 | 1.72° × 1.46° |
 | Thermal parallax | atan(Δz / Z) | Δz 0.028 m | 1.6°, 0.8°, 0.5° at 1, 2, 3 m |
 | Acoustic window and hop | samples / f<sub>s</sub> | 15 600; 7 800; 16 kHz | 0.975 s; 0.4875 s; 2.05 windows per second |
 | Software stop latency | supervisor cycle + arbiter cycle + driver cycle + serial | 0.10 + 0.033 + 0.033 + 0.008 s | ≈ 0.17 s |
-| Supervision-loss latency | heartbeat time-out + software stop latency | 2.0 + 0.17 s | ≈ 2.17 s; 0.43 m at 0.20 m/s |
+| Supervision-loss latency | heartbeat time-out + software stop latency | 2.0 + 0.17 s | ≈ 2.17 s to the zero command; 0.43 m at 0.20 m/s. Conditional analytical estimate, not a worst-case bound or a stopping distance (§23.8) |
+| Dependency closures (Revision 1) | Recursive closure over the edges of §10.3 | 19 packages | Jetson operational 11; Pi operational 6; Jetson commissioning 12 (+ `sensor_tests_jetson`); Pi commissioning 7 (+ `sensor_tests_pi`); development 19; integration tests 12 (`tests`, `sim`, `base`, `description`, `safety`, `mission`, `cognition`, `operator`, `navigation`, `reporting`, `common`, `interfaces`) |
 | Storage per day | records × bytes per record | 1 900 to 34 000 records; ≈ 0.6–1 kB | 1–34 MB |
 
 ---
@@ -7644,7 +8254,11 @@ nominal or historical are not accepted values.
 |---|---|
 | Document control, authority, evidence classification | §1 |
 | Purpose, scope, assumptions, exclusions | §2 |
-| Owner decisions, EBR findings, hardware decisions, erratum | §3, §36.6 |
+| Owner decisions, EBR findings, hardware decisions, errata | §3, §36.6 |
+| Prompt 3B owner dispositions (SR-01 to SR-12, PC-08, OQ-01 to OQ-06, PC-01 to PC-11) | §3.4, §36.3, §36.7 |
+| Physical qualification record and commissioning activity authorization | §23.9, §23.10 |
+| Deferred-refinement register | §36.9 |
+| Requirement change record | §7.18 |
 | Context, boundaries, concept of operations, use cases, functions | §4–§6 |
 | Requirements baseline with traceability | §7, §32.4 |
 | Logical, physical, package and run-time architecture; trade studies | §8–§11 |

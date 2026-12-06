@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 540" width="980" height="540" role="img" font-family="Helvetica, Arial, sans-serif">
-<title>Figure SW-11: layered command time-outs and worst-case response</title>
-<desc>Bar chart of the worst-case time from each failure to a zero motor command, with the ordering of command freshness 0.25 s, lease validity 0.30 s and firmware auto-stop 0.50 s.</desc>
-<rect x="0" y="0" width="980" height="540" fill="#ffffff"/>
-<text x="20.0" y="28.0" font-size="15" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">Figure SW-11 — Layered command time-outs and worst-case response</text>
-<text x="20.0" y="48.0" font-size="12" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">Time from the event to a zero command at the firmware. Proposed design; host-side values provisional; nothing measured.</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" width="980" height="560" role="img" font-family="Helvetica, Arial, sans-serif">
+<title>Figure SW-11: layered command time-outs and estimated response</title>
+<desc>Bar chart of the estimated time from each failure to a zero motor command (conditional analytical estimates, not worst-case bounds or stopping times), with the ordering of command freshness 0.25 s, lease validity 0.30 s and firmware auto-stop 0.50 s.</desc>
+<rect x="0" y="0" width="980" height="560" fill="#ffffff"/>
+<text x="20.0" y="28.0" font-size="15" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">Figure SW-11 — Layered command time-outs and estimated response</text>
+<text x="20.0" y="48.0" font-size="12" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">Conditional analytical estimates of the time from the event to a zero command at the firmware (sums of nominal periods). Not worst-case bounds; not stopping times.</text>
 <line x1="300.0" y1="90.0" x2="300.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
 <text x="300.0" y="436.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">0.0 s</text>
 <line x1="416.7" y1="90.0" x2="416.7" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
@@ -83,4 +83,5 @@
 <text x="20.0" y="488.0" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal" font-style="normal">Ordering constraint checked by the configuration resolver:  command freshness 0.25 s  &lt;  lease validity 0.30 s  &lt;  firmware auto-stop 0.50 s.</text>
 <text x="20.0" y="506.0" font-size="12" fill="#cf222e" text-anchor="start" font-weight="normal" font-style="normal">Not bounded by software: loss of Jetson power or a Motor Nano reset (firmware not running, bridge inputs undriven, HF-06).</text>
 <text x="20.0" y="524.0" font-size="12" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">Braking distance after the zero command is not included and is not known. Network and browser latency before the request reaches the Jetson is not included.</text>
+<text x="20.0" y="542.0" font-size="12" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">Distances are travelled before the zero command only. Serial blocking, scheduling jitter and message delay can lengthen every bar (section 23.8).</text>
 </svg>
