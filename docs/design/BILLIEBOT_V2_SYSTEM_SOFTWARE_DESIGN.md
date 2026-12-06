@@ -1,6 +1,12 @@
 # BillieBot V2 — System and Software Design
 
-**Status: Revision 2 — Approved System and Software Design** (owner approval, 2026-12-06; PR #62). Approved as the V2 engineering design baseline; **not implemented, not verified, not qualified, not deployed, not commissioned**
+**Status: Revision 2 — Approved System and Software Design** (owner approval, 2026-12-06; PR #62), with **Revision 2.1 — Administrative amendment to approved Revision 2 baseline** (acceptance pending PR review). Approved as the V2 engineering design baseline; **not implemented, not verified, not qualified, not deployed, not commissioned**
+
+> **Revision 2.1 — Administrative amendment to approved Revision 2 baseline** (EBR Prompt 5,
+> 2026-12-06; acceptance pending review of the Prompt 5 pull request). It records the documentation
+> cleanup: references to removed or relocated documents, the freeze of the implementation gap register
+> (§35) and the historical status of the §35.4 issue cross-reference (§1.8). No requirement, decision,
+> verification objective, deferred refinement or design content is changed.
 
 > This document is the **approved** BillieBot V2 system and software design (Revision 2). It is a
 > **design and documentation deliverable only**. Approval establishes the documented software design
@@ -80,8 +86,8 @@
 | Field | Value |
 |---|---|
 | Document | `docs/design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md` |
-| Revision | **2 — Approved System and Software Design** |
-| Date | 2026-12-06 (Revision 2 approved; Revision 1: 2026-12-06; Revision 0: 2026-12-05) |
+| Revision | **2 — Approved System and Software Design**; **2.1 — Administrative amendment to approved Revision 2 baseline** (acceptance pending PR review) |
+| Date | 2026-12-06 (Revision 2 approved; Revision 2.1 administrative amendment; Revision 1: 2026-12-06; Revision 0: 2026-12-05) |
 | Assignment | Engineering Baseline Refresh (EBR) Prompt 3; revised under Prompt 3B (owner dispositions of the independent review, §3.4); finalized and approved under Prompt 3C |
 | Revision baseline | Revision 0 draft commit `044ff641687d90dcaed87c49a8e91d31f161668a` on branch `ebr/v2-system-software-design` (draft PR #62). Revision 1 (`675bac8`) is a targeted revision of that draft, not a regeneration; Revision 2 applies the final review corrections (SRB-01) and the reconciliation with hardware Revision 2 |
 | Source-inspection commit | `d85090dff6fcf5b85a97d888ebbfbef2354b5efe` (`main`, identical to `origin/main`, clean working tree when inspected). All "AS IMPLEMENTED" statements and all file/line citations refer to this commit |
@@ -89,7 +95,7 @@
 | CAD-to-ROS baseline | tag `billiebot-cad-ros-baseline-v1.0.0` → `96348de`; guard mode `ebr-strict`; 18 protected operational files (§16.6) |
 | Firmware inspected | Motor Nano **RevB** source `firmware/motor_nano/RevB/ROSArduinoBridge/`; Sensor Nano `firmware/sensor_nano/sensor_nano.ino`. The firmware build installed on the Motor Nano is **not established** (VO-01) |
 | Figures | Inline Mermaid; SVG figures and their editable source in [`figures/software_v2/`](figures/software_v2/) |
-| Supersedes | Nothing. The V1 documents under `docs/md/` and the Pre-Hardware Integration Plan Rev 2 remain historical reference inputs; they are neither modified nor archived by this work |
+| Supersedes | Nothing. The V1 documents under `docs/md/` and the Pre-Hardware Integration Plan Rev 2 remain historical reference inputs; they are neither modified nor archived by this work. *Revision 2.1:* EBR Prompt 5 later removed the superseded V1 documents and the Rev 2 plan from the active repository and relocated the bench records to `docs/historical_bench_testing/`; references to removed documents are historical references at commit `30073c4` |
 | Approval | **Approved by the owner on 2026-12-06** (Prompt 3C), after independent engineering review of Revision 1 accepted the architecture subject to targeted final corrections (SRB-01, SRB-02, ERR-HW-01, ERR-HW-02), all of which are applied; merged through PR #62. This is the owner's document approval, not an independent GitHub reviewer approval |
 | Approval scope | The V2 system and software design baseline and the input to implementation planning (Prompt 4). **Not** implementation, verification, qualification of the integrated system, deployment qualification, commissioning readiness or authorization of physical operation. The physical qualification obligations, DD-01 prerequisites and verification objectives remain open and binding |
 
@@ -228,6 +234,7 @@ limitations; design consequences; outstanding characterization.
 | 0 | 2026-12-05 | First draft for independent engineering review and owner review (commit `044ff64`) |
 | 1 | 2026-12-06 | (Draft, `675bac8`.) Prompt 3B targeted revision. Battery evidence reconciled (measured historical error ≈ +0.19 V / +1.7 % distinguished from the hypothetical +15.1 % nominal-configuration bias; ERR-HW-02 proposed). Owner dispositions of SR-01 to SR-12, PC-01 to PC-11 and OQ-01 to OQ-06 incorporated (§3.4): physical qualification record and activity-specific commissioning permissions; battery calibration as a motion precondition and removal of the 10 s invalid-data allowance; relaxed connectivity-based supervision; lease limitations stated; timing estimates classified; Billie's approximate dimensions; observation-pose consistency corrections; mission cancellation revokes motion authority first; override expiry during operation; dependency closures recomputed; `STATIONARY` redefined; conservative degraded-operation policy. Deferred refinements registered (§36.9). Full-document consistency review |
 | 2 | 2026-12-06 | **Approved** (Prompt 3C; PR #62). SRB-01: proximity-hold condition C13 polarity made explicit (C13 is satisfied when the hold is inactive; an active hold selects the `ZERO` envelope and is never by itself an authorization to move); the hold is owned by the supervisor, outlives the mission that set it, and is released only by valid clearance or by the operator's area-clear confirmation when no current valid observation contradicts it (§22.4, §22.6, §23.4, R-4; V2-MSN-010, V2-SAF-016; new verification objective). Reconciled with hardware design Revision 2: ERR-HW-01 and ERR-HW-02 applied there and closed here (§3.3, §36.6). No new requirement, architecture or owner decision |
+| 2.1 | 2026-12-06 | **Administrative amendment to approved Revision 2 baseline** (EBR Prompt 5; acceptance pending PR review). Frozen-register notice added to §35; §35.4 marked historical; references to documents removed from the active repository made historical references at commit `30073c4` (§1.1, §25.2, §34.2); bench-record paths updated to `docs/historical_bench_testing/` (§15.2, §37.3). No requirement, decision, verification objective, DFR or design content changed |
 
 ---
 
@@ -2570,7 +2577,7 @@ nominal energy [APP, HW §6.2, §6.9].
 **Historical characterization evidence (reconciled in Revision 1).** Revision 0 and hardware design
 Revision 1 quoted a "+15.1 % over-read" in a way that could be read as a measured error. It is
 not. The evidence is separated below into six kinds of quantity. Primary sources: issue #44 (read
-only); `docs/md/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md` (procedure, acceptance criteria and the
+only); `docs/historical_bench_testing/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md` (procedure, acceptance criteria and the
 UT-BAT-02B result); the owner's recovered notes of the August 2026 characterization [OWN]. The test
 result directories (manifests, rosbags, metrics, reports) were written on the bench host and are
 **not in the repository**; they were not recovered (EBR-00 item MI-09).
@@ -5827,7 +5834,8 @@ workstation is the owner's MacBook Pro (OQ-03). Requirements: V2-HMI-001 to -010
 
 There is no operator console. Interaction is through ROS command-line tools and visualization
 tools: `/set_mode` and `/e_stop` are open services; RViz and the visualization guide in
-`docs/md/` are engineering aids; the report server is the only web element (§24.2). Nothing
+`docs/md/` (historical reference: `docs/md/FOXGLOVE_GUIDE.md` at commit `30073c4`, removed in EBR
+Prompt 5) are engineering aids; the report server is the only web element (§24.2). Nothing
 represents an operator session, operator presence or supervision.
 
 ### 25.3 AS DESIGNED — console implementation
@@ -7460,6 +7468,14 @@ documentation activity dispositions them, the authority hierarchy of §1.3 decid
 The installation guide is used here only as evidence of what is documented about the targets
 (§28.2).
 
+*Revision 2.1 (administrative).* The separately authorized documentation activity was EBR Prompt 5. The
+V1 system design, MBSE decomposition, bring-up ladder analysis, verification notes, Foxglove guide,
+measurement list, discrepancy plan, signal catalog reviews, sensor specification sheets and the
+Pre-Hardware Integration Plan Rev 2 were removed from the active repository; they remain in Git history
+and are cited as historical references at commit `30073c4`. The bench records were relocated unchanged
+to `docs/historical_bench_testing/`. The installation guide and the CAD-to-ROS documents are retained in
+`docs/md/`. The disposition record is `docs/engineering_records/BILLIEBOT_V2_EBR_CLOSEOUT.md`.
+
 ### 34.3 Disposition of the preliminary findings
 
 The assignment listed candidate discrepancies from earlier reviews for independent confirmation.
@@ -7520,6 +7536,14 @@ closed by decision.)
 ---
 
 ## 35. Implementation gap register
+
+> **Frozen register (Revision 2.1 administrative notice).** The 116 identifiers IG-001 to IG-116 are
+> preserved for traceability. The state recorded here, 114 open and 2 closed by owner decision
+> (IG-070, IG-071; OQ-04), is the historical state at Revision 2 approval. This register is **not an
+> active tracker**: since EBR Prompt 4, [GitHub Issues](https://github.com/sean-mackenzie/billie-bot-claude/issues)
+> (milestone *V2 MVP*) is the sole active engineering backlog, each open gap is allocated there to a
+> primary issue, and progress is recorded only there. No synchronization between this register and the
+> issues is required or maintained.
 
 ### 35.1 Purpose and reading
 
@@ -7825,6 +7849,11 @@ is promoted to a gap only if testing reveals a material problem (§36.9).
 
 ### 35.4 Existing GitHub issues (read-only cross-reference)
 
+> **Historical (Revision 2.1 administrative notice).** This table records the issue tracker as read on
+> 2026-12-05, before the EBR Prompt 4 backlog refresh. Many of these issues were since closed, retitled
+> or re-scoped, and new issues (#63 onward) were created. The table is not maintained; consult GitHub
+> Issues for current status.
+
 Thirty-three issues existed when inspected (27 open, 6 closed). This table records how each relates
 to the V2 design, as input to Prompt 4. It proposes no change to any issue.
 
@@ -8095,8 +8124,8 @@ All at commit `d85090d` on `main`. Line references are given in the AS IMPLEMENT
 
 | Evidence | Location | Class |
 |---|---|---|
-| Sensor bench results (OAK-D, thermal, audio) | `docs/md/BillieBot_Sensor_Bench_Test_Results.md` | [HIS] |
-| Sensor bench and IMU/battery bench plans | `docs/md/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md`, `docs/md/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md` | Context |
+| Sensor bench results (OAK-D, thermal, audio) | `docs/historical_bench_testing/BillieBot_Sensor_Bench_Test_Results.md` (relocated from `docs/md/`, Revision 2.1) | [HIS] |
+| Sensor bench and IMU/battery bench plans | `docs/historical_bench_testing/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md`, `docs/historical_bench_testing/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md` | Context |
 | Installation and set-up guide | `docs/md/INSTALLATION_AND_SETUP.md` | Documented, unverified platform statements |
 | CAD geometry validation and change reports | `docs/md/BILLIEBOT_CAD_GEOMETRY_VALIDATION_REPORT.md`, `…_CHANGE_REPORT.md` | [HIS] |
 | Workspace regression and corrective actions | Owner's EBR records; not in the repository | [HIS]; summarized in §32.5 without reproducing the records |

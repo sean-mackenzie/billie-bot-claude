@@ -2,11 +2,37 @@
 
 | | |
 |---|---|
-| Status | Revision 2 implemented and verified; **at the review gate** (nothing in the active configuration changed) |
+| Status | Revision 2 implemented and verified; candidate **applied and merged** (PR #58, `96348de`), baseline tag `billiebot-cad-ros-baseline-v1.0.0`, protected by the CAD baseline guard (`tools/validation/`). The review-gate wording below records the state when this document was written |
 | Tooling | `tools/onshape` (`billiebot_onshape` 0.2.0, geometry schema v2) |
 | Baseline | `BillieBot_CAD_ROS`, Version *BillieBot – ROS Geometry Mass Baseline V2.1* (`3d86b20da18c3e7ed1202307`) |
 | Superseded | Version `98f64c5c342d341a6092d086` (V2.0); its approval hash `b65b4825…` is revoked |
 | Generated evidence | `hardware/geometry/`, [validation report](BILLIEBOT_CAD_GEOMETRY_VALIDATION_REPORT.md), [change report / review gate](BILLIEBOT_CAD_GEOMETRY_CHANGE_REPORT.md) |
+
+> **Current status (EBR Prompt 5 reconciliation, 2026-12-06; issue #56).** This document remains the
+> current description of the CAD-to-ROS pipeline. Its place in the V2 baseline:
+>
+> - **Nominal, not calibrated.** The pipeline produces *nominal* CAD geometry and mass properties.
+>   The generated artifacts (`hardware/geometry/`, `billiebot_description/config/geometry.yaml`) are
+>   the single reference for those values; other documents point to them rather than copy them.
+> - **Calibration precedence (Option C+, SW §26; [`tools/calibration`](../../tools/calibration/README.md)).**
+>   `temporary_override > accepted_calibration > nominal`. The precedence in §18 below (nominal CAD →
+>   approved operational `geometry.yaml` → non-null `calibration` blocks) is the nominal layer and its
+>   original as-built hook. No calibration has been accepted yet. Outstanding physical calibration (the
+>   CAL-* items of §21–§22) is tracked in the V2 backlog: #52 (drive direction, encoder sign, counts per
+>   revolution), #70 (sensor mounting, IMU orientation, microphone variant) and #96 (accepted
+>   calibration records and temporary overrides).
+> - **Hardware profile.** NoIR is excluded (D-2; HW §1.2, HF-17). The hardware inventory is HW §3.
+> - **Navigation, odometry and TF.** The polygon footprint (§14), frames and IMU conventions (§15) are
+>   the applied nominal configuration. V2 frame ownership, odometry and navigation behaviour are
+>   specified in SW §16–§17; wheel constants remain uncalibrated (#52).
+> - **Simulation.** Gazebo Fortress smoke tests (§20–§22) verify nominal integration only; only the
+>   LiDAR is simulated, and quantitative physics validation is not tested. V2 environment E3
+>   (SW §31.2) builds on this simulation; it cannot establish real sensing or motor response.
+> - **Superseded detail.** The issue #55 build failure named in §22 was closed in EBR Prompt 4 (the
+>   V2 design removes the behaviour-tree library, IG-079). Changes to protected files follow §23 and
+>   the CAD baseline policy.
+>
+> Neither this note nor the pipeline changes any generated artifact, protected file or value.
 
 ## 1. Executive summary
 

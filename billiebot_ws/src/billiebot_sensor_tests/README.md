@@ -3,8 +3,10 @@
 Bench-test suite for BillieBot's four sensors — OAK-D Lite, MLX90640 thermal, Pi Camera 3
 NoIR, reSpeaker XVF3800 — verified stand-alone, on their target host, before vehicle
 integration. Implements every test in
-[`docs/md/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md`](../../docs/md/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md),
-which is the authoritative functional/verification spec — this README covers how to run
+[`docs/historical_bench_testing/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md`](../../../docs/historical_bench_testing/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md)
+(relocated from `docs/md/` in EBR Prompt 5; a historical record, not a V2 verification procedure —
+see [its README](../../../docs/historical_bench_testing/README.md)),
+which was the authoritative functional/verification spec for this suite — this README covers how to run
 the suite, not the test rationale or acceptance-criteria derivation (see that document).
 
 ## Separation from `billiebot_tests`

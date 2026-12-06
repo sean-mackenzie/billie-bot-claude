@@ -42,7 +42,9 @@ Add an `'i'` command handler to the Arduino firmware to read BNO055 IMU data
 over I2C and return it in the serial stream. This requires rewiring the right
 encoder from A4/A5 to other pins (e.g., D4/D7) to free the I2C bus.
 
-See `docs/MEASURE_ME.md` for the full rewire procedure.
+The full rewire procedure was in the measurement list `MEASURE_ME.md` (historical reference:
+[`MEASURE_ME.md`](https://github.com/sean-mackenzie/billie-bot-claude/blob/30073c499be9de9e97968353f82c0afc49ae8648/docs/md/MEASURE_ME.md), originally located at `docs/md/MEASURE_ME.md`, at
+repository commit `30073c4`; removed in EBR Prompt 5). In V2 the IMU is on the Sensor Nano.
 
 Update (8/25/2026): The IMU and battery-sense voltage divider functions have 
 been re-allocated to a second Arduino Nano V3, which is referred to as the 
