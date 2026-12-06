@@ -1,12 +1,14 @@
 # BillieBot V2 — System and Software Design
 
-**Status: Revision 1 — Revised Draft for Independent Review and Owner Review** (proposed design; not approved, not implemented, not verified, not qualified)
+**Status: Revision 2 — Approved System and Software Design** (owner approval, 2026-12-06; PR #62). Approved as the V2 engineering design baseline; **not implemented, not verified, not qualified, not deployed, not commissioned**
 
-> This document proposes the BillieBot V2 system and software design. It is a **design and
-> documentation deliverable only**. Nothing in it has been implemented, built, deployed, tested on
-> hardware or qualified, and nothing in it authorizes implementation, firmware changes, deployment,
-> energizing hardware, commissioning or operation. The approved
-> [V2 Hardware and Electrical Design](BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md) (Revision 1)
+> This document is the **approved** BillieBot V2 system and software design (Revision 2). It is a
+> **design and documentation deliverable only**. Approval establishes the documented software design
+> baseline for implementation planning. Nothing in it has been implemented, built, deployed, tested
+> on hardware or qualified as an integrated operational system; approval establishes no deployment
+> qualification and no commissioning readiness, and nothing in it authorizes implementation, firmware
+> changes, deployment, energizing hardware, commissioning or physical operation. The approved
+> [V2 Hardware and Electrical Design](BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md) (Revision 2)
 > remains the authoritative physical and electrical interface contract, design decision **DD-01**
 > and every physical safety prerequisite remain binding, and the **Motor power isolation rule** in
 > [`firmware/README.md`](../../firmware/README.md#motor-power-isolation-rule) remains in force.
@@ -78,23 +80,24 @@
 | Field | Value |
 |---|---|
 | Document | `docs/design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md` |
-| Revision | **1 — Revised Draft for Independent Review and Owner Review** |
-| Date | 2026-12-06 (Revision 0: 2026-12-05) |
-| Assignment | Engineering Baseline Refresh (EBR) Prompt 3; revised under Prompt 3B (owner dispositions of the independent review, §3.4) |
-| Revision baseline | Revision 0 draft commit `044ff641687d90dcaed87c49a8e91d31f161668a` on branch `ebr/v2-system-software-design` (draft PR #62). Revision 1 is a targeted revision of that draft, not a regeneration |
+| Revision | **2 — Approved System and Software Design** |
+| Date | 2026-12-06 (Revision 2 approved; Revision 1: 2026-12-06; Revision 0: 2026-12-05) |
+| Assignment | Engineering Baseline Refresh (EBR) Prompt 3; revised under Prompt 3B (owner dispositions of the independent review, §3.4); finalized and approved under Prompt 3C |
+| Revision baseline | Revision 0 draft commit `044ff641687d90dcaed87c49a8e91d31f161668a` on branch `ebr/v2-system-software-design` (draft PR #62). Revision 1 (`675bac8`) is a targeted revision of that draft, not a regeneration; Revision 2 applies the final review corrections (SRB-01) and the reconciliation with hardware Revision 2 |
 | Source-inspection commit | `d85090dff6fcf5b85a97d888ebbfbef2354b5efe` (`main`, identical to `origin/main`, clean working tree when inspected). All "AS IMPLEMENTED" statements and all file/line citations refer to this commit |
-| Hardware baseline | [`BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md`](BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md), Revision 1 — Approved (approval commit `5b1fc48`, merged by PR #61 at `d85090d`). Cited here as **HW §n** |
+| Hardware baseline | [`BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md`](BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md), **Revision 2 — Approved** (limited errata revision ERR-HW-01, ERR-HW-02, SRB-02, approved 2026-12-06 and merged with this document through PR #62; Revision 1 approval commit `5b1fc48`, merged by PR #61 at `d85090d`). Section numbering is unchanged between hardware Revisions 1 and 2. Cited here as **HW §n** |
 | CAD-to-ROS baseline | tag `billiebot-cad-ros-baseline-v1.0.0` → `96348de`; guard mode `ebr-strict`; 18 protected operational files (§16.6) |
 | Firmware inspected | Motor Nano **RevB** source `firmware/motor_nano/RevB/ROSArduinoBridge/`; Sensor Nano `firmware/sensor_nano/sensor_nano.ino`. The firmware build installed on the Motor Nano is **not established** (VO-01) |
 | Figures | Inline Mermaid; SVG figures and their editable source in [`figures/software_v2/`](figures/software_v2/) |
 | Supersedes | Nothing. The V1 documents under `docs/md/` and the Pre-Hardware Integration Plan Rev 2 remain historical reference inputs; they are neither modified nor archived by this work |
-| Approval | **None.** Revised draft for independent engineering review and owner review. The owner dispositions recorded in §3.4 settle review findings; they do not approve this document |
+| Approval | **Approved by the owner on 2026-12-06** (Prompt 3C), after independent engineering review of Revision 1 accepted the architecture subject to targeted final corrections (SRB-01, SRB-02, ERR-HW-01, ERR-HW-02), all of which are applied; merged through PR #62. This is the owner's document approval, not an independent GitHub reviewer approval |
+| Approval scope | The V2 system and software design baseline and the input to implementation planning (Prompt 4). **Not** implementation, verification, qualification of the integrated system, deployment qualification, commissioning readiness or authorization of physical operation. The physical qualification obligations, DD-01 prerequisites and verification objectives remain open and binding |
 
 ### 1.2 What this revision is and is not
 
 | It is | It is not |
 |---|---|
-| A proposed V2 requirements baseline, architecture, interface contracts, subsystem designs, analyses and verification objectives | An approved, implemented, verified or qualified design |
+| A proposed V2 requirements baseline, architecture, interface contracts, subsystem designs, analyses and verification objectives | An implemented, verified or qualified design (it is an approved *design*, Revision 2) |
 | A source-backed assessment of the existing software against that design | A claim that existing software satisfies V2 |
 | The input to the Prompt 4 backlog refresh (§35 gap register) | A work-package sequence, an Integration Plan or a commissioning procedure |
 | A record of what must be verified and under which preconditions | Authorization to perform any verification |
@@ -126,7 +129,7 @@ well-evidenced and still unverified.
 | **[HIS]** | Historically demonstrated | Shown by a recorded test, valid only for the tested hardware and software configuration |
 | **[OWN]** | Owner-reported | A measurement or observation reported by the owner whose primary record (raw data, manifest, report) is not in the repository. Used as stated, with its provenance; never upgraded to [HIS] |
 | **[DER]** | Analytically derived | Computed in this document from stated inputs; not a measurement |
-| **[PRO]** | Proposed | Design proposed here; awaiting review and approval; not implemented |
+| **[PRO]** | Proposed | Design defined by this document (approved as a design in Revision 2); not implemented, not verified |
 | **[PRV]** | Provisional | A value placed to make the design concrete. Not an acceptance value; needs characterization before use |
 | **[UNV]** | Unverified | Documented, configured or assumed, but not confirmed on the V2 hardware or target environment |
 | **[N/P]** | Not provided | Information the design needs that no available source supplies |
@@ -167,7 +170,7 @@ under `billiebot_ws/src/`; that prefix is omitted in running text after first us
 | `DG-nn` | Degraded-operation cases | §29.3 |
 | `IG-nnn` | Implementation gaps (temporary, for Prompt 4) | §35 |
 | `TD-nn`, `PC-nn`, `OQ-nn`, `DB-nn`, `ERR-HW-01`, `ERR-HW-02` | Technical decisions resolved here; proposed design choices and their dispositions; owner questions and their resolutions; design blockers; hardware-document errata (Figure 18; battery evidence) | §36 |
-| `SR-nn` | Findings of the independent review of Revision 0, with the owner's dispositions | §3.4 |
+| `SR-nn`, `SRB-nn` | Findings of the independent reviews of Revision 0 (SR) and Revision 1 (SRB), with the owner's dispositions | §3.4 |
 | `DFR-nn` | Deferred engineering refinements (not initial V2 requirements) | §36.9 |
 | `PQR` | Physical qualification record (the versioned record that connects physical qualification to motion authorization) | §23.9 |
 | `SC-nn`, `MV-01` | Characterization needs created by this design; the end-to-end mission validation scenario | §36.5, §32.6 |
@@ -223,7 +226,8 @@ limitations; design consequences; outstanding characterization.
 | Rev | Date | Change |
 |---|---|---|
 | 0 | 2026-12-05 | First draft for independent engineering review and owner review (commit `044ff64`) |
-| 1 | 2026-12-06 | Prompt 3B targeted revision. Battery evidence reconciled (measured historical error ≈ +0.19 V / +1.7 % distinguished from the hypothetical +15.1 % nominal-configuration bias; ERR-HW-02 proposed). Owner dispositions of SR-01 to SR-12, PC-01 to PC-11 and OQ-01 to OQ-06 incorporated (§3.4): physical qualification record and activity-specific commissioning permissions; battery calibration as a motion precondition and removal of the 10 s invalid-data allowance; relaxed connectivity-based supervision; lease limitations stated; timing estimates classified; Billie's approximate dimensions; observation-pose consistency corrections; mission cancellation revokes motion authority first; override expiry during operation; dependency closures recomputed; `STATIONARY` redefined; conservative degraded-operation policy. Deferred refinements registered (§36.9). Full-document consistency review |
+| 1 | 2026-12-06 | (Draft, `675bac8`.) Prompt 3B targeted revision. Battery evidence reconciled (measured historical error ≈ +0.19 V / +1.7 % distinguished from the hypothetical +15.1 % nominal-configuration bias; ERR-HW-02 proposed). Owner dispositions of SR-01 to SR-12, PC-01 to PC-11 and OQ-01 to OQ-06 incorporated (§3.4): physical qualification record and activity-specific commissioning permissions; battery calibration as a motion precondition and removal of the 10 s invalid-data allowance; relaxed connectivity-based supervision; lease limitations stated; timing estimates classified; Billie's approximate dimensions; observation-pose consistency corrections; mission cancellation revokes motion authority first; override expiry during operation; dependency closures recomputed; `STATIONARY` redefined; conservative degraded-operation policy. Deferred refinements registered (§36.9). Full-document consistency review |
+| 2 | 2026-12-06 | **Approved** (Prompt 3C; PR #62). SRB-01: proximity-hold condition C13 polarity made explicit (C13 is satisfied when the hold is inactive; an active hold selects the `ZERO` envelope and is never by itself an authorization to move); the hold is owned by the supervisor, outlives the mission that set it, and is released only by valid clearance or by the operator's area-clear confirmation when no current valid observation contradicts it (§22.4, §22.6, §23.4, R-4; V2-MSN-010, V2-SAF-016; new verification objective). Reconciled with hardware design Revision 2: ERR-HW-01 and ERR-HW-02 applied there and closed here (§3.3, §36.6). No new requirement, architecture or owner decision |
 
 ---
 
@@ -428,31 +432,28 @@ only with the circuit de-energized and its safe state established. They are neve
 control, never a means of stopping motion and never a response to a hazard. The master switch
 removes all battery-derived power and is not a qualified emergency stop.
 
-**ERR-HW-01 — Figure 18 residual wording (not propagated).** At the inspection commit, HW §19.3
-Figure 18 retains wording that presents disconnecting the battery as a response to a hazard: the
-caption ("…remove power with the master switch or the battery connection…"), the hazard transition
-label ("open master switch or disconnect battery…") and the de-energized state label. This
-conflicts with the connector-handling rule stated in HW §19.1 and §19.2 of the same document. This
-design does **not** propagate that wording: no procedure, state machine, operator instruction or
-requirement here uses battery disconnection as a hazard response. The item is recorded as a
-narrowly scoped documentation erratum requiring a separately authorized correction of the hardware
-document (§36.6). The hardware document has not been edited.
+**ERR-HW-01 — Figure 18 (applied in hardware Revision 2; closed).** Hardware Revision 1, HW §19.3
+Figure 18, retained wording that presented disconnecting the battery as a response to a hazard. Hardware
+Revision 2 corrects the figure, its caption and the associated HW §9.8 and §19.2 wording: the
+software stop, the required but unavailable independent physical response, the de-energized safe
+state and connector handling are distinct states, and no connector or the master switch is
+presented as a hazard response or emergency stop. This design never propagated the original wording
+(§33.3).
 
-**ERR-HW-02 — battery reference wording (proposed, not applied).** The approved hardware design
-describes ≈ 4.573 V as the "characterized" or "measured" Sensor Nano ADC reference and presents
-the + 15.1 % figure without stating that it is a prediction for the nominal constants. The
-reconciled evidence (§15.2) distinguishes the measured rail (≈ 4.650 V), the inferred effective
-reference (≈ 4.573 V), the measured historical error (≈ + 0.19 V, + 1.7 %) and the hypothetical
-nominal-configuration bias (≈ + 15.1 %). A proposed erratum with exact wording is given in the
-Prompt 3B report for separate owner authorization; it is kept apart from ERR-HW-01 (§36.6). The
-hardware document has not been edited.
+**ERR-HW-02 — battery evidence and ADC reference provenance (applied in hardware Revision 2;
+closed).** Hardware Revision 2, together with the review correction SRB-02, distinguishes the
+measured rail (≈ 4.650 V), the inferred effective reference (≈ 4.573 V, a conversion parameter and
+not a supply voltage or bound), the measured historical error (≈ + 0.19 V, + 1.7 %) and the
+hypothetical nominal-configuration bias (≈ + 15.1 %), consistently with §15.2.
 
-### 3.4 Owner dispositions of the independent review (Prompt 3B)
+### 3.4 Owner dispositions of the independent reviews (Prompts 3B and 3C)
 
 The independent review of Revision 0 raised findings SR-01 to SR-12. The owner dispositioned them,
 the degraded-operation choice PC-08, the owner questions OQ-01 to OQ-06 and the proposed design
-choices PC-01 to PC-11 in the Prompt 3B assignment [APP]. They are recorded once, here; other
-sections refer to this table. None reopens the 30 decisions of §3.1.
+choices PC-01 to PC-11 in the Prompt 3B assignment [APP]. The independent review of Revision 1
+accepted the architecture subject to targeted final corrections SRB-01 and SRB-02 and the two
+hardware errata; the owner accepted them in the Prompt 3C assignment [APP] (last rows). They are
+recorded once, here; other sections refer to this table. None reopens the 30 decisions of §3.1.
 
 | Item | Owner disposition | Where realized |
 |---|---|---|
@@ -474,6 +475,9 @@ sections refer to this table. None reopens the 30 decisions of §3.1.
 | OQ-05 | Hybrid governance: no protected-file change during the EBR; later, prefer new files and overlays where practical, change protected files only with explicit authorization and the required checks, keep the historical tag | §33.4; §36.7 |
 | OQ-06 / PC-09 | Approximately 180 days of structured record retention, provisional, with a size cap | §24.6; `P-DAT-01` |
 | PC-01 to PC-11 | Dispositions recorded in §36.3 | §36.3 |
+| SRB-01 (review of Revision 1) | Accepted. Correct the proximity-hold polarity (C13) and keep an unresolved hold across mission boundaries, using the existing hold mechanism | §22.4, §22.6, §23.4, §17.7 R-4; V2-MSN-010, V2-SAF-016 (Revision 2) |
+| SRB-02 (review of Revision 1) | Accepted. The inferred 4.573 V reference is not a supply voltage or bound; logic-supply calculations are illustrative | Hardware Revision 2 (§36.6) |
+| ERR-HW-01, ERR-HW-02 | Accepted and authorized; applied in hardware Revision 2 | §3.3, §36.6 |
 
 ---
 
@@ -903,7 +907,7 @@ Every requirement has one verification objective with the same suffix (`V2-MOB-0
 | V2-MSN-007 | An observation pose shall be selected only from a valid, fresh map position, and shall satisfy standoff, clearance, line-of-sight and reachability checks | V2D-AD-03; Prompt 3 §12.10 | A | mission_manager (pose selector) | A, T | U | CF | AN |
 | V2-MSN-008 | Repositioning shall occur only when the observation has been inadequate for the stated time, at most the budgeted number of times per observation, with a minimum interval, and never as a continuously updated goal | V2D-AD-03; Prompt 3 §7.2 | A | mission_manager | T | U | CF | NV |
 | V2-MSN-009 | The dog's estimated position shall never be a navigation goal, and no goal shall be closer to it than the minimum standoff | Prompt 3 §12.10 | A | mission_manager | T, I | U | CF | NV |
-| V2-MSN-010 | When the dog is within the proximity radius the robot shall hold position with zero commanded motion; it shall not reverse or rotate away automatically | Prompt 3 §12.10; AN-11 | A | mission_manager; safety_supervisor | T | U | NI | NV |
+| V2-MSN-010 | When the dog is within the proximity radius the robot shall hold position with zero commanded motion; it shall not reverse or rotate away automatically. The proximity hold shall be released only by the release rule of §22.6 (valid observations beyond the release distance, or the operator's area-clear confirmation while no current valid observation places the dog inside the proximity radius); it shall not be released by the end of a mission, by a new mission request, by the dog being lost from view or by expiry of her last position | Prompt 3 §12.10; AN-11; SRB-01 | A | mission_manager; safety_supervisor | T | U | NI | NV |
 | V2-MSN-011 | Mission duration, per-leg navigation time, recovery count, observation duration, repositioning count and reacquisition time shall each be bounded by a configured budget | Prompt 3 §12.10 | A | mission_manager | T | U | PI | NV |
 | V2-MSN-012 | An operator cancellation in any mission state shall first revoke the mission's motion authority, without waiting for any navigation result; it shall then request cancellation of the active navigation action, evaluate stop confirmation and action termination, and end the mission as *canceled*. A navigation-cancellation time-out shall never extend the mission's authority to move, and missing encoder data shall be reported as *stop not confirmed*, never as measured zero speed | V2D-AD-05; Prompt 3 §8; SR-08 | A | mission_manager; safety_supervisor | T, D | Q | NI | NV |
 | V2-MSN-013 | Action results shall be matched to the goal that produced them; results of superseded or canceled goals shall be ignored and logged | Prompt 3 §12.10 | D | mission_manager | T | B | NI | NV |
@@ -938,7 +942,7 @@ electrical safety function (V2-SYS-013).
 | V2-SAF-013 | Interfaces and operator texts shall use "software stop"; the terms "emergency stop" and "e-stop" shall not be used for any software function | HF-20 | A | interfaces; operator_gateway | I | B | CF | NV |
 | V2-SAF-014 | On inhibit, the stop means shall be a zero command to the firmware and cancellation of navigation; the design shall state that this is not removal of power | HF-04, HF-20 | A | motor_nano_driver; safety_supervisor | T, I | B | PI | NV |
 | V2-SAF-015 | Each authorization input shall have a freshness timeout; an input that is late shall be treated as failed | Prompt 3 §12.11 | D | safety_supervisor | T | U | NI | NV |
-| V2-SAF-016 | The supervisor shall select the active motion envelope (normal, near-dog, manual), and the arbiter shall clamp commands to it | AN-03, AN-11 | D | safety_supervisor; motion_arbiter | T | U | NI | NV |
+| V2-SAF-016 | The supervisor shall select the active motion envelope (normal, near-dog, manual, or zero while the proximity hold is active), and the arbiter shall clamp commands to it. The supervisor shall own the proximity-hold state independently of any mission, so that the hold outlives the mission during which it was set | AN-03, AN-11; SRB-01 | D | safety_supervisor; motion_arbiter | T | U | NI | NV |
 | V2-SAF-017 | In operational profiles no node other than the arbiter shall be able to command the driver, and the legacy `/cmd_vel`, `/e_stop` and `/set_mode` interfaces shall not exist | Prompt 3 §12.11 | A | Launch configuration; interfaces | I, T | B | CF | NV |
 | V2-SAF-018 | Raw-PWM and gain commands shall be reachable only in the Jetson commissioning profile, which shall be mutually exclusive with the operational profile for the Motor Nano port | HF-01; Prompt 3 §12.11 | A | Deployment profiles | I, T | B | NI | NV |
 | V2-SAF-019 | Prevention of indefinitely valid motion commands shall not depend on the supervisor alone: driver-side expiry and the firmware auto-stop shall each bound motion if the layer above stops functioning | Prompt 3 §12.11 | A | motor_nano_driver; firmware (as committed) | A, T | Q | PI | AN |
@@ -2563,8 +2567,8 @@ nominal energy [APP, HW §6.2, §6.9].
 | Bench bridge | Correct message shape, nominal constants | §14.2 | Bench only |
 | `sensor_bench.yaml` | `safe_threshold_v` 10.5 | — | Historical |
 
-**Historical characterization evidence (reconciled in Revision 1).** Revision 0 and the approved
-hardware design quoted a "+15.1 % over-read" in a way that could be read as a measured error. It is
+**Historical characterization evidence (reconciled in Revision 1).** Revision 0 and hardware design
+Revision 1 quoted a "+15.1 % over-read" in a way that could be read as a measured error. It is
 not. The evidence is separated below into six kinds of quantity. Primary sources: issue #44 (read
 only); `docs/md/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md` (procedure, acceptance criteria and the
 UT-BAT-02B result); the owner's recovered notes of the August 2026 characterization [OWN]. The test
@@ -3275,7 +3279,7 @@ approved CAD baseline).** Side view and plan view, to scale.
 | R-1 | Supervised operation only, with the owner physically nearby | V2-SYS-009; AS-02 |
 | R-2 | Low speed envelope; lower still near a valid dog position | `P-MOB-11`, `P-MOB-12`; V2-SAF-016 |
 | R-3 | **No autonomous reversing**: the back-up behaviour is not loaded; the controller's minimum forward speed is zero, not negative | V2-NAV-009 |
-| R-4 | **Dog-proximity inhibit**: zero commanded motion while a valid dog position is within `P-NAV-06` (0.6 m [PRV]) of the footprint; held after the dog is lost at close range until she is seen elsewhere, the operator confirms the area clear, or the mission ends | V2-MSN-010; §22.6 |
+| R-4 | **Dog-proximity inhibit**: zero commanded motion while a valid dog position is within `P-NAV-06` (0.6 m [PRV]) of the footprint; held after the dog is lost at close range, and across the end of a mission, until valid observations show her beyond the release distance or the operator confirms the area clear (§22.6) | V2-MSN-010; V2-SAF-016; §22.6 |
 | R-5 | In-place scan rotations only at waypoints validated for clearance of at least the circumscribed radius plus margin (`P-NAV-07`), and never during a proximity inhibit | V2-NAV-014 |
 | R-6 | Keep-out disc around a valid dog position | §17.6 |
 | R-7 | **Billie is not exposed to an unqualified motion system**: initial powered navigation and characterization take place without her free in the operating area. The environmental restrictions of the physical qualification record (§23.9) state when operation with her present is permitted; this analysis does not establish that navigation around a freely moving small animal is qualified | V2-SAF-022; PQR |
@@ -4506,6 +4510,7 @@ identifier; request identifier.
 | Navigator | Nav2 is not idle, i.e. a goal from an earlier mission is still reported active (§22.10) |
 | Budgets | Missing or outside the configured bounds |
 | Faults | A latched fault exists |
+| Proximity hold | The supervisor's proximity hold is active (§22.6; V2-MSN-010). It is released only by its release rule, never by ending or requesting a mission |
 | Pi link | The Pi is unreachable (V2-SAF-021): a mission is not started when its records could only be spooled |
 | Monitoring policy | The mission configuration's degraded-monitoring policy is missing; thermal or acoustic monitoring is degraded and the policy is `END_MISSION` (§29.3) |
 
@@ -4637,7 +4642,7 @@ flowchart TB
   B -->|"yes"| X(["End observation: BUDGET"])
   B -->|"no"| P{"Dog within the<br/>proximity radius?"}
   P -->|"yes"| PH["DOG_PROXIMITY_HOLD<br/>zero motion, no reversing, no rotation"]
-  PH --> H
+  PH -->|"released by the release rule:<br/>valid clearance, or area clear<br/>confirmed (§22.6)"| H
   P -->|"no"| L{"Presence lost?"}
   L -->|"yes"| RQ["REACQUIRING<br/>stationary, bounded time"]
   RQ -->|"seen again"| H
@@ -4667,7 +4672,7 @@ move (V2-SYS-007).
 | Observation adequate | Hold position; record |
 | Inadequate: too far, at the edge of the view, or truncated | After `P-MSN-12` (10 s) of continuous inadequacy, consider one repositioning (§22.7) |
 | Inadequate: **too close** (range below the band) and outside the proximity radius | Hold. No repositioning: moving near a close dog is what the design avoids, and a truncated close view is still an observation |
-| **Dog within the proximity radius** `P-NAV-06` (0.6 m of the footprint) | `DOG_PROXIMITY_HOLD`: zero commanded motion; the supervisor selects the zero envelope. The robot does **not** reverse or rotate away (V2-MSN-010). The hold ends when a valid position shows the dog beyond the release distance (0.9 m) for 3 s, or the operator confirms the area clear on the console, or the mission ends. If she was lost while this close, the hold persists until one of those |
+| **Dog within the proximity radius** `P-NAV-06` (0.6 m of the footprint) | `DOG_PROXIMITY_HOLD`: zero commanded motion; the supervisor selects the zero envelope. The robot does **not** reverse or rotate away (V2-MSN-010). The hold is a supervisor state (V2-SAF-016), not a mission state, and is released only by the **release rule**: (a) valid observations show the dog beyond the release distance (0.9 m) for 3 s; or (b) the operator confirms the area clear on the console, which the supervisor accepts only while no current valid observation places the dog inside the proximity radius. It is **not** released by the end of the mission, a new mission request, the dog being lost from view or expiry of her last position. If the mission ends while the hold is active (budget, cancellation, any abort), the hold stays in force and a new mission request is refused with the reason "proximity hold active" (§22.4). Release only removes the zero envelope: motion still needs every other condition of §23.4 |
 | Dog moves into an inaccessible area | No feasible observation pose ⇒ hold while she is visible; otherwise reacquisition, then the observation ends as lost |
 | Dog leaves the field of view | `REACQUIRING`: stationary for `P-MSN-11` (10 s). No search rotation is performed inside an observation |
 | Dog cannot be reliably observed (intermittent detections, invalid depth) | Presence follows the tracker; without a valid, fresh map position no repositioning is possible; the observation runs to its budget or ends as lost |
@@ -5056,8 +5061,16 @@ operational mode.
 | C10 | Localization valid (§16.8) | Localization monitor | 2.0 s | — | ✔ | Withdraw (`CND-LOC`); mission `ABORTED_SYSTEM_FAILURE` |
 | C11 | Lidar scan fresh; costmaps current; navigation servers active | IF-ROS-10; node status | 0.5 s; 3 s | — | ✔ | Withdraw (`CND-LIDAR`); mission `ABORTED_SYSTEM_FAILURE` |
 | C12 | Dog awareness valid: detector available and dog state fresh | IF-ROS-23, -35 | 1.0 s | — | ✔ | Withdraw (`CND-DOG-AWARENESS`); mission `ABORTED_SYSTEM_FAILURE` |
-| C13 | Dog not inside the proximity radius | IF-ROS-35 | 1.0 s | — | Zero envelope while true | Zero envelope (hold), not a fault |
+| C13 | Proximity hold **not active** (§22.6). The hold becomes active when a valid dog position is within `P-NAV-06` of the footprint and stays active until its release rule is met; a stale or missing dog position does not release it | IF-ROS-35; supervisor hold state | 1.0 s | — | While the hold is active, the navigation envelope is `ZERO` | Hold becomes active: `ZERO` envelope at once (not a fault); an active mission continues in `DOG_PROXIMITY_HOLD` |
 | C14 | Jetson–Pi link up: Pi node status live | IF-ROS-23 (Pi nodes) | 3.0 s [PRV] | — | ✔ | Withdraw (`CND-PI-LINK`); mission `ABORTED_SYSTEM_FAILURE`; no latch (V2-SAF-021) |
+
+**Polarity of C13.** C13 is satisfied when the proximity hold is *inactive*. Its failure (hold active)
+does not withdraw the lease; it selects the `ZERO` envelope. Its satisfaction is not, by itself, an
+authorization to move: every other condition still applies. The hold state belongs to the
+supervisor and survives the end of a mission (V2-SAF-016). It is held in memory only; a
+supervisor restart is covered by the existing start-up inhibition (no lease after start,
+`FLT-SUP-RESTART` if motion was in progress, §23.7) and by the explicit operator request required
+before any motion, at which the operator judges the area clear (AS-02).
 
 The Pi link is a condition for the navigation source only (C14): its loss ends an autonomous
 mission in an orderly way and blocks new missions, but does not affect manual driving and latches
@@ -5067,7 +5080,7 @@ module of the supervisor that evaluates §16.8 from the pose covariance, pose ag
 availability.
 
 **Envelopes (V2-SAF-016).** The supervisor selects one: `NORMAL`, `NEAR_DOG` (a valid dog position
-within 2.0 m), `MANUAL`, or `ZERO` (proximity hold). The lease carries its limits; the arbiter and
+within 2.0 m), `MANUAL`, or `ZERO` (while the proximity hold is active, C13). The lease carries its limits; the arbiter and
 the driver clamp to them. No envelope exceeds the qualified operating envelope recorded in the
 physical qualification record: the supervisor uses the smaller of the configured and the qualified
 limits.
@@ -5872,7 +5885,7 @@ nearby human supervision**. It is not a hardware safety device.
 | Console in the background | The initial approach is the page heartbeat. Browsers may throttle timers in hidden or background pages, and that behaviour is browser- and version-dependent and not guaranteed. If, on the MacBook Pro, the heartbeat stays within the time-out while Foxglove or another application is in the foreground, the page heartbeat is the V2 mechanism. If it does not, implementation may evaluate a simple alternative — for example generating the heartbeat in a worker, a server-initiated ping answered by the page, or a small workstation-side heartbeat process — without adding a substantial application or networking subsystem. Throttling is never relied on as a means of proving or enforcing attention. A late heartbeat causes a nuisance supervision fault (an availability problem), never continued motion | [PRO]; characterization SC-16 |
 | Round-trip time | Measured on the heartbeat and displayed; a degraded link is shown before it fails | [PRO] |
 | Restoration | Restoration of the connection does not resume motion or a mission and does not clear the latch. The operator reviews and clears the fault and makes a new explicit request (§25.5) | [APP] |
-| Operator responsibilities assumed by the software design | To remain physically nearby whenever motion may occur, able to observe the robot; to request a software stop or cancel when needed; to judge the area clear before clearing a proximity hold. The operator's physical actions around powered hardware are defined by the Integration Plan, not here | [APP] operating assumption (AS-02) |
+| Operator responsibilities assumed by the software design | To remain physically nearby whenever motion may occur, able to observe the robot; to request a software stop or cancel when needed; to judge the area clear before confirming the release of a proximity hold (the confirmation is refused while a current valid observation places the dog inside the proximity radius). The operator's physical actions around powered hardware are defined by the Integration Plan, not here | [APP] operating assumption (AS-02) |
 | What supervision is not | It is not a safety device, does not make the software stop an emergency stop, and does not satisfy any DD-01 prerequisite (§23.9) | [APP] |
 
 Loss of the **operator connection** and loss of the **Jetson–Pi link** are different conditions
@@ -7005,7 +7018,7 @@ verification — 204 NV, 17 AN, 7 HD (228 requirements). **No requirement is ver
 | V2-MSN-007 | Observation poses come from a valid position, pass all checks and are selected by the single deterministic policy | A, T | E1, E3 | P-MSN-10, -15 | On synthetic maps every selected pose satisfies standoff, clearance, line of sight (with the target exclusion radius) and a computed path; the same inputs give the same pose; none is selected, and no motion occurs, when no candidate passes | AN-12 [DER] | CF / AN | Tests; trials |
 | V2-MSN-008 | Repositioning is triggered, counted and spaced as specified, never a moving goal | T | E2, E3 | SIM; P-MSN-07, -08, -12 | Goals per observation ≤ 2; interval ≥ 20 s; each after ≥ 10 s of inadequacy [PRV]; no goal update while navigating | None. Existing code conflicts | CF / NV | All |
 | V2-MSN-009 | The dog's position is never a goal and the minimum standoff holds | T, I | E1, E3 | P-MSN-10 | Distance from every goal to the dog estimate ≥ 1.5 m [PRV] in all scenario runs | None. Existing code conflicts | CF / NV | All |
-| V2-MSN-010 | Inside the proximity radius the robot holds with zero motion | T | E2, E3 | SIM; P-NAV-06 | Dog within 0.6 m → zero commanded motion until the release rule; no reverse and no rotation issued [PRV] | None | NI / NV | All |
+| V2-MSN-010 | Inside the proximity radius the robot holds with zero motion; only the release rule ends the hold | T | E2, E3 | SIM; P-NAV-06 | Dog within 0.6 m → zero commanded motion until the release rule; no reverse and no rotation issued. With the hold active and the dog then lost from view: canceling the mission and requesting a new one is refused with the reason "proximity hold active" and no navigation motion occurs; an area-clear confirmation is refused while a current valid observation places the dog inside 0.6 m [PRV] | None | NI / NV | All |
 | V2-MSN-011 | Each budget bounds its quantity | T | E1, E2 | SIM; P-MSN-01 to -12 | Each budget, exhausted in a scripted run, gives its documented transition | None | PI / NV | All |
 | V2-MSN-012 | Cancellation revokes authority first and works in every state | T, D | E2, E3, E6 | SIM; P-SAF-06; IP for E6 | From each state: the lease is withdrawn before the Nav2 cancel is requested; with Nav2 made unresponsive the arbiter still forwards nothing; stop confirmed within 3 s [PRV] or reported *not confirmed* (never zero when encoder data are missing); outcome `CANCELED_BY_OPERATOR` | None | NI / NV | All |
 | V2-MSN-013 | Results are matched to goals; stale results are ignored | T | E1, E2 | SIM | One test per row of the race table of §22.10: a late result of a canceled goal is ignored and logged | None | NI / NV | All |
@@ -7037,7 +7050,7 @@ verification — 204 NV, 17 AN, 7 HD (228 requirements). **No requirement is ver
 | V2-SAF-013 | "Software stop" is the only term used | I | E1 | — | No occurrence of "emergency stop" or "e-stop" for a software function in interfaces or console | None. Existing code conflicts | CF / NV | Inspection |
 | V2-SAF-014 | The stop means is a zero command and navigation cancellation, stated as not removing power | T, I | E2 | SIM | On inhibit the serial trace shows `m 0 0` and navigation receives a cancel; the statement is present | None | PI / NV | All |
 | V2-SAF-015 | Each authorization input has a freshness time-out | T | E2 | SIM; P-SAF-03 | Each input delayed beyond its limit makes its condition false within the limit plus one cycle | None | NI / NV | All |
-| V2-SAF-016 | The supervisor selects the envelope and the arbiter clamps to it | T | E1, E2 | SIM; P-MOB-11 to -13 | For randomized inputs the output never exceeds the active envelope; the envelope switches by the stated rule | None | NI / NV | All |
+| V2-SAF-016 | The supervisor selects the envelope and the arbiter clamps to it | T | E1, E2 | SIM; P-MOB-11 to -13; P-NAV-06 | For randomized inputs the output never exceeds the active envelope; the envelope switches by the stated rule; the zero envelope is in force for the navigation source whenever the proximity hold is active, including after the mission that set it has ended | None | NI / NV | All |
 | V2-SAF-017 | Only the arbiter can command the driver; legacy interfaces do not exist | I, T | E1, E2 | — | The operational graph has no `/cmd_vel` input to the driver, no `/e_stop` and no `/set_mode` | None. Existing code conflicts | CF / NV | All |
 | V2-SAF-018 | Raw-PWM and gain commands exist only in the Jetson commissioning profile | I, T | E1, E2 | SIM | The operational driver has no code path for `o` or `u`; the commissioning tool refuses to start while the device lock is held | None | NI / NV | All |
 | V2-SAF-019 | Each lower layer bounds motion when the layer above stops | A, T | E1, E2, E6 | SIM; VO-01; IP for E6 | With the layers above stopped, motion ends within 0.30 s (arbiter), 0.25 s (driver) and 0.5 s (firmware) | AN-08 [DER]; firmware source [IMP] | PI / AN | Tests; auto-stop of the installed firmware |
@@ -7208,6 +7221,7 @@ now or must come from characterization.
 | Sequential search ordering | SVO-MSN-005, -018 | E2, E3 | Order of goals sent, with and without acoustic, thermal and last-known inputs | Binary: identical order |
 | Bounded recovery | SVO-NAV-009, -015; SVO-MSN-011 | E3 | Retries per goal, attempts per waypoint, absence of reverse motion, outcome after consecutive skips | Binary against the configured budgets |
 | Observation-driven repositioning | SVO-MSN-006 to -010; SVO-SYS-007 | E1, E3; E7 | Motion during adequate observation (none); number, spacing and trigger of repositionings; distance of every goal to the dog estimate | Binary against the budgets and the minimum standoff [PRV] |
+| Proximity hold across mission boundaries (SRB-01) | SVO-MSN-010; SVO-SAF-016 | E2, E3 | Simulated dog placed inside 0.6 m during an observation, then removed from view; the mission is canceled and a new mission requested; then the area-clear confirmation is given with the dog (a) out of view and (b) still observed inside 0.6 m | Binary: the new mission is refused and no navigation command reaches the driver while the hold is active; confirmation accepted in (a), refused in (b); after release, motion still needs every other condition of §23.4 |
 | Small-animal obstacle coverage | SVO-NAV-013 | E1 (geometry); E5 and E6 for confirmation | The blind regions of AN-11 against measurements with objects of known height at known positions; presence of restrictions R-1 to R-7; keep-out removal at expiry (explicit empty update) | Geometry: the AN-11 values within measurement tolerance. No protection criterion is proposed, because none is claimed |
 | RGB dog detection precision and recall | SVO-PER-001; SVO-COG-003 | E4 with labelled data from E5 | Per-frame precision and recall by range band and pose; rate of false confirmed presence per hour of valid observation; time to confirmation | **No numerical target is proposed.** No evidence exists for this detector on this dog in this home. The target is set after the first labelled data set, as a trade between missed observation and false records |
 | Dog localization uncertainty | SVO-PER-005; SVO-COG-016 | E5; E4 | Range and bearing error against a surveyed target position at 1 to 3 m, stationary robot; then on a dog-like target | The AN-13 model is the proposed bound [DER]; it is accepted or revised from the data |
@@ -7302,7 +7316,7 @@ outcome, by keeping the affected function disabled, parameterized or flagged.
 | HF-07 | Two CH340 devices on the Jetson may be indistinguishable | Role names by physical port path **and** protocol role verification by each driver; a role fault latches | V2-MOB-007; V2-DEP-010 | §12.2, §30.4 |
 | HF-08 | Motor Nano A0 unconnected | Motor Nano battery path removed; the driver has no battery function | V2-MOB-018; V2-PWR-001 | §13, §15 |
 | HF-09 | Sensor Nano is the sole battery source; `B` is a raw count referenced to AVcc | One battery publisher on the Jetson; ratio and reference are calibration parameters | V2-PWR-001, -002, -003 | §14, §15 |
-| HF-10 | The nominal constants would over-read by a **predicted** ≈ 15.1 % on the characterized hardware (hypothetical, not measured); the measured historical error with bench constants was ≈ 0.19 V (≈ 1.7 %); thresholds not approved. The hardware design's wording about the 4.573 V figure is the subject of the proposed erratum ERR-HW-02 (§36.6) | No inherited threshold; state marked uncalibrated; **no operational motion, manual included, without accepted calibration**; thresholds by the AN-07 method | V2-PWR-003, -007, -013 | §15.2, §15.4, §15.6 |
+| HF-10 | The nominal constants would over-read by a **predicted** ≈ 15.1 % on the characterized hardware (hypothetical, not measured); the measured historical error with bench constants was ≈ 0.19 V (≈ 1.7 %); thresholds not approved. Hardware Revision 2 (HW HF-10, corrected by ERR-HW-02) states the same characterization (§36.6) | No inherited threshold; state marked uncalibrated; **no operational motion, manual included, without accepted calibration**; thresholds by the AN-07 method | V2-PWR-003, -007, -013 | §15.2, §15.4, §15.6 |
 | HF-10a | Some measurement faults are undetectable in software | The detectable checks are implemented; no claim of complete detection; residual risk stated | V2-PWR-006 | §15.5 |
 | HF-10b | The divider can drive A0 while the Sensor Nano is unpowered | Readings in the settling time and in partial-power conditions are invalid; software sequencing is not presented as protection | V2-PWR-010; V2-OPS-008 | §15, §29.5 |
 | HF-11 | Pack voltage only | No per-cell values; no state of charge | V2-PWR-005 | §15 |
@@ -7370,7 +7384,7 @@ so that the disposition is complete.
 | Every prerequisite, for every powered activity | Recorded, satisfied or not, in the PQR (operational modes) or in the restrictions of a commissioning activity authorization; never inferred by software and never deferred beyond the activity that requires it |
 
 Connector handling (J5, J6 and the battery connectors) appears in no software procedure, state or
-operator text as a control or a response. The Figure 18 erratum is recorded in §3.3 and §36.6.
+operator text as a control or a response. The Figure 18 erratum (ERR-HW-01) is applied in hardware Revision 2 and closed (§3.3, §36.6).
 
 ### 33.4 CAD baseline and Option C+
 
@@ -7611,7 +7625,7 @@ issue must be carried forward.
 | IG-075 | Mission | Mode switching follows a raw per-frame flag with two publishers | Transitions on confirmed presence from the estimator | `mission_controller.py` | V2-MSN-004; V2-COG-003 |
 | IG-076 | Mission | `SAFE` is a label: it cancels nothing; the stop state is never learned | Loss of authorization cancels navigation and ends the mission as aborted for safety | `mission_controller.py` | V2-MSN-016 |
 | IG-077 | Mission | Approach goal = dog position minus a standoff along the map x axis, updated continuously | Observation pose selection with standoff, clearance, line of sight and reachability; bounded repositioning | `approach_dog_server.py`; AN-12 | V2-MSN-007, -008, -009 |
-| IG-078 | Mission | A server drives a timed reverse velocity directly on `/cmd_vel` | No automatic reversing; proximity hold with zero motion | `retreat_server.py` | V2-MSN-010; V2-NAV-009 |
+| IG-078 | Mission | A server drives a timed reverse velocity directly on `/cmd_vel` | No automatic reversing; supervisor-owned proximity hold with zero motion, released only by its release rule (not by mission end) | `retreat_server.py` | V2-MSN-010; V2-NAV-009 |
 | IG-079 | Mission | A behaviour-tree library and tree are built and never executed; they contain excluded behaviour | One state machine; the library removed | `billiebot_mission/src/`, `behavior_trees/`; TS-02 | V2-MSN-003 |
 | IG-080 | Mission | Speech and dispenser action servers are launched on the Jetson | Not installed in any operational profile | `mission.launch.py` | V2-SYS-004; V2-DEP-009 |
 | IG-081 | Mission | No mission identity, outcomes, budgets, recovery or cancellation; placeholder waypoints | Closed outcome set, budgets, cancellation from every state, mission journal | `mission_controller.py`; §22 | V2-MSN-011 to -015, -019 to -021 |
@@ -7965,31 +7979,16 @@ when they are made belongs to the Integration Plan.
 | SC-16 | Supervision heartbeat on the owner's MacBook Pro with the console window in the background and Foxglove or another application in the foreground: delivery within the connectivity time-out (Revision 1) | P-HMI-01; §25.4 |
 | SC-17 | Sensor Nano `B`-record inter-arrival and gap distribution on the Jetson port, including IMU re-initialization pauses (Revision 1) | P-PWR-03, P-PWR-09 |
 
-### 36.6 Hardware-document errata: ERR-HW-01 and ERR-HW-02
+### 36.6 Hardware-document errata: ERR-HW-01 and ERR-HW-02 (closed)
 
-The two errata are separate items with separate authorizations. Neither is applied by this
-document; the approved hardware design is unchanged.
+Both errata were proposed during the design review, authorized separately by the owner (Prompt 3C)
+and **applied in hardware Revision 2**. They are closed. Neither changes the hardware architecture,
+DD-01 or any verification obligation.
 
-**ERR-HW-01 — Figure 18 erratum.**
-
-| Item | Content |
-|---|---|
-| Document | Approved V2 Hardware and Electrical Design, Revision 1, §19.3, Figure 18 |
-| Defect | The caption, the hazard transition label and the de-energized state label present disconnection of the battery as a way to remove power in response to a hazard |
-| Conflict | The same document's connector-handling rule (§19.1 rule 5, §19.2): J5, J6 and the battery connectors are handled only when de-energized and are never a control or a hazard response |
-| Treatment here | **Not propagated.** No requirement, state machine, procedure or operator text in this design uses battery disconnection as a response. The hardware document was not edited |
-| Required action | A separately authorized, narrowly scoped correction of Figure 18 and its caption in the hardware document |
-| Effect on this design | None |
-
-**ERR-HW-02 — battery reference and conversion-bias wording (Revision 1, proposed).**
-
-| Item | Content |
-|---|---|
-| Document | Approved V2 Hardware and Electrical Design, Revision 1: the `+5V_LOGIC` discussion (§6), the Sensor Nano pin table, §12.2 to §12.5, SH-09, CP-04 and CP-05, EV-05, EV-06 and EV-09, DX-05, HF-10, the VO-19 and VO-23 texts and Appendix C, wherever ≈ 4.573 V or the + 15.1 % figure appears |
-| Defect | ≈ 4.573 V is called the "characterized" or "measured" AVcc or Sensor Nano ADC reference, and ≈ 4.573–4.8 V a measured logic-supply range. The directly measured rail was ≈ 4.650 V; 4.573 V is an **effective reference inferred** from measured A0 voltages and counts. The + 15.1 % figure is presented without saying that it is a **predicted bias of the nominal constants** on the characterized hardware rather than a measured error; the measured historical error was ≈ + 0.19 V (+ 1.7 %) |
-| Treatment here | Corrected characterization used throughout (§15.2, §26.7, §33.1 HF-10). The hardware document was not edited |
-| Required action | Owner-authorized correction of the listed passages; exact proposed wording is given in the Prompt 3B report. The wording keeps the hardware conclusions (no inherited threshold, calibration required, VO-23) and corrects only the characterization of the evidence |
-| Effect on this design | None beyond the corrected characterization already applied |
+| Erratum | Defect in hardware Revision 1 | Correction in hardware Revision 2 | Effect on this design |
+|---|---|---|---|
+| ERR-HW-01 | HW §19.3 Figure 18 caption, hazard transition and de-energized state presented battery disconnection as a hazard response, against the connector-handling rule of HW §19.1 rule 5 and §19.2 | Figure 18, caption and the associated HW §9.8 and §19.2 wording corrected: hazard, software stop, required but unavailable independent physical response (DD-01), de-energized safe state and connector handling are distinct; connectors and the master switch are never a hazard response or emergency stop | None: the wording was never propagated (§33.3) |
+| ERR-HW-02 (with SRB-02) | ≈ 4.573 V presented as a measured or characterized AVcc and as a Nano supply figure; the + 15.1 % figure presented without stating that it is a predicted nominal-constant bias | HW §6.10, §11.3, §12.2 to §12.5, SH-09, CP-05, EV-05, EV-06, EV-09, DX-05, HF-10, §25.2, §26.1, VO-19 and Appendix C: measured rail ≈ 4.650 V; inferred effective reference ≈ 4.573 V (a conversion parameter, not a supply voltage or bound); measured historical error ≈ + 0.19 V (+ 1.7 %); hypothetical bias ≈ + 15.1 %; `+5V_LOGIC` calculations labelled illustrative | None beyond the characterization already used in §15.2 |
 
 ### 36.7 Owner questions — resolved in Revision 1
 
@@ -8014,8 +8013,8 @@ obligations of §33, together with the characterization needs of §36.5. They ar
 integration and qualification, governed by the future Integration Plan, and are deliberately not
 resolved here.
 
-Matters raised for the independent reviewer because they bear on approval rather than on later
-work:
+Limitations recorded at approval (the independent review of Revision 1 considered both and
+accepted the architecture; they remain recorded, not open):
 
 - The original review record that numbered the EBR findings is still not available (§3.2). The
   dispositions used are those stated in the assignments, the corrective-action record and the
@@ -8063,7 +8062,7 @@ none of them is an approval blocker.
 
 | Reference | Location | Use |
 |---|---|---|
-| V2 Hardware and Electrical Design, Revision 1 (approved) | `docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md` | Physical and electrical interface contract; HF, VO, DD-01 |
+| V2 Hardware and Electrical Design, Revision 2 (approved; errata revision of Revision 1) | `docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md` | Physical and electrical interface contract; HF, VO, DD-01 |
 | Hardware figures | `docs/design/figures/hardware_v2/` | As-built drawings |
 | Motor power isolation rule; firmware descriptions | `firmware/README.md` | Binding rule; firmware families |
 | Motor Nano firmware RevB; Sensor Nano firmware | `firmware/motor_nano/`, `firmware/sensor_nano/` | Serial contracts (§12) |
