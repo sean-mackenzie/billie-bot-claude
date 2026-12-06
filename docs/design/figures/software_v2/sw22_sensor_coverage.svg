@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 790" width="980" height="790" role="img" font-family="Helvetica, Arial, sans-serif">
+<title>Figure SW-22: sensor coverage and blind regions</title>
+<desc>Side view and plan view, to scale, of the lidar scan plane 0.252 m above the floor, the stereo depth field and the detector field, with the regions in which a low object is not sensed.</desc>
+<rect x="0" y="0" width="980" height="790" fill="#ffffff"/>
+<text x="20.0" y="28.0" font-size="15" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">Figure SW-22 — Sensor coverage and blind regions for an object lower than the lidar plane</text>
+<text x="20.0" y="48.0" font-size="12" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">To scale. Geometry: approved CAD baseline. Fields of view: nominal or derived, not measured.</text>
+<text x="20.0" y="82.0" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">Side view</text>
+<clipPath id="side"><rect x="40.0" y="105.0" width="910.0" height="215.0"/></clipPath>
+<g clip-path="url(#side)">
+<rect x="40.0" y="211.6" width="910.0" height="108.4" rx="0" fill="#fff8c5" stroke="none" stroke-width="0" fill-opacity="0.55"/>
+<polygon points="363.5,253.8 479.1,320.0 1002.5,320.0 1002.5,23.7" fill="#0969da" stroke="#0969da" stroke-width="1" fill-opacity="0.1"/>
+<polygon points="363.5,253.8 509.2,320.0 1002.5,320.0 1002.5,89.1" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="0.12"/>
+<rect x="370.8" y="211.6" width="138.9" height="108.4" rx="0" fill="#cf222e" stroke="#cf222e" stroke-width="1" fill-opacity="0.16"/>
+</g>
+<line x1="509.7" y1="320.0" x2="509.7" y2="148.0" stroke="#0969da" stroke-width="1.2" stroke-dasharray="4 3" opacity="1.0"/>
+<text x="514.7" y="124.3" font-size="11" fill="#0969da" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">minimum depth</text>
+<text x="514.7" y="137.3" font-size="11" fill="#0969da" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">0.34 m from the camera</text>
+<text x="440.3" y="227.6" font-size="12" fill="#cf222e" text-anchor="middle" font-weight="bold" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">B: blind</text>
+<text x="440.3" y="241.6" font-size="11" fill="#cf222e" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">0 to 0.32 m</text>
+<text x="440.3" y="254.6" font-size="11" fill="#cf222e" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">ahead of the bumper</text>
+<rect x="232.8" y="223.0" width="138.0" height="73.7" rx="4" fill="#eaeef2" stroke="#1b1f24" stroke-width="1.4" fill-opacity="1.0"/>
+<circle cx="250.0" cy="305.4" r="14.6" fill="#ffffff" stroke="#1b1f24" stroke-width="1.4" fill-opacity="1.0"/>
+<rect x="291.6" y="208.0" width="32.0" height="15.1" rx="2" fill="#ffffff" stroke="#1b1f24" stroke-width="1.4" fill-opacity="1.0"/>
+<text x="307.6" y="202.0" font-size="11" fill="#1b1f24" text-anchor="middle" font-weight="normal" font-style="normal">lidar</text>
+<rect x="357.5" y="246.8" width="12.0" height="14.0" rx="2" fill="#ffffff" stroke="#1b1f24" stroke-width="1.4" fill-opacity="1.0"/>
+<text x="293.0" y="266.2" font-size="12" fill="#1b1f24" text-anchor="middle" font-weight="normal" font-style="normal">robot</text>
+<text x="351.5" y="257.8" font-size="10.5" fill="#6e7781" text-anchor="end" font-weight="normal" font-style="normal">camera</text>
+<line x1="40.0" y1="211.6" x2="950.0" y2="211.6" stroke="#bc4c00" stroke-width="1.8" opacity="1.0"/>
+<text x="946.0" y="204.6" font-size="12" fill="#bc4c00" text-anchor="end" font-weight="bold" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">lidar scan plane, 0.252 m above the floor</text>
+<line x1="40.0" y1="320.0" x2="950.0" y2="320.0" stroke="#1b1f24" stroke-width="1.6" opacity="1.0"/>
+<text x="46.0" y="228.6" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">below the plane:</text>
+<text x="46.0" y="241.6" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">not seen by the lidar,</text>
+<text x="46.0" y="254.6" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">all around the robot</text>
+<text x="834.8" y="124.3" font-size="11" fill="#0969da" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">stereo depth field (conditional source)</text>
+<text x="787.5" y="277.0" font-size="11" fill="#1a7f37" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">detector field: class dog only</text>
+<line x1="250.0" y1="320.0" x2="250.0" y2="326.0" stroke="#1b1f24" stroke-width="1" opacity="1.0"/>
+<text x="250.0" y="340.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">0.0 m</text>
+<line x1="465.0" y1="320.0" x2="465.0" y2="326.0" stroke="#1b1f24" stroke-width="1" opacity="1.0"/>
+<text x="465.0" y="340.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">0.5 m</text>
+<line x1="680.0" y1="320.0" x2="680.0" y2="326.0" stroke="#1b1f24" stroke-width="1" opacity="1.0"/>
+<text x="680.0" y="340.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">1.0 m</text>
+<line x1="895.0" y1="320.0" x2="895.0" y2="326.0" stroke="#1b1f24" stroke-width="1" opacity="1.0"/>
+<text x="895.0" y="340.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">1.5 m</text>
+<text x="250.0" y="354.0" font-size="10.5" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">wheel axis</text>
+<text x="20.0" y="398.0" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">Plan view</text>
+<rect x="40.0" y="410.0" width="910.0" height="340.0" rx="0" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" fill-opacity="1.0"/>
+<clipPath id="plan"><rect x="40.0" y="410.0" width="910.0" height="340.0"/></clipPath>
+<g clip-path="url(#plan)">
+<polygon points="481.0,642.9 481.0,580.0 481.0,517.1 1046.0,99.0 1046.0,580.0 1046.0,1061.0" fill="#0969da" stroke="#0969da" stroke-width="1" fill-opacity="0.1"/>
+<polygon points="396.0,580.0 1046.0,350.5 1046.0,809.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="0.13"/>
+</g>
+<rect x="400.2" y="538.0" width="80.8" height="84.0" rx="0" fill="#cf222e" stroke="#cf222e" stroke-width="1" fill-opacity="0.18"/>
+<circle cx="330.0" cy="580.0" r="77.8" fill="none" stroke="#6e7781" stroke-width="1.2" fill-opacity="1.0" stroke-dasharray="5 4"/>
+<rect x="320.0" y="538.0" width="80.2" height="84.0" rx="3" fill="#eaeef2" stroke="#1b1f24" stroke-width="1.5" fill-opacity="1.0"/>
+<circle cx="363.5" cy="580.0" r="37.5" fill="none" stroke="#bc4c00" stroke-width="1.2" fill-opacity="1.0" stroke-dasharray="3 3"/>
+<circle cx="363.5" cy="580.0" r="5.0" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" fill-opacity="1.0"/>
+<rect x="392.0" y="568.8" width="8.0" height="22.5" rx="1" fill="#ffffff" stroke="#1b1f24" stroke-width="1.2" fill-opacity="1.0"/>
+<line x1="325.0" y1="580.0" x2="335.0" y2="580.0" stroke="#1b1f24" stroke-width="1" opacity="1.0"/>
+<line x1="330.0" y1="585.0" x2="330.0" y2="575.0" stroke="#1b1f24" stroke-width="1" opacity="1.0"/>
+<text x="356.2" y="556.0" font-size="11" fill="#1b1f24" text-anchor="middle" font-weight="normal" font-style="normal">footprint</text>
+<text x="705.0" y="450.0" font-size="11.5" fill="#0969da" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">A: stereo depth could cover (conditional source)</text>
+<text x="705.0" y="464.0" font-size="11" fill="#0969da" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">beyond 0.32 m from the bumper, within ±36.5°</text>
+<text x="705.0" y="584.0" font-size="11.5" fill="#1a7f37" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">detector field ±19.5° (class dog only)</text>
+<text x="441.2" y="585.0" font-size="13" fill="#cf222e" text-anchor="middle" font-weight="bold" font-style="normal">B</text>
+<text x="360.0" y="455.0" font-size="12" fill="#cf222e" text-anchor="middle" font-weight="bold" font-style="normal">C: sides — blind</text>
+<text x="360.0" y="713.0" font-size="12" fill="#cf222e" text-anchor="middle" font-weight="bold" font-style="normal">C: sides — blind</text>
+<text x="150.0" y="584.0" font-size="12" fill="#cf222e" text-anchor="middle" font-weight="bold" font-style="normal">D: behind — blind</text>
+<line x1="56.0" y1="430.0" x2="84.0" y2="430.0" stroke="#6e7781" stroke-width="1.2" stroke-dasharray="5 4" opacity="1.0"/>
+<text x="92.0" y="434.0" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">circumscribed radius 0.311 m, swept in a rotation in place</text>
+<line x1="56.0" y1="448.0" x2="84.0" y2="448.0" stroke="#bc4c00" stroke-width="1.2" stroke-dasharray="3 3" opacity="1.0"/>
+<text x="92.0" y="452.0" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">lidar minimum range 0.15 m</text>
+<rect x="60.0" y="461.0" width="20.0" height="11.0" rx="2" fill="#eaeef2" stroke="#1b1f24" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="92.0" y="471.0" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">footprint 0.321 × 0.336 m</text>
+<line x1="67.5" y1="732.0" x2="192.5" y2="732.0" stroke="#1b1f24" stroke-width="1.6" opacity="1.0"/>
+<line x1="67.5" y1="727.0" x2="67.5" y2="737.0" stroke="#1b1f24" stroke-width="1.6" opacity="1.0"/>
+<line x1="192.5" y1="727.0" x2="192.5" y2="737.0" stroke="#1b1f24" stroke-width="1.6" opacity="1.0"/>
+<text x="130.0" y="724.0" font-size="11" fill="#1b1f24" text-anchor="middle" font-weight="normal" font-style="normal">0.5 m</text>
+<text x="20.0" y="772.0" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal" font-style="normal">Regions B, C and D are blind for any object lower than 0.252 m. Objects that reach the scan plane are seen by the lidar in every direction.</text>
+</svg>

@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 500" width="980" height="500" role="img" font-family="Helvetica, Arial, sans-serif">
+<title>Figure SW-24: analysis windows, positive windows and episode consolidation</title>
+<desc>Timeline of four bark sounds, overlapping analysis windows of 0.975 s with a hop of 0.4875 s, the per-window events of the existing software and the consolidated episodes of the design.</desc>
+<rect x="0" y="0" width="980" height="500" fill="#ffffff"/>
+<text x="20.0" y="28.0" font-size="15" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">Figure SW-24 — Analysis windows, positive windows and episode consolidation</text>
+<text x="20.0" y="48.0" font-size="12" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">Illustrative sound sequence. Window 15 600 samples (0.975 s), hop 7 800 samples (0.4875 s), episode gap 2.0 s (provisional).</text>
+<line x1="150.0" y1="70.0" x2="150.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="150.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">0 s</text>
+<line x1="229.0" y1="70.0" x2="229.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="229.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">1 s</text>
+<line x1="308.0" y1="70.0" x2="308.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="308.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">2 s</text>
+<line x1="387.0" y1="70.0" x2="387.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="387.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">3 s</text>
+<line x1="466.0" y1="70.0" x2="466.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="466.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">4 s</text>
+<line x1="545.0" y1="70.0" x2="545.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="545.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">5 s</text>
+<line x1="624.0" y1="70.0" x2="624.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="624.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">6 s</text>
+<line x1="703.0" y1="70.0" x2="703.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="703.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">7 s</text>
+<line x1="782.0" y1="70.0" x2="782.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="782.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">8 s</text>
+<line x1="861.0" y1="70.0" x2="861.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="861.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">9 s</text>
+<line x1="940.0" y1="70.0" x2="940.0" y2="420.0" stroke="#d0d7de" stroke-width="1" opacity="1.0"/>
+<text x="940.0" y="438.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">10 s</text>
+<text x="20.0" y="102.0" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">Sound</text>
+<text x="20.0" y="117.0" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">(four barks)</text>
+<line x1="150.0" y1="108.0" x2="940.0" y2="108.0" stroke="#6e7781" stroke-width="1" opacity="1.0"/>
+<rect x="229.0" y="92.0" width="23.7" height="32.0" rx="2" fill="#1b1f24" stroke="#1b1f24" stroke-width="1" fill-opacity="0.85"/>
+<rect x="296.1" y="92.0" width="23.7" height="32.0" rx="2" fill="#1b1f24" stroke="#1b1f24" stroke-width="1" fill-opacity="0.85"/>
+<rect x="363.3" y="92.0" width="23.7" height="32.0" rx="2" fill="#1b1f24" stroke="#1b1f24" stroke-width="1" fill-opacity="0.85"/>
+<rect x="683.2" y="92.0" width="23.7" height="32.0" rx="2" fill="#1b1f24" stroke="#1b1f24" stroke-width="1" fill-opacity="0.85"/>
+<text x="20.0" y="166.0" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">Analysis windows</text>
+<text x="20.0" y="181.0" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">50 % overlap</text>
+<rect x="150.0" y="150.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="188.5" y="172.0" width="77.0" height="17.0" rx="2" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" fill-opacity="0.75"/>
+<rect x="227.0" y="150.0" width="77.0" height="17.0" rx="2" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" fill-opacity="0.75"/>
+<rect x="265.5" y="172.0" width="77.0" height="17.0" rx="2" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" fill-opacity="0.75"/>
+<rect x="304.0" y="150.0" width="77.0" height="17.0" rx="2" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" fill-opacity="0.75"/>
+<rect x="342.6" y="172.0" width="77.0" height="17.0" rx="2" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" fill-opacity="0.75"/>
+<rect x="381.1" y="150.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="419.6" y="172.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="458.1" y="150.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="496.6" y="172.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="535.1" y="150.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="573.6" y="172.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="612.1" y="150.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="650.7" y="172.0" width="77.0" height="17.0" rx="2" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" fill-opacity="0.75"/>
+<rect x="689.2" y="150.0" width="77.0" height="17.0" rx="2" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" fill-opacity="0.75"/>
+<rect x="727.7" y="172.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="766.2" y="150.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="804.7" y="172.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="843.2" y="150.0" width="77.0" height="17.0" rx="2" fill="#ffffff" stroke="#6e7781" stroke-width="1" fill-opacity="1.0"/>
+<rect x="150.0" y="202.0" width="22.0" height="12.0" rx="2" fill="#bc4c00" stroke="#bc4c00" stroke-width="1" fill-opacity="0.75"/>
+<text x="178.0" y="212.0" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">positive window (class-set score above threshold)</text>
+<text x="20.0" y="256.0" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">As implemented</text>
+<text x="20.0" y="271.0" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">one event per window</text>
+<line x1="265.5" y1="242.0" x2="265.5" y2="274.0" stroke="#cf222e" stroke-width="2.2" opacity="1.0"/>
+<circle cx="265.5" cy="242.0" r="3.5" fill="#cf222e" stroke="#cf222e" stroke-width="1" fill-opacity="1.0"/>
+<line x1="304.0" y1="242.0" x2="304.0" y2="274.0" stroke="#cf222e" stroke-width="2.2" opacity="1.0"/>
+<circle cx="304.0" cy="242.0" r="3.5" fill="#cf222e" stroke="#cf222e" stroke-width="1" fill-opacity="1.0"/>
+<line x1="342.6" y1="242.0" x2="342.6" y2="274.0" stroke="#cf222e" stroke-width="2.2" opacity="1.0"/>
+<circle cx="342.6" cy="242.0" r="3.5" fill="#cf222e" stroke="#cf222e" stroke-width="1" fill-opacity="1.0"/>
+<line x1="381.1" y1="242.0" x2="381.1" y2="274.0" stroke="#cf222e" stroke-width="2.2" opacity="1.0"/>
+<circle cx="381.1" cy="242.0" r="3.5" fill="#cf222e" stroke="#cf222e" stroke-width="1" fill-opacity="1.0"/>
+<line x1="419.6" y1="242.0" x2="419.6" y2="274.0" stroke="#cf222e" stroke-width="2.2" opacity="1.0"/>
+<circle cx="419.6" cy="242.0" r="3.5" fill="#cf222e" stroke="#cf222e" stroke-width="1" fill-opacity="1.0"/>
+<line x1="727.7" y1="242.0" x2="727.7" y2="274.0" stroke="#cf222e" stroke-width="2.2" opacity="1.0"/>
+<circle cx="727.7" cy="242.0" r="3.5" fill="#cf222e" stroke="#cf222e" stroke-width="1" fill-opacity="1.0"/>
+<line x1="766.2" y1="242.0" x2="766.2" y2="274.0" stroke="#cf222e" stroke-width="2.2" opacity="1.0"/>
+<circle cx="766.2" cy="242.0" r="3.5" fill="#cf222e" stroke="#cf222e" stroke-width="1" fill-opacity="1.0"/>
+<text x="545.0" y="254.0" font-size="12" fill="#cf222e" text-anchor="middle" font-weight="bold" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">7 window events</text>
+<text x="545.0" y="269.0" font-size="11" fill="#cf222e" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">for four barks</text>
+<text x="20.0" y="336.0" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">As designed</text>
+<text x="20.0" y="351.0" font-size="11" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">episodes</text>
+<rect x="188.5" y="324.0" width="231.1" height="30.0" rx="3" fill="#1a7f37" stroke="#1a7f37" stroke-width="1.4" fill-opacity="0.3"/>
+<text x="304.0" y="344.0" font-size="12" fill="#1b1f24" text-anchor="middle" font-weight="bold" font-style="normal">episode 1</text>
+<text x="304.0" y="372.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">0.49 to 3.41 s; 5 positive windows</text>
+<rect x="650.7" y="324.0" width="115.5" height="30.0" rx="3" fill="#1a7f37" stroke="#1a7f37" stroke-width="1.4" fill-opacity="0.3"/>
+<text x="708.4" y="344.0" font-size="12" fill="#1b1f24" text-anchor="middle" font-weight="bold" font-style="normal">episode 2</text>
+<text x="708.4" y="372.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">6.34 to 7.80 s; 2 positive windows</text>
+<line x1="419.6" y1="339.0" x2="650.7" y2="339.0" stroke="#6e7781" stroke-width="1" stroke-dasharray="4 3" opacity="1.0"/>
+<text x="535.1" y="333.0" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal">no positive window for 2.92 s &gt; gap 2.0 s</text>
+<text x="20.0" y="466.0" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal" font-style="normal">The design reports 2 barking episodes with start, end and duration. It never reports a number of barks: onset and offset are known only to within one window.</text>
+<text x="20.0" y="484.0" font-size="12" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">Episode start = start of the first positive window; end = end of the last positive window; the episode closes after the gap time without a positive window.</text>
+</svg>
