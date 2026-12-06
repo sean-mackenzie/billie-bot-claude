@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 816" width="980" height="816" role="img" font-family="Helvetica, Arial, sans-serif">
+<title>Figure SW-38: observation-pose geometry</title>
+<desc>Plan view, to scale, of the standoff band from 1.5 to 2.5 m around the estimated dog position, the ring of 16 candidate poses at 2.0 m, rejected candidates, the selected pose and the detector field.</desc>
+<rect x="0" y="0" width="980" height="816" fill="#ffffff"/>
+<text x="20.0" y="28.0" font-size="15" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">Figure SW-38 — Observation-pose geometry</text>
+<text x="20.0" y="48.0" font-size="12" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">Plan view, to scale. Proposed design with provisional parameters. The dog position is the estimate at selection time.</text>
+<circle cx="400.0" cy="400.0" r="270.0" fill="#1a7f37" stroke="none" stroke-width="0" fill-opacity="0.1"/>
+<circle cx="400.0" cy="400.0" r="162.0" fill="#ffffff" stroke="none" stroke-width="0" fill-opacity="1.0"/>
+<circle cx="400.0" cy="400.0" r="324.0" fill="none" stroke="#6e7781" stroke-width="1.1" fill-opacity="1.0" stroke-dasharray="2 5"/>
+<circle cx="400.0" cy="400.0" r="270.0" fill="none" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0" stroke-dasharray="6 4"/>
+<circle cx="400.0" cy="400.0" r="162.0" fill="none" stroke="#1a7f37" stroke-width="1.6" fill-opacity="1.0"/>
+<circle cx="400.0" cy="400.0" r="216.0" fill="none" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0" stroke-dasharray="1 4"/>
+<circle cx="400.0" cy="400.0" r="64.8" fill="#cf222e" stroke="#cf222e" stroke-width="1.2" fill-opacity="0.1"/>
+<circle cx="400.0" cy="400.0" r="54.0" fill="none" stroke="#bc4c00" stroke-width="1.2" fill-opacity="1.0" stroke-dasharray="4 3"/>
+<line x1="32.8" y1="275.8" x2="340.6" y2="275.8" stroke="#1b1f24" stroke-width="5" opacity="1.0"/>
+<text x="76.0" y="266.8" font-size="11.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" font-style="normal">wall</text>
+<rect x="502.6" y="572.8" width="124.2" height="81.0" rx="3" fill="#eaeef2" stroke="#1b1f24" stroke-width="1.4" fill-opacity="1.0"/>
+<text x="564.7" y="617.3" font-size="11.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" font-style="normal">furniture</text>
+<polygon points="599.6,317.3 378.7,515.9 303.0,333.1" fill="#0969da" stroke="#0969da" stroke-width="1" fill-opacity="0.1"/>
+<circle cx="616.0" cy="400.0" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="599.6" cy="317.3" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="552.7" cy="247.3" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="482.7" cy="200.4" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="400.0" cy="184.0" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="317.3" cy="200.4" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="247.3" cy="247.3" r="5.5" fill="#ffffff" stroke="#cf222e" stroke-width="1.4" fill-opacity="1.0"/>
+<line x1="243.3" y1="243.3" x2="251.3" y2="251.3" stroke="#cf222e" stroke-width="1.4" opacity="1.0"/>
+<line x1="243.3" y1="251.3" x2="251.3" y2="243.3" stroke="#cf222e" stroke-width="1.4" opacity="1.0"/>
+<circle cx="200.4" cy="317.3" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="184.0" cy="400.0" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="200.4" cy="482.7" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="247.3" cy="552.7" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="317.3" cy="599.6" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="400.0" cy="616.0" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="482.7" cy="599.6" r="5.5" fill="#ffffff" stroke="#cf222e" stroke-width="1.4" fill-opacity="1.0"/>
+<line x1="478.7" y1="595.6" x2="486.7" y2="603.6" stroke="#cf222e" stroke-width="1.4" opacity="1.0"/>
+<line x1="478.7" y1="603.6" x2="486.7" y2="595.6" stroke="#cf222e" stroke-width="1.4" opacity="1.0"/>
+<circle cx="552.7" cy="552.7" r="5.5" fill="#ffffff" stroke="#cf222e" stroke-width="1.4" fill-opacity="1.0"/>
+<line x1="548.7" y1="548.7" x2="556.7" y2="556.7" stroke="#cf222e" stroke-width="1.4" opacity="1.0"/>
+<line x1="548.7" y1="556.7" x2="556.7" y2="548.7" stroke="#cf222e" stroke-width="1.4" opacity="1.0"/>
+<circle cx="599.6" cy="482.7" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<circle cx="400.0" cy="400.0" r="7.0" fill="#1b1f24" stroke="#1b1f24" stroke-width="1" fill-opacity="1.0"/>
+<ellipse cx="400.0" cy="400.0" rx="32.9" ry="8.2" fill="none" stroke="#8250df" stroke-width="1.2" stroke-dasharray="3 2"/>
+<text x="400.0" y="380.0" font-size="11.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">dog position estimate</text>
+<text x="400.0" y="422.0" font-size="10" fill="#8250df" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">Billie ≈ 0.61 × 0.15 m (approx.)</text>
+<polygon points="596.6,298.9 564.6,312.2 578.5,345.7 610.5,332.5" fill="#0969da" stroke="#0969da" stroke-width="1.6" fill-opacity="0.55"/>
+<text x="623.6" y="347.3" font-size="12" fill="#0969da" text-anchor="start" font-weight="bold" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">selected pose, facing the dog</text>
+<text x="623.6" y="362.3" font-size="11" fill="#0969da" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">detector field ≈ 39°</text>
+<polygon points="747.2,192.7 715.8,207.4 731.2,240.3 762.6,225.6" fill="#eaeef2" stroke="#1b1f24" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="753.0" y="181.0" font-size="12" fill="#1b1f24" text-anchor="middle" font-weight="bold" font-style="normal">robot now</text>
+<path d="M 751.0 211.0 Q 701.3 260.2 599.6 317.3" fill="none" stroke="#0969da" stroke-width="1.6" fill-opacity="1.0" stroke-dasharray="7 4"/>
+<text x="705.3" y="278.2" font-size="11" fill="#0969da" text-anchor="start" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">planned path ≤ 5 m</text>
+<text x="310.0" y="538.7" font-size="11" fill="#1a7f37" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">minimum standoff 1.5 m</text>
+<text x="280.0" y="583.6" font-size="11" fill="#1a7f37" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">candidate ring 2.0 m</text>
+<text x="250.0" y="628.5" font-size="11" fill="#1a7f37" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">band limit 2.5 m</text>
+<text x="220.0" y="673.4" font-size="11" fill="#6e7781" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">valid metric range 3.0 m</text>
+<text x="400.0" y="480.8" font-size="11" fill="#cf222e" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">proximity hold 0.6 m: zero motion</text>
+<text x="400.0" y="448.0" font-size="10.5" fill="#bc4c00" text-anchor="middle" font-weight="normal" font-style="normal" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">keep-out 0.5 m</text>
+<rect x="756.0" y="498.0" width="208.0" height="172.0" rx="4" fill="#ffffff" stroke="#d0d7de" stroke-width="1" fill-opacity="1.0"/>
+<text x="770.0" y="516.0" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="bold" font-style="normal">Candidates</text>
+<circle cx="776.0" cy="536.0" r="5.5" fill="#1a7f37" stroke="#1a7f37" stroke-width="1" fill-opacity="1.0"/>
+<text x="790.0" y="540.0" font-size="11.5" fill="#1b1f24" text-anchor="start" font-weight="normal" font-style="normal">passes the filters</text>
+<circle cx="776.0" cy="558.0" r="5.5" fill="#ffffff" stroke="#cf222e" stroke-width="1.4" fill-opacity="1.0"/>
+<line x1="772.0" y1="554.0" x2="780.0" y2="562.0" stroke="#cf222e" stroke-width="1.4" opacity="1.0"/>
+<line x1="772.0" y1="562.0" x2="780.0" y2="554.0" stroke="#cf222e" stroke-width="1.4" opacity="1.0"/>
+<text x="790.0" y="562.0" font-size="11.5" fill="#1b1f24" text-anchor="start" font-weight="normal" font-style="normal">rejected: line of sight</text>
+<text x="790.0" y="576.0" font-size="11.5" fill="#1b1f24" text-anchor="start" font-weight="normal" font-style="normal">or clearance</text>
+<rect x="770.0" y="590.0" width="13.0" height="13.0" rx="0" fill="#1a7f37" stroke="none" stroke-width="0" fill-opacity="0.18"/>
+<text x="790.0" y="601.0" font-size="11.5" fill="#1b1f24" text-anchor="start" font-weight="normal" font-style="normal">standoff band 1.5–2.5 m</text>
+<rect x="770.0" y="612.0" width="13.0" height="13.0" rx="0" fill="#cf222e" stroke="#cf222e" stroke-width="1" fill-opacity="0.12"/>
+<text x="790.0" y="623.0" font-size="11.5" fill="#1b1f24" text-anchor="start" font-weight="normal" font-style="normal">zero motion inside</text>
+<rect x="770.0" y="634.0" width="13.0" height="13.0" rx="0" fill="#0969da" stroke="none" stroke-width="0" fill-opacity="0.14"/>
+<text x="790.0" y="645.0" font-size="11.5" fill="#1b1f24" text-anchor="start" font-weight="normal" font-style="normal">detector field of view</text>
+<line x1="40.0" y1="762.0" x2="148.0" y2="762.0" stroke="#1b1f24" stroke-width="1.6" opacity="1.0"/>
+<line x1="40.0" y1="757.0" x2="40.0" y2="767.0" stroke="#1b1f24" stroke-width="1.6" opacity="1.0"/>
+<line x1="148.0" y1="757.0" x2="148.0" y2="767.0" stroke="#1b1f24" stroke-width="1.6" opacity="1.0"/>
+<text x="94.0" y="754.0" font-size="11" fill="#1b1f24" text-anchor="middle" font-weight="normal" font-style="normal">1 m</text>
+<text x="180.0" y="760.0" font-size="11.5" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">Line of sight and reachability are tested in the lidar plane and on the costmap only; they do not guarantee a view or a clear floor.</text>
+<text x="180.0" y="776.0" font-size="11.5" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">The goal is never the dog position and is not updated while the robot moves (no pursuit). At most two repositionings per observation.</text>
+<text x="180.0" y="792.0" font-size="11.5" fill="#6e7781" text-anchor="start" font-weight="normal" font-style="normal">Line of sight ends at the keep-out radius: the dog and her keep-out are the target, not an obstacle. No feasible candidate means no motion.</text>
+</svg>

@@ -1,8 +1,15 @@
 # BillieBot V2 — Hardware and Electrical Design
 
-**Status: Revision 1 — Approved Hardware and Electrical Design** (owner approval, 2026-12-05; PR #61)
+**Status: Revision 2 — Approved Hardware and Electrical Design** (owner approval of the Revision 2 errata, 2026-12-06; PR #62. Revision 1 approved 2026-12-05; PR #61)
 
-> Revision 1 is approved by the owner as the authoritative description of the BillieBot V2 hardware
+> **Revision 2** is a limited documentation correction of the approved Revision 1. It applies
+> ERR-HW-01 (Figure 18 connector-handling correction), ERR-HW-02 (battery measurement evidence and
+> ADC reference provenance) and SRB-02 (logic supply voltage interpretation), with the associated
+> consistency and document-control updates. The approved hardware architecture, the as-built
+> configuration and the DD-01 disposition are **unchanged**; Revision 2 is not a new architecture
+> approval and not a physical qualification event.
+>
+> Revision 1 was approved by the owner as the authoritative description of the BillieBot V2 hardware
 > and electrical design, following resolution of the final independent engineering review actions
 > HRF-01 through HRF-06. Approval establishes the documented hardware baseline and authorizes its use
 > as the basis for the V2 system and software design. It does **not** establish physical
@@ -61,14 +68,14 @@
 | Field | Value |
 |---|---|
 | Document | `docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md` |
-| Revision | **1 — Approved Hardware and Electrical Design** |
-| Date | 2026-12-05 (approved) |
+| Revision | **2 — Approved Hardware and Electrical Design** (limited errata revision of Revision 1) |
+| Date | 2026-12-06 (Revision 2 approved); Revision 1 approved 2026-12-05 |
 | Repository baseline | `main` at `284df1e` (PR #60 merged); Revision 0 at `d532584` |
 | CAD-to-ROS baseline | tag `billiebot-cad-ros-baseline-v1.0.0` → `96348de`; Onshape "BillieBot – ROS Geometry Mass Baseline V2.1"; guard mode `ebr-strict` (all unchanged) |
 | PCB | Motor Interconnect PCB **RevA** (KiCad 10.0.5 source in [`hardware/electrical/motor_interconnect_pcb/RevA/`](../../hardware/electrical/motor_interconnect_pcb/RevA/README.md)); owner-confirmed installed |
 | Firmware | Motor Nano **RevB** family ([`firmware/motor_nano/RevB/`](../../firmware/motor_nano/RevB/README.md)); Sensor Nano [`firmware/sensor_nano/sensor_nano.ino`](../../firmware/sensor_nano/README.md) |
-| Supersedes | Revision 0. The V1 documents (`docs/md/BillieBot_System_Design.md`, the V1 wiring PDFs) remain **Historical** inputs; they are neither archived nor modified |
-| Approval | **Approved by the owner on 2026-12-05**, under the owner's conditional authorization (Prompt 2C), after resolution of the final independent review actions HRF-01 to HRF-06; recorded and merged through PR #61. This is the owner's document approval; it is not an independent GitHub reviewer approval |
+| Supersedes | Revision 1 (and Revision 0). The V1 documents (`docs/md/BillieBot_System_Design.md`, the V1 wiring PDFs) remain **Historical** inputs; they are neither archived nor modified |
+| Approval | Revision 1: **approved by the owner on 2026-12-05**, under the owner's conditional authorization (Prompt 2C), after resolution of the final independent review actions HRF-01 to HRF-06; merged through PR #61. Revision 2: the errata ERR-HW-01 and ERR-HW-02 and the review correction SRB-02, **approved by the owner on 2026-12-06** under the Prompt 3C authorization, merged with the approved V2 System and Software Design through PR #62. These are the owner's document approvals, not independent GitHub reviewer approvals |
 | Approval scope | The authoritative description of the V2 hardware and electrical design and the basis for the V2 system and software design. **Not** physical verification, electrical qualification, commissioning approval, or authorization to energize or operate the hardware. Appendix A obligations and the §19.4 prerequisites remain open and binding |
 
 ### 1.2 Scope
@@ -150,6 +157,7 @@ it becomes a discrepancy (§22).
 | 0 | 2026-12-01 | First draft for owner review (`d532584`) |
 | 1 (draft) | 2026-12-05 | Revised draft for final owner review (`d8012d7`). Owner-confirmed as-built configuration integrated: battery, three-block power distribution (`VBAT_SW`), fuse and switch, Jetson and GeeekPi supplies, host allocation (both Nanos on the Jetson), Sensor Nano circuit (rows 1–5, schematic, 30-pin table), corrected J4 harness, L298N reference module and jumper states, motor identification (JGA25-371 DC12V130RPM). DD-01 applied. Power budget rebuilt per branch with scenarios and cumulative bus-jumper currents. HR-01 to HR-12 addressed. Appendix A questionnaire replaced by verification obligations. Out-of-scope hardware removed. New figures E1 (power distribution) and E2 (Sensor Nano schematic); S3 (J4) revised |
 | 1 (approved) | 2026-12-05 | Final independent review actions HRF-01 to HRF-06 resolved: motor-isolation and connector-handling instructions (Figure 18 revised); protection prerequisites apply to battery-powered bench tests; F1 current excludes the Motor Nano's own consumption; combined stress scenario S7 and switch-lamp current; Sensor Nano partial-power and fault-detection limits; inventory, battery-voltage, ERC/DRC, internal-reference, §24 and firmware README consistency corrections. **Approved by the owner** (PR #61). The revision number is retained: these corrections complete the first approved release |
+| 2 (approved) | 2026-12-06 | Limited errata revision, approved by the owner (Prompt 3C; PR #62). **ERR-HW-01:** Figure 18, its caption and the associated §19.2 and §9.8 wording corrected so that no figure or text presents battery, J5 or J6 disconnection, or the master switch, as a hazard response or emergency stop; the software stop, the required but unavailable independent physical response, the de-energized safe state and connector handling are shown as distinct states. **ERR-HW-02:** battery evidence reconciled (§6.10, §11.3, §12.2 to §12.5, SH-09, CP-05, EV-05, EV-06, EV-09, DX-05, HF-10, §25.2, §26.1, VO-19, Appendix C): the measured historical error (≈ +0.19 V, +1.7 %) distinguished from the hypothetical nominal-configuration bias (≈ +15.1 %), and the measured rail (≈ 4.650 V) from the inferred effective ADC reference (≈ 4.573 V). **SRB-02:** 4.573 V is no longer presented as a supply measurement or bound; `+5V_LOGIC` calculations are labelled illustrative. Hardware architecture, as-built configuration, DD-01, HF and VO obligations and all safety prerequisites unchanged |
 
 ---
 
@@ -763,10 +771,15 @@ Jetson USB VBUS after the Nano's USB input circuit — passed through F1 (RXEF05
 **5V_Enable jumper removed** (owner-confirmed), the L298N module takes its logic supply from
 `+5V_LOGIC` through J6.1; its onboard regulator is not fed.
 
-- The owner has measured Nano logic supply voltages of **≈ 4.573 V to 4.8 V** on previously tested
-  Nano boards, and has observed no L298N operational problem in earlier testing.
-- The 4.573 V figure is the characterized **Sensor Nano** ADC reference (#44). It does not establish
-  the **Motor Nano** rail on the installed PCB under load.
+- The owner has reported Nano 5 V rail figures of ≈ 4.573 V to 4.8 V on previously tested Nano
+  boards, and has observed no L298N operational problem in earlier testing. The directly measured
+  historical value is **≈ 4.650 V** (DMM, Sensor Nano powered from the bench host's USB port;
+  owner-reported) (ERR-HW-02, SRB-02).
+- The **≈ 4.573 V** figure (#44) is **not a supply measurement**. It is an effective ADC conversion
+  reference inferred from historical A0 voltages and ADC counts (§12.2). It is not a measured AVcc,
+  not a verified minimum Nano supply voltage, not a lower bound on the Motor Nano rail and not an
+  established L298N logic-supply condition. Neither 4.650 V nor 4.573 V establishes the **Motor Nano**
+  rail on the installed PCB under load (VO-19).
 - Clone USB input circuits vary (the Arduino reference design uses a 500 mA PTC and a Schottky
   "auto-selector" diode; CH340 clones are unverified — HR-04).
 - **F1 carries only the downstream `+5V_LOGIC` loads (HRF-03).** The Motor Nano's own operating
@@ -786,15 +799,20 @@ Jetson USB VBUS after the Nano's USB input circuit — passed through F1 (RXEF05
 - F1 drop = I<sub>F1</sub> × R<sub>F1</sub>, with the Littelfuse RXEF050 resistance range 0.50 Ω
   (minimum) to 1.17 Ω (maximum, one hour after a trip; provisional, to be confirmed against the current
   datasheet): ≈ **33–92 mV**. R<sub>F1</sub> depends on the device's history and temperature.
-- From the reported 4.573–4.8 V Nano rail this gives ≈ **4.48–4.77 V** at `+5V_LOGIC`. This is a
-  reference calculation, not an established operating bound: the actual Motor Nano supply voltage is
-  unverified, capacitor charging (C3 and the module's C2) draws additional transient current at
-  power-up, and PCB trace, connector and harness drops are not included.
+- **Illustrative calculations, not measured or established bounds.** With the directly measured
+  historical 4.650 V rail (Sensor Nano, bench-host USB) the F1 drop would give ≈ **4.56–4.62 V** at
+  `+5V_LOGIC`; with the reported upper figure of 4.8 V, ≈ 4.71–4.77 V; together ≈ **4.56–4.77 V**.
+  *If* the supply were assumed to be 4.573 V, the calculated value would be ≈ 4.48 V; that is a
+  conditional illustration only, because 4.573 V is a conversion parameter, not a supply voltage.
+  The actual Motor Nano supply voltage is unverified, capacitor charging (C3 and the module's C2)
+  draws additional transient current at power-up, and PCB trace, connector and harness drops are not
+  included.
 - The ST L298 logic supply V<sub>SS</sub> is specified **4.5 V minimum**, 5 V typical, 7 V maximum
   (DS0218 electrical characteristics).
 
-**Disposition.** The lower end of the estimate approaches the L298 V<sub>SS</sub> minimum of 4.5 V,
-and the excluded drops or a lower Nano rail could take it below.
+**Disposition.** The illustrative values lie within about 0.06–0.27 V of the L298 V<sub>SS</sub>
+minimum of 4.5 V (and would be below it under the conditional 4.573 V assumption); the excluded drops
+or a lower Motor Nano rail could take the actual value below it.
 This is a **potential margin concern, not a demonstrated failure**. The input thresholds
 (V<sub>IH</sub> ≥ 2.3 V) are not at risk. The architecture is retained (owner decision).
 Measurement of `+5V_LOGIC` at TP2 under representative operating conditions is carried forward
@@ -1474,7 +1492,7 @@ future, separately authorized commissioning procedure; **it is not a request to 
 | TP | Net | Silk label | Position (mm) | Nominal value when powered (as designed) | Use |
 |---|---|---|---|---|---|
 | TP1 | `+12V` | "+12V" | (13.5, 45.5) | `VBAT_SW` (≤ 12.6 V; lower limit not established) | Motor-power presence and isolation |
-| TP2 | `+5V_LOGIC` | "+5V" | (32.5, 37) | ≈ 4.48–4.77 V est. (USB-derived; §6.10) | Logic supply margin (DX-12) |
+| TP2 | `+5V_LOGIC` | "+5V" | (32.5, 37) | ≈ 4.56–4.77 V est., illustrative, unverified (USB-derived; §6.10) | Logic supply margin (DX-12) |
 | TP3 | `GND` | "GND" | (13.5, 40.5) | 0 V reference | Probe ground |
 | TP4 | `ENC_L_A` | "L_A" | (24.5, 15.5) | 0 / ≈ 4.6 V square wave | Left encoder A |
 | TP5 | `ENC_L_B` | "L_B" | (24.5, 22) | 0 / ≈ 4.6 V, 90° from A | Left encoder B |
@@ -1496,7 +1514,7 @@ Recorded as facts of the as-designed board (not as redesign requests):
 |---|---|---|
 | Pull-downs on IN1–IN4 | Inputs float whenever the Nano is not running RevB `setup()` (unpowered, reset, bootloader, USB enumeration, flashing). With ENA/ENB jumpered, a floating input may move a motor. The MDU-1049 reference module shows none either | CD-023, F-47, DX-10; DD-01 |
 | Firmware-controlled enable (ENA/ENB) | Bridges cannot be disabled by the Nano; "stop" is brake via IN pins | DX-10 |
-| Independent motor-power cutoff | No independent means: motor power is removed only by the master switch or battery disconnection, which remove all power. J5/J6 are not load-break devices and are handled only de-energized | DD-01, §19.2 |
+| Independent motor-power cutoff | No independent means: motor power is removed only by opening the master switch, which removes all battery-derived power (the battery connector is handled only after that, de-energized, §19.2). J5/J6 are not load-break devices and are handled only de-energized | DD-01, §19.2 |
 | 12 V fuse / reverse polarity | Upstream protection is the 12 A main fuse only (§6.12) | DX-11 |
 | Battery divider | Motor Nano A0 (J7.4) is unconnected; the divider is on the Sensor Nano | §12, DX-04 |
 | External encoder pull-ups | Relies on the encoder's own output stage (type unverified for SKU-GS20179-04) and the Nano internal pull-ups (≈ 20–50 kΩ) | F-47 (design baseline MF-3 recommended 10 kΩ); VO-13 |
@@ -1646,7 +1664,7 @@ reset state (input, high impedance).
 | 24 | A5 | PC5 / SCL | **IMU SCL** (Gravity P1 pin 2) | — | `Wire` SCL | Out (master) | I²C | Connected |
 | 25 | A6 | ADC6 (analog only) | None | — | — | — | — | Unused |
 | 26 | A7 | ADC7 (analog only) | None | — | — | — | — | Unused |
-| 27 | +5V | 5 V rail (= AVcc) | **IMU VCC** (Gravity P1 pin 4) | USB VBUS through the board's USB input circuit (clone-dependent) | ADC reference (AVcc) | Out (source) | ≈ 4.6 V (4.573 V characterized, #44) | Connected |
+| 27 | +5V | 5 V rail (= AVcc) | **IMU VCC** (Gravity P1 pin 4) | USB VBUS through the board's USB input circuit (clone-dependent) | ADC reference (AVcc) | Out (source) | ≈ 4.6 V (4.650 V measured on the bench host; ≈ 4.573 V is the inferred effective ADC reference, not a supply measurement, #44) | Connected |
 | 28 | RST | PC6 / RESET | None | As pin 3 | — | In | — | Used internally |
 | 29 | GND | GND | One of pins 4 / 29 (see pin 4) | Ground | — | — | 0 V | Connected (header position unresolved) |
 | 30 | VIN | Regulator input | **None** — `VBAT_SW` is not connected here | On-board regulator input | — | — | — | Unused |
@@ -1719,7 +1737,7 @@ With R<sub>U</sub> = R1 = 46.73 kΩ and R<sub>L</sub> = R2 = 9.94 kΩ (measured,
 | Divider current | I = V<sub>BAT</sub> / 56.67 kΩ | 196 µA at 11.1 V; **222 µA** at 12.6 V |
 | Dissipation at 12.6 V | I²R | R1 **2.31 mW**; R2 **0.49 mW**; total **2.80 mW** |
 
-| Battery (V) | Context | A0 (V) | Ideal count (AVcc 4.573 V, ×1024 / AVcc) | Divider current (µA) |
+| Battery (V) | Context | A0 (V) | Ideal count (effective reference 4.573 V, inferred; ×1024 / V<sub>ref</sub>) | Divider current (µA) |
 |---|---|---|---|---|
 | 9.0 | Analysis point (3.0 V/cell) | 1.579 | 353.5 | 159 |
 | 9.9 | Configured critical | 1.737 | 388.8 | 175 |
@@ -1727,7 +1745,8 @@ With R<sub>U</sub> = R1 = 46.73 kΩ and R<sub>L</sub> = R2 = 9.94 kΩ (measured,
 | 11.1 | Nominal | **1.947** | 436.0 | 196 |
 | 12.6 | Full | **2.210** | 494.9 | 222 |
 
-**Quantization.** With the characterized AVcc of 4.573 V, the ideal 10-bit step is V<sub>LSB</sub> =
+**Quantization.** With the inferred effective conversion reference of ≈ 4.573 V (bench host; the
+directly measured rail was ≈ 4.650 V), the ideal 10-bit step is V<sub>LSB</sub> =
 4.573 / 1024 = **4.466 mV** at A0, i.e. **25.5 mV** of battery voltage (× 5.7012). The host code
 divides by **1023** (an endpoint convention), giving 4.470 mV per count; the difference (0.1 %) is a
 conversion-convention choice, not resolution. Resolution (one count), quantization error (±½ count,
@@ -1739,15 +1758,29 @@ the measured value is used.
 
 ### 12.3 Existing conversion bias (Sensor Nano path)
 
-The current nominal assumptions are ratio **6.0** and reference **5.0 V**. The characterized
-Sensor Nano path has ratio ≈ 5.7012 and reference ≈ 4.573 V. The multiplicative bias is
+The committed software defaults are ratio **6.0** and reference **5.0 V**. On the bench host the
+Sensor Nano path was characterized as ratio k ≈ 5.7012 (from the measured resistances; with 3.000 V
+applied, A0 measured 0.528 V against 0.5262 V calculated) and an effective conversion reference
+≈ 4.573 V (**inferred** from measured A0 voltages and ADC counts; the directly measured rail was
+≈ 4.650 V). If the nominal constants were used with that hardware, the **predicted** multiplicative
+bias would be
 
 gain = (6.0 × 5.0) / (5.7012 × 4.573) = **1.1507** (1024-count convention), or 1.1518 with the host's
 1023-count convention,
 
-so the nominal configuration would **over-report the pack voltage by ≈ +15.1 %**, provided the
-characterized divider and reference remain applicable. This bias belongs to the **Sensor Nano path
-only**; the Motor Nano A0 reading has no defined relationship to battery voltage.
+i.e. a **hypothetical** over-report of ≈ +15.1 % (+15.07 % or +15.18 %). This is a calculated,
+configuration-induced bias under the stated assumptions. It is **not** a measured error of the
+divider, not the accuracy of the characterized measurement chain, not the UT-BAT-01 result, not an
+established error of the installed V2 robot and not an observed threshold crossing.
+
+**Historical accuracy (ERR-HW-02).** In the five recovered UT-BAT-01 points (9.94–12.65 V, run-time
+constants apparently k = 5.7012 and V<sub>ref</sub> = 4.650 V; no manifest recovered) the measured
+error was **+0.187 V mean (+1.71 %), RMSE ≈ 0.188 V, maximum 0.223 V** [owner-reported data;
+statistics derived], consistent with the ratio of the measured rail to the inferred reference
+(+1.68 %). No formal UT-BAT-01 verdict was recovered, and the residual error after applying the
+inferred 4.573 V reference has not been established. These measurements give no evidence that the
+divider needs redesign. The bias belongs to the **Sensor Nano path only**; the Motor Nano A0 reading
+has no defined relationship to battery voltage.
 
 ### 12.4 Illustrative threshold consequence (not approved thresholds)
 
@@ -1756,7 +1789,8 @@ only**; the Motor Nano A0 reading has no defined relationship to battery voltage
 | 10.5 V ("low") | ≈ **9.13 V** (9.125 / 9.116 V) | ≈ 3.04 V |
 | 9.9 V ("critical") | ≈ **8.60 V** (8.604 / 8.595 V) | ≈ 2.87 V |
 
-These figures illustrate a **potential non-conservative threshold error**. They are **not**
+These figures illustrate the **hypothetical** non-conservative threshold error that the nominal
+constants would produce (§12.3); they are not observed trip points. They are **not**
 approved battery discharge thresholds and are not claimed to be safe for the installed battery.
 Thresholds are to be set in the software design from the manufacturer's limits and a verified,
 calibrated measurement path. No candidate value is propagated into configuration (§20).
@@ -1766,10 +1800,11 @@ calibrated measurement path. No candidate value is propagated into configuration
 | Limitation | Assessment |
 |---|---|
 | Source impedance and acquisition | R<sub>TH</sub> = 8.20 kΩ is below the ATmega328P recommendation of ≤ 10 kΩ for the ADC source. The firmware reads only A0 (no multiplexer switching between channels), so sample-capacitor settling is not a concern at the present read rate |
-| Reference variation | The reference is AVcc, i.e. the Nano's USB-derived 5 V rail. Any change in USB VBUS, the USB input-circuit drop or the Nano's load changes the reading proportionally. 4.573 V was characterized on the bench host; it must be re-characterized on the Jetson port (VO-23) |
+| Reference variation | The reference is AVcc, i.e. the Nano's USB-derived 5 V rail. Any change in USB VBUS, the USB input-circuit drop or the Nano's load changes the reading proportionally. On the bench host the rail measured ≈ 4.650 V and the effective conversion reference was inferred as ≈ 4.573 V; the reference must be characterized on the Jetson port (VO-23) |
 | Resistor tolerance and drift | Measured values are used; meter accuracy was not recorded (assumed ± 0.5 % each ⇒ ratio ± ≈ 0.6 %) |
 | ADC absolute accuracy | ATmega328P: ± 2 LSB absolute accuracy (≈ ± 0.05 V battery-referred) |
 | Ground reference | A0 is referenced to Sensor Nano GND, which connects to `#3.7A` through rows 4 → 2 and also to the Jetson through USB. Return currents in these paths (§6.11) can appear as an offset (unmeasured) |
+| Historical accuracy | Five recovered UT-BAT-01 points (9.94–12.65 V): mean error +0.187 V (+1.71 %), RMSE ≈ 0.188 V, maximum 0.223 V [owner-reported data; statistics derived]; no formal verdict recovered; residual accuracy after applying the inferred reference not established (VO-23) |
 | Indicative combined uncertainty | ≈ ± 0.15 V (root-sum-square) **only if** AVcc is characterized in situ; up to ≈ ± 0.5 V if USB VBUS drift is not characterized. Estimates for design; not accepted calibration |
 | **Bus energized, Sensor Nano unpowered or under-powered** | The divider is fed from `VBAT_SW` directly while the Sensor Nano is powered separately from Jetson USB. A0 can therefore be driven while the Nano's V<sub>CC</sub> is absent or too low: at system start-up (master switch on before the Jetson powers its USB ports), at shutdown (Jetson off, switch still on), on Jetson USB power loss, USB disconnection or port power cycling, and in other partial-power or unexpected sequencing conditions. A0 is then at ≈ 2.2 V at 12.6 V (1.6 V at the 9.0 V analysis point) through 8.2 kΩ, which **exceeds the ATmega328P absolute maximum input voltage (V<sub>CC</sub> + 0.5 V)**. Current flows through the input protection structure into the unpowered rail (≈ 0.2 mA by calculation with an assumed 0.3–0.6 V clamp drop) and can partially power the Nano and the IMU module. The datasheet gives **no permitted injection current** for this condition. The calculated current is **not** evidence of safe operation (HR-05). Disposition below; VO-24 |
 | Divider ground open | A0 sees `VBAT_SW` through 46.73 kΩ: input clamped at the supply rail, ≈ 0.16 mA by calculation; reading full scale. Not evidence of safe operation, for the same reason |
@@ -2063,7 +2098,7 @@ Chain: **L298N OUT1 → H-J4 green → J4.4 → `OUT1` → J1.6 → H-J1 pin 6 �
 | C-045 | PCB | J2.3 | Motor Nano | D6 (J8.7), TP6 | `ENC_R_A` | A → B | PCINT2 | As-designed | KiCad; RevB |
 | C-046 | Right encoder | channel B | PCB | J2.4 | `ENC_R_B` | A → B | as C-040 | as C-040 | KiCad |
 | C-047 | PCB | J2.4 | Motor Nano | D7 (J8.6), TP7 | `ENC_R_B` | A → B | PCINT2 | As-designed | KiCad; RevB |
-| C-048 | PCB | J1.5 / J2.5 | Encoders | VCC | `+5V_LOGIC` | A → B | ≈ 4.48–4.77 V est. | As-designed | KiCad |
+| C-048 | PCB | J1.5 / J2.5 | Encoders | VCC | `+5V_LOGIC` | A → B | ≈ 4.56–4.77 V est. (illustrative, §6.10) | As-designed | KiCad |
 | C-049 | PCB | J1.2 / J2.2 | Encoders | GND | `GND` | B → A | Encoder return | As-designed | KiCad |
 
 ### 17.4 PCB power and ground
@@ -2272,7 +2307,7 @@ These functions are distinct and must not be conflated (HR-07, HRF-06i):
 | **Master switch** | Main battery switching | Illuminated toggle on the positive conductor; removes `VBAT_SW` from **all** loads, including both computers | Removes all battery-derived power. **Not** an independently controlled motor-isolation means and **not** a qualified emergency-stop device: its DC breaking capability at motor stall current is unverified (supplier rating 12 VDC, 12.6 V full pack), it was not selected or located as an emergency stop, and it does not act on the motors alone (VO-15) |
 | **Firmware-commanded motor stopping** | The host commands zero speed | RevB brakes (EN high, inputs equal) on a zero command | Depends on the Nano running RevB and on a working serial link |
 | **Firmware watchdog** | RevB auto-stop 500 ms after the last motor command | Present in RevB | Software only. It does not act while the firmware is not running (power-up, reset, bootloader, enumeration, flashing, unpowered) and cannot stop a closed-loop runaway while commands keep arriving (SH-04) |
-| **Independent motor-power isolation** | Removing VMOT from the L298N while the computers and Nanos remain powered | **Not provided.** The motor branch (`#3.11A/#3.12A` → J5) has no switch, relay or fuse of its own. The only existing way to remove motor power is to open the master switch or disconnect the battery, which de-energizes everything | Open — DD-01 prerequisite before applicable powered motor commissioning (§19.4) |
+| **Independent motor-power isolation** | Removing VMOT from the L298N while the computers and Nanos remain powered | **Not provided.** The motor branch (`#3.11A/#3.12A` → J5) has no switch, relay or fuse of its own. The only existing way to remove motor power is to open the master switch, which de-energizes everything; the battery connector, like J5 and J6, is handled only after the circuit has been de-energized and its safe state established (ERR-HW-01) | Open — DD-01 prerequisite before applicable powered motor commissioning (§19.4) |
 | **Defined startup / reset states** | L298N inputs held inactive whenever RevB is not actively driving them | **Not provided.** No IN1–IN4 pull-downs on the PCB, and none shown on the MDU-1049 reference module; ENA/ENB **hard-jumpered**. During Nano power-up, reset (including DTR auto-reset on serial-port open), bootloader, USB enumeration, flashing or unpowered states, the inputs are undriven and their logic state is undefined | Open — DD-01 prerequisite |
 | **Qualified independent emergency stop** | A means, independent of software and qualified for the purpose, to stop the motors on demand | **Not provided** | Open — DD-01 prerequisite before unrestricted autonomous operation |
 
@@ -2282,7 +2317,7 @@ emergency stop or as a response to a hazard. A stationary motor does not show th
 de-energized or carrying no current: with ENA/ENB jumpered, the bridges may be braking, or an
 undefined input state may be holding current in a stalled motor. J5/J6 (and the other motor-power
 connections) are connected or disconnected **only after the relevant circuit has been de-energized**
-(master switch open or battery disconnected) **and its safe state established**, considering:
+(master switch open) **and its safe state established**, considering the points below. The battery connector is subject to the same rule: it is disconnected only after the master switch is open and the safe state established, never as a way to remove power from an energized circuit (ERR-HW-01):
 
 - **Stored energy:** PCB C5 (470 µF) and the module's C1 (220 µF, reference schematic) hold
   ≈ 55 mJ at 12.6 V after the switch opens and decay only through the remaining loads (Appendix C).
@@ -2306,23 +2341,36 @@ or unpowered conditions, because in those conditions the firmware is not running
 
 ### 19.3 Hazards and controls
 
-**Figure 18 — Motor-power and input states (as built).** Connectors change state only while the
-circuit is de-energized. The response to a hazard is to remove power with the master switch or the
-battery connection, which also shuts down the computers; it is not a qualified emergency stop.
+**Figure 18 — Motor-power, hazard-response and connector-handling states (as built; corrected in
+Revision 2, ERR-HW-01).** A detected hazard leads first to a software stop (zero command, motion
+inhibited), which depends on RevB running and a working serial link and is not independent of
+software. The independent physical safety response that a hazard requires is **not provided** by the
+as-built hardware; it is a DD-01 prerequisite whose selection is deferred to integration planning
+(§19.4), and none is shown as existing. Opening the master switch removes all battery-derived power,
+the computers included; it is **not** a qualified emergency stop or a motor-isolation means.
+Connectors (battery, J5, J6) are handled **only after** the relevant circuit has been de-energized and
+its safe state established, considering stored energy and possible back-feed (§19.2). They are never
+load-break devices, emergency stops or hazard responses.
 
 ```mermaid
 stateDiagram-v2
-  state "De-energized: master switch open or battery disconnected, safe state established" as DE
-  state "VMOT isolated: J5 or J6 opened while de-energized, system re-energized" as ISO
+  state "Hazard detected: uncommanded motion or runaway" as HZ
+  state "Software stop: zero command, motion inhibited. Needs RevB running and a working link; not independent" as SS
+  state "Independent physical safety response: required, NOT provided by the as-built hardware (DD-01 prerequisite, not selected)" as IPR
+  state "Power removed: master switch opened (all battery-derived power, computers included; not a qualified emergency stop)" as OFF
+  state "De-energized safe state established: stored energy decayed, back-feed considered, wheels stationary" as DE
+  state "Connector handling permitted: battery, J5, J6 (only from the safe state)" as CH
+  state "VMOT isolated: J5 or J6 left open, system re-energized" as ISO
   state "VMOT present with computers: undefined startup states" as LIVE
   state "Armed: needs an independent isolation method, not yet established (DD-01)" as ARM
   state "Open-loop o test: separately authorized, future" as OL
   state "Closed loop m: only after direction and encoder sign verified" as CL
-  state "Hazard: uncommanded motion or runaway" as HZ
   [*] --> DE
-  DE --> ISO: J5 or J6 opened only while de-energized
+  DE --> CH: safe state confirmed
+  CH --> DE: handling complete
+  CH --> ISO: J5 or J6 left open, then re-energized
   ISO --> ISO: Nano reset, bootloader, USB enumeration, flashing
-  ISO --> DE: de-energize before reconnecting J5 or J6
+  ISO --> OFF: before reconnecting J5 or J6
   DE --> LIVE: master switch closed with J5 and J6 connected
   LIVE --> HZ: Nano not yet running RevB, inputs undriven
   LIVE --> ARM: not possible with the as-built hardware
@@ -2331,8 +2379,12 @@ stateDiagram-v2
   OL --> ARM: auto-stop after 500 ms
   CL --> ARM: auto-stop after 500 ms
   CL --> HZ: sign mismatch, runaway to MAX_PWM
-  HZ --> DE: open master switch or disconnect battery, not a qualified e-stop
+  HZ --> SS: software stop requested
+  HZ --> IPR: required, unavailable today
+  SS --> OFF: operator opens the master switch
+  OFF --> DE: safe state established
 ```
+
 
 | ID | Hazard | Cause | Existing control | Status | Possible future control (not selected) |
 |---|---|---|---|---|---|
@@ -2344,7 +2396,7 @@ stateDiagram-v2
 | SH-06 | Branch overcurrent | No branch fuses; 18 AWG jumpers and leads protected only by 12 A | Main fuse | Unresolved (VO-15) | Branch fuses coordinated with conductors |
 | SH-07 | Encoder reverse supply | JST-PH cable reversed (1 ↔ 6) | Historical bench counts suggest correct as of 2026-08 | Future verification (DX-27) | Continuity record of H-J1/H-J2 |
 | SH-08 | Back-feed of `+5V_LOGIC` | 5V_Enable jumper installed in error | Jumper **removed** (owner-confirmed) | Controlled by configuration; keep recorded | Keep removed; inspect before power-up |
-| SH-09 | Over-discharge | +15.1 % over-read with nominal constants (Sensor Nano path); Motor Nano A0 path invalid; some measurement faults give plausible readings (§12.5) | None | Software input (DX-04, DX-05) | Calibrated single authoritative path; additional diagnostics if required |
+| SH-09 | Over-discharge | Predicted ≈ +15.1 % over-read if nominal constants are used (Sensor Nano path; hypothetical, §12.3); Motor Nano A0 path invalid; some measurement faults give plausible readings (§12.5) | None | Software input (DX-04, DX-05) | Calibrated single authoritative path; additional diagnostics if required |
 | SH-10 | L298N overheating | Dissipation up to several watts per bridge; module thermal capability unknown | Module heat sink | Future characterization (VO-09) | Current and temperature characterization; stall detection in software |
 | SH-11 | Ground-return currents | Parallel paths through USB and perfboard grounds (§6.11) | None | Future verification (VO-22) | Deliberate ground distribution |
 | SH-12 | J5 polarity error | Both J5 leads black; polarity identified only by connector pin | Keyed Micro-Fit connector | Owner-confirmed condition | Positive-conductor identification |
@@ -2463,7 +2515,7 @@ flowchart LR
 | CP-02 | Wheel separation | 1 | `geometry.yaml` (copy in `base_driver.yaml` 0.31) | 0.310 m | — (`base_bridge.py` code default 0.298 is superseded) | As-designed; DX-07 |
 | CP-03 | Encoder counts per wheel revolution | 3 (to be established) | `base_driver.yaml` `encoder_ticks_per_rev` | 2000.0 — **historical empirical V1 value** | ≈ 1970 hand-turn hint (count basis unrecorded) | As-configured; V2 recharacterization required (DX-08, VO-07) |
 | CP-04 | Battery divider ratio (Sensor Nano path) | 3 | `sensor_bench.yaml` `divider_ratio`; also `base_driver.yaml` `battery_divider_ratio` (invalid Motor Nano path) | 6.0 | 5.7012 (measured resistances, #44) | As-configured; DX-05 |
-| CP-05 | ADC reference voltage (Sensor Nano path) | 3 | `sensor_bench.yaml` `adc_reference_voltage`; code literal 5.0 in `base_bridge.py` | 5.0 V | 4.573 V (bench host; host-port dependent) | As-configured; DX-05 |
+| CP-05 | ADC reference voltage (Sensor Nano path) | 3 | `sensor_bench.yaml` `adc_reference_voltage`; code literal 5.0 in `base_bridge.py` | 5.0 V | ≈ 4.573 V inferred effective reference (bench host; rail measured ≈ 4.650 V; host-port dependent) | As-configured; DX-05 |
 | CP-06 | IMU mounting orientation | 1 / 3 | `geometry.yaml` `imu_link` | rpy (0, 0, −π/2) | — (physical orientation unverified) | As-designed; DX-30 |
 | CP-07 | Per-wheel motor and encoder signs | 5 | `base_driver.yaml` (4 signs) | all +1.0 | RevB negates the left encoder internally; direction with the corrected J4 harness **unverified** (§8.3) | As-configured |
 | CP-08 | Host PID rate | 5 | `base_driver.yaml` `pid_rate_hz` | 30 Hz | Firmware frame 33 ms ⇒ 30.303 Hz (+1.01 % speed bias) | As-configured; DX-09 |
@@ -2495,11 +2547,11 @@ motion limits are safe or achievable.
 | EV-02 | Netlist export (`kicad-cli` 10.0.5) used for §9 and §17 | Pin-level connectivity of RevA | 2026-12-01 | As-designed | This document |
 | EV-03 | Fabrication archive equivalence and `SHA256SUMS` | Committed Gerbers equal the archive sent for fabrication | 2026-12 (T02) | As-fabricated | PCB README |
 | EV-04 | Motor bench test, firmware `d3224f0` | Bridge-to-wheel assignment; encoder counts on both sides; directions **for the previous J4 wiring** | 2026-08-25 | **Historical** (previous wiring; pre-RevB) | Rev2 plan §5.1 |
-| EV-05 | Divider resistance and AVcc measurement | R1 ≈ 46.73 kΩ, R2 ≈ 9.94 kΩ; AVcc ≈ 4.573 V on the Sensor Nano bench path | 2026-08 | Experimentally verified; raw data not in the repository | Issue #44 |
-| EV-06 | UT-BAT-02 | SAFE-mode propagation from a battery reading (logic, not accuracy) | 2026-08 | Experimentally verified | Issue #44 |
+| EV-05 | Divider resistance and ADC reference characterization | R1 ≈ 46.73 kΩ, R2 ≈ 9.94 kΩ; 3.000 V applied → A0 0.528 V (0.5262 V calculated); Sensor Nano rail ≈ 4.650 V measured; effective ADC reference ≈ 4.573 V **inferred** from A0 voltages and counts; five UT-BAT-01 points, error ≈ +0.19 V (+1.7 %) | 2026-08 | Experimentally verified; raw data not in the repository | Issue #44 |
+| EV-06 | UT-BAT-02 | SAFE-mode propagation from a battery reading (logic, not accuracy). Owner-reported PASS, ≈ 52.55 ms propagation latency; primary record not in the repository. Not measurement-accuracy evidence. The separate exact-threshold test UT-BAT-02B failed at 10.5000 V | 2026-08 | Owner-reported | Issue #44 |
 | EV-07 | Sensor bench campaign | Sensor function (OAK-D, thermal, audio), not wiring | 2026-08-14 | Experimentally verified | `BillieBot_Sensor_Bench_Test_Results.md` |
 | EV-08 | Owner-confirmed as-built description | Battery; three-block distribution; fuse; switch; branch wiring; host allocation; Sensor Nano rows and pins; harness mappings J3–J6; L298N jumper states; motor label; ReSpeaker and STEMMA QT connections | 2026-12 | **Owner-confirmed as-built** (not a continuity record) | Prompt 2B; RQ-01 to RQ-07 |
-| EV-09 | Owner measurement of Nano logic supply | ≈ 4.573–4.8 V on previously tested Nano boards (not the installed Motor Nano rail under load) | Before 2026-12 | Owner-reported | Prompt 2B §4.5 |
+| EV-09 | Owner-reported Nano logic supply figures | Reported figures ≈ 4.573–4.8 V on previously tested Nano boards; of these, ≈ 4.650 V was directly measured (DMM) on the USB-powered Sensor Nano at the bench host, and 4.573 V is an inferred ADC conversion reference (EV-05), not a rail measurement. None is the installed Motor Nano rail under load | Before 2026-12 | Owner-reported | Prompt 2B §4.5 |
 | EV-10 | Reference documentation review | L298 DS0218 Rev 5; Handson Technology MDU-1049 schematic; 52Pi EP-0225 wiki; Adafruit 6365 guide; Luxonis OAK-D Lite datasheet; NVIDIA DS-11105-001 and user guide; Arduino Nano V3.3 reference schematic; SEN0253 drawing | 2026-12-05 | Manufacturer data (not measurements) | §23 |
 | EV-11 | Numerical derivations | Divider, quantization, bias, kinematics, power budget, jumper currents, voltage drops, endurance | 2026-12-05 | Analysis (recomputed by script) | Appendix C |
 | EV-12 | RevB firmware on hardware | — | — | **Not performed** | firmware README |
@@ -2523,7 +2575,7 @@ question; the classification is kept for traceability.
 | DX-02 | J4 silkscreen legend rows inverted vs pads | design deficiency | **Accepted** as a known artwork defect of RevA; correct in a future PCB revision; do not use the legend |
 | DX-03 | Battery identity and size | as-built | Identity **closed** (OVONIC 3S 5000 mAh 120C, XT60). Dimension conflict CAD 187 × 46 × 26.25 vs Sheet 154 × 43 × 26 recorded for CAD review |
 | DX-04 | Motor Nano A0 unconnected but read as battery voltage | software input | Sensor Nano is the sole authoritative path (owner); Motor Nano path to be removed in the software design |
-| DX-05 | Nominal ratio 6.0 / reference 5.0 vs 5.7012 / 4.573: +15.1 % over-read | software input | Applies to the Sensor Nano path only (§12.3); calibration under Option C+ (VO-23) |
+| DX-05 | Nominal ratio 6.0 / reference 5.0 vs characterized 5.7012 / inferred 4.573 V: predicted ≈ +15.1 % over-read if nominal constants are used (hypothetical); measured historical error with bench constants ≈ +0.19 V (+1.7 %) | software input | Applies to the Sensor Nano path only (§12.3); calibration under Option C+ (VO-23) |
 | DX-06 | R1 marked "50 kΩ" vs measured 46.73 kΩ | design info | Record only |
 | DX-07 | `base_bridge.py` default `wheel_separation` 0.298 vs 0.310 | software input | Unchanged |
 | DX-08 | Encoder cpr | future verification | 2000 is a historical V1 empirical value; motor SKU identified but gear ratio/PPR unresolved; V2 calibration VO-07 |
@@ -2621,7 +2673,7 @@ Inputs to the V2 system/software design (Prompt 3), which is **not** developed h
 | HF-07 | Both Nanos are on the **Jetson** and both use CH340 USB-serial interfaces. If they expose identical USB identification strings (CH340 interfaces commonly report no unique serial number), their `/dev/serial/by-id` names can **collide**. This is a **potential** collision inferred from the interface type and the existing configuration; it has **not** been confirmed on the installed Jetson | Owner; BLK-09; `base_driver.yaml` | Deterministic device identification and a verified device-to-role association (Motor Nano vs Sensor Nano) are software-design requirements (VO-11) |
 | HF-08 | Motor Nano A0 is unconnected | KiCad; owner | Remove the Motor Nano battery path |
 | HF-09 | The Sensor Nano is the sole authoritative battery measurement; the `B` record is a raw averaged count, referenced to AVcc | §12 | Single production publisher on the Jetson; ratio and reference as calibration parameters |
-| HF-10 | Nominal constants over-read the pack by ≈ 15.1 % on the Sensor Nano path; thresholds not approved | §12.3–12.4 | Thresholds set from validated measurement |
+| HF-10 | Nominal constants would over-read the pack by a predicted ≈ 15.1 % on the Sensor Nano path (hypothetical, not measured); the measured historical error with bench constants was ≈ +0.19 V (+1.7 %); thresholds not approved | §12.3–12.4 | Thresholds set from validated measurement |
 | HF-10a | Battery-measurement faults differ in detectability (§12.5): missing records, CRC/framing errors, stale data, out-of-range counts and physically implausible values are detectable; some inconsistencies are partly detectable; a floating A0 (midpoint open), AVcc drift, ground offsets and partial-power operation can produce **plausible** readings that software cannot reliably detect | §12.5 | Implement the detectable checks; **do not specify guaranteed detection of all electrical measurement faults** with the existing hardware; any need for further diagnostics is a hardware input to integration planning |
 | HF-10b | The divider is energized whenever `VBAT_SW` is on, independent of the Sensor Nano's USB power; start-up, shutdown, USB loss or port power cycling can leave A0 driven while the Nano is unpowered (§12.5) | §12.5; SH-13 | Power sequencing is an integration input; readings during partial-power conditions are invalid |
 | HF-11 | Pack voltage only; cells not observable | §12.1 | Do not publish synthesized per-cell voltages as measurements (DX-37) |
@@ -2665,11 +2717,11 @@ Inputs to the V2 system/software design (Prompt 3), which is **not** developed h
 | E = 11.1 × 5 = 55.5 Wh; 5 Ah × 120 = 600 A (advertised) | **Pass** |
 | k = 5.7012; R<sub>TH</sub> 8.197 kΩ; 1.947 V at 11.1 V; 2.210 V at 12.6 V; 222 µA; 2.31 / 0.49 / 2.80 mW | **Pass** |
 | V<sub>LSB</sub> 4.466 mV; 25.46 mV battery-referred | **Pass** |
-| Bias 1.1507 (1024) / 1.1518 (1023); 10.5 → 9.125 / 9.116 V; 9.9 → 8.604 / 8.595 V | **Pass** |
+| Hypothetical nominal-configuration bias 1.1507 (1024) / 1.1518 (1023); 10.5 → 9.125 / 9.116 V; 9.9 → 8.604 / 8.595 V | **Pass** |
 | v = 2π × 0.034 × 130 / 60 = 0.4629 m/s; 1 cpl = 3.237 mm/s; 143.0 counts/frame; 4333 counts/s | **Pass** |
 | Power scenarios, branch currents and cumulative jumper currents (Tables 6-2, 6-3) sum consistently | **Pass**; withdrawn Rev 0 "70–80 W" |
 | Endurance 44.4 Wh / P | **Pass** |
-| F1 current excludes the Motor Nano's own consumption: 67–79 mA, 33–92 mV, `+5V_LOGIC` 4.48–4.77 V (§6.10, §9.7, §17, Appendix C) | **Pass** |
+| F1 current excludes the Motor Nano's own consumption: 67–79 mA, 33–92 mV, `+5V_LOGIC` ≈ 4.56–4.77 V illustrative from the reported 4.650–4.8 V rails, 4.48 V only under a conditional 4.573 V assumption (§6.10, §9.7, §17, Appendix C; corrected in Revision 2) | **Pass** |
 | S7 = (47.0 + 14.9) / V + 4.1: 9.01 / 9.68 / 10.98 A and 113.6 / 107.4 / 98.8 W at 12.6 / 11.1 / 9.0 V; jumper currents and drops consistent (Tables 6-2, 6-3, §6.8) | **Pass** |
 | 1.1 V reference: k<sub>min</sub> = 12.6 / 1.0 = 12.6; existing divider full scale 5.7–6.8 V | **Pass** |
 | Stored energy ½ × 690 µF × 12.6² ≈ 55 mJ | **Pass** |
@@ -2697,7 +2749,7 @@ Inputs to the V2 system/software design (Prompt 3), which is **not** developed h
 | Finding | Owner-approved disposition | Where |
 |---|---|---|
 | DX-01/DX-02 J4 legend vs copper | Legend is a known artwork defect; copper authoritative; harness corrected; previous tests Historical; direction re-verification before `m` | §8.3, §9.5, Figure S3 |
-| DX-04/DX-05 Battery measurement | Sensor Nano sole authoritative path; divider retained; Motor Nano path invalid; +15.1 % bias belongs to the Sensor Nano path | §12 |
+| DX-04/DX-05 Battery measurement | Sensor Nano sole authoritative path; divider retained; Motor Nano path invalid; the predicted +15.1 % nominal-constant bias (hypothetical) belongs to the Sensor Nano path | §12 |
 | Power distribution | Owner-confirmed three-block topology integrated and retained | §6, Figure E1 |
 | Independent motor cutoff | DD-01: deferred to integration planning with binding prerequisites | §19.4 |
 | DX-12 `+5V_LOGIC` margin | Potential concern, not a demonstrated failure; architecture retained; verification carried | §6.10 |
@@ -2764,7 +2816,7 @@ closed by the approval of this document.
 | VO-16 | Distribution voltage drops under load, including contact and terminal resistances | No | No | Integration |
 | VO-17 | Jetson carrier input range and barrel polarity from official NVIDIA documentation; Jetson input voltage under load | Partly | No | Battery warning/shutdown policy |
 | VO-18 | GeeekPi exact model, input range and output capability, USB-PD behaviour with the Pi 5; GeeekPi input voltage under load | Partly | No | Battery warning/shutdown policy; Pi peripheral power budget |
-| VO-19 | `+5V_LOGIC` voltage at TP2 under representative conditions (estimate 4.48–4.77 V; F1 carries only the downstream loads) | No (Nano 4.573–4.8 V reported on other boards) | No | Powered motor operation |
+| VO-19 | `+5V_LOGIC` voltage at TP2 under representative conditions (illustrative estimate ≈ 4.56–4.77 V; F1 carries only the downstream loads) | No (≈ 4.650 V measured on the bench-host Sensor Nano and up to 4.8 V reported on other boards; 4.573 V is an inferred ADC reference, not a supply measurement) | No | Powered motor operation |
 | VO-20 | Battery-side power consumption per scenario | No | No | Endurance estimate |
 | VO-21 | Battery endurance | No | No | Mission planning |
 | VO-22 | Ground-return currents and ground offsets (USB, perfboard) | Yes (topology) | No | Battery-measurement acceptance |
@@ -2874,23 +2926,23 @@ neutral `<title>`. E1, E2 and S3 are hand-built SVGs in [`figures/hardware_v2/`]
 
 ## Appendix C — Derivations
 
-All values recomputed for Revision 1 by script. Planning assumptions are labelled.
+All values recomputed for Revision 1 by script; Revision 2 relabels the battery-reference and `+5V_LOGIC` lines (ERR-HW-02, SRB-02) without changing the arithmetic, and adds the 4.650 V illustration. Planning assumptions are labelled.
 
 **Battery.** E = 11.1 V × 5 Ah = 55.5 Wh. Advertised current equivalent = 5 Ah × 120 h⁻¹ = 600 A.
 
 **Divider.** k = (46.73 + 9.94) / 9.94 = 5.70121. V<sub>A0</sub> = V<sub>BAT</sub> / k: 9.0 → 1.5786 V;
 11.1 → 1.9470 V; 12.6 → 2.2101 V. R<sub>TH</sub> = 46.73 × 9.94 / 56.67 = 8.1965 kΩ.
 I = V / 56.67 kΩ: 12.6 V → 222.3 µA; P<sub>R1</sub> = I²R1 = 2.310 mW; P<sub>R2</sub> = 0.491 mW;
-total 2.801 mW. Ideal count = V<sub>A0</sub> × 1024 / 4.573.
+total 2.801 mW. Ideal count = V<sub>A0</sub> × 1024 / 4.573 (inferred effective reference; ERR-HW-02).
 
-**Quantization.** V<sub>LSB</sub> = 4.573 / 1024 = 4.4658 mV; × k = 25.46 mV. Host 1023 convention:
+**Quantization.** With the inferred effective reference, V<sub>LSB</sub> = 4.573 / 1024 = 4.4658 mV; × k = 25.46 mV. Host 1023 convention:
 4.4702 mV per count.
 
-**Bias.** g = 6.0 × 5.0 / (5.70121 × 4.573) = 1.15068; × 1024 / 1023 = 1.15180. Actual pack voltage at a
+**Hypothetical nominal-configuration bias (not a measured error).** g = 6.0 × 5.0 / (5.70121 × 4.573) = 1.15068; × 1024 / 1023 = 1.15180. Actual pack voltage at a
 configured threshold T: T / g → 10.5 → 9.125 V (1023: 9.116 V); 9.9 → 8.604 V (8.595 V).
 
 **Injection (by calculation; not evidence of safe operation).** Unpowered Nano: (2.210 − V<sub>f</sub>) / 8.197 kΩ
-≈ 0.20–0.23 mA for an assumed V<sub>f</sub> = 0.3–0.6 V. Open R2: (12.6 − 4.573 − 0.5) / 46.73 kΩ ≈
+≈ 0.20–0.23 mA for an assumed V<sub>f</sub> = 0.3–0.6 V. Open R2 (illustrative, A0 taken at the 4.573 V inferred reference): (12.6 − 4.573 − 0.5) / 46.73 kΩ ≈
 0.16 mA. **Internal reference (1.0 / 1.1 / 1.2 V min / typ / max):** maximum measurable battery voltage
 with this divider = V<sub>ref</sub> × 5.70121 = 5.70 / 6.27 / 6.84 V. A redesigned divider needs
 k ≥ 12.6 / 1.0 = 12.6 before headroom; at k = 12.6 one count is V<sub>ref</sub> / 1024 × 12.6 =
@@ -2930,8 +2982,10 @@ bridge (4.9 V max). Quiescent V<sub>S</sub>: 0.070 A × 12.6 V = 0.88 W max.
 
 **`+5V_LOGIC` (HRF-03).** F1 carries only the downstream loads: I<sub>F1</sub> = L298 I<sub>SS</sub>
 24–36 mA + encoders 2 × 20 mA allowance + module LED (4.6 − 2.0) V / 1 kΩ ≈ 2.6 mA = 66.6–78.6 mA.
-V<sub>F1</sub> = 66.6 mA × 0.50 Ω = 33 mV to 78.6 mA × 1.17 Ω = 92 mV. `+5V_LOGIC` = 4.573 − 0.092 =
-4.48 V to 4.8 − 0.033 = 4.77 V. The Motor Nano's own ≈ 30 mA (est.) stays in the Jetson USB branch
+V<sub>F1</sub> = 66.6 mA × 0.50 Ω = 33 mV to 78.6 mA × 1.17 Ω = 92 mV. Illustrative `+5V_LOGIC`
+(not a measured or established bound; SRB-02): from the measured historical 4.650 V rail,
+4.650 − 0.092 = 4.56 V to 4.650 − 0.033 = 4.62 V; from the reported 4.8 V, 4.71 V to 4.77 V.
+Conditional only: *if* the supply were 4.573 V, 4.573 − 0.092 = 4.48 V. The Motor Nano's own ≈ 30 mA (est.) stays in the Jetson USB branch
 (≈ 97–109 mA drawn from the Jetson port in total). Trace, connector and transient currents excluded.
 
 **Stored energy.** ½ × (470 + 220) µF × 12.6² ≈ 55 mJ (PCB C5 plus the module's C1).
@@ -2949,4 +3003,4 @@ V<sub>F1</sub> = 66.6 mA × 0.50 Ω = 33 mV to 78.6 mA × 1.17 Ω = 92 mV. `+5V_
 
 ---
 
-*End of Revision 1 — Approved Hardware and Electrical Design.*
+*End of Revision 2 — Approved Hardware and Electrical Design.*
