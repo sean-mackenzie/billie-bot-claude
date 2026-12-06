@@ -159,7 +159,7 @@ live `/battery_state` and `/bench/battery/adc` values sampled over the same few 
 ### Sensor Nano firmware
 
 The Arduino sketch, its pinned library versions, and the `arduino-cli` build/flash commands
-live in [`firmware/sensor_nano/README.md`](firmware/sensor_nano/README.md). Flash the Sensor
+live in [`firmware/sensor_nano/README.md`](../../../firmware/sensor_nano/README.md). Flash the Sensor
 Nano before running any UT-IMU/UT-BAT test.
 
 Ground-truth entry (distances, orientations, conditions) is stdin-driven during the

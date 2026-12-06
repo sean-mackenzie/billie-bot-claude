@@ -1,129 +1,132 @@
 # BillieBot
 
-An autonomous indoor robot built on ROS 2 that patrols an apartment, finds a miniature dachshund named Billie, classifies her behavioral state, logs events to SQLite, and generates daily activity reports.
+BillieBot is an indoor, two-wheel differential-drive robot that monitors a dog named Billie. The
+approved **V2 MVP** is an autonomous *observation and monitoring* robot: on operator-initiated
+missions it searches a residence along fixed waypoints, finds Billie with RGB-D detection supported by
+thermal and acoustic evidence, observes and classifies her basic activity, repositions only when
+justified, records structured observations and events, and produces daily activity summaries. It
+records no operational images or audio and does not intervene in her behaviour.
 
-## Overview
+## Current status
 
-BillieBot is a differential-drive robot with multi-modal sensing (stereo vision, thermal, audio, NoIR) designed for observe-and-report pet monitoring. The MVP watches and logs; the architecture includes extension points for a future Behavior AI (contextual bandit / RL-lite) that can decide when to approach, retreat, speak, or dispense treats.
+| Area | Status |
+|---|---|
+| V2 engineering design | **Approved** (Revision 2, PRs #61 and #62). Administrative Revision 2.1 proposed in the EBR Prompt 5 pull request, acceptance pending |
+| CAD-to-ROS baseline | **Accepted** and protected: tag `billiebot-cad-ros-baseline-v1.0.0` → `96348de` |
+| Engineering Baseline Refresh (EBR) | Design, backlog and documentation cleanup done; **formal closeout pending owner acceptance** ([closeout record](docs/engineering_records/BILLIEBOT_V2_EBR_CLOSEOUT.md)) |
+| V2 software | **Not implemented.** The code in `billiebot_ws/` is the existing pre-V2 software; V2 changes are tracked as issues |
+| Verification and physical qualification | **Outstanding.** No V2 subsystem is verified or qualified |
+| Commissioning and deployment | **Not started, not authorized.** Governed by the future Integration and Commissioning Plan (#63) |
 
-**Operational modes:** IDLE, PATROL, INVESTIGATE (audio-cued), TRACK/OBSERVE, RETURN, SAFE (low battery / fault)
+## System overview
 
-## Hardware
+**Hardware (as built; [HW design](docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md) §2–§3).**
+A Jetson Orin Nano Super hosts the Motor Nano, the Sensor Nano, the OAK-D Lite RGB-D camera and the
+RPLidar A1. A Raspberry Pi 5 hosts the ReSpeaker XVF3800 microphone array and the MLX90640 thermal
+camera. The Motor Nano sits on the Motor Interconnect PCB RevA and drives an L298N and two encoder
+gearmotors. The Sensor Nano reads a BNO055/BMP280 IMU and the battery-voltage divider. Power comes
+from a 3S LiPo through a fused, switched distribution. The NoIR camera, speaker, amplifier and treat
+dispenser are excluded from V2.
 
-| Component | Purpose |
-|-----------|---------|
-| Jetson Orin Nano | Primary compute (Nav2, OAK-D, mission) |
-| Raspberry Pi 5 | Secondary compute (thermal, NoIR, audio, cognition) |
-| Arduino Nano | Motor PID control, encoder reading, battery ADC |
-| RPLidar A1 | 2D SLAM and navigation |
-| OAK-D Lite | Spatial dog detection (YOLOv8n + stereo depth) |
-| MLX90640 | 32x24 thermal imaging for low-light detection |
-| Pi Camera 3 NoIR | Near-infrared imaging in darkness |
-| ReSpeaker XVF3800 | 4-mic array for audio classification + DoA |
-| L298N + DC motors | Differential drive with encoder feedback |
+**Software (target; [SW design](docs/design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md) §8–§11).**
+ROS 2 Humble on both computers, organized as device drivers, state estimation and Nav2 navigation,
+host-split perception, deterministic observation-level fusion into one dog-state estimate, a mission
+manager, a software safety supervisor and motion arbiter, structured persistence and reporting, and
+a local operator console. Configuration follows Option C+ (`temporary_override >
+accepted_calibration > nominal`).
 
-## Software Architecture
+## Authoritative engineering documents
 
-11 ROS 2 packages in `billiebot_ws/src/`:
+| Engineering source | Governing purpose |
+|---|---|
+| [Hardware and Electrical Design](docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md) | Physical and electrical design baseline |
+| [System and Software Design](docs/design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md) | Target requirements, architecture, interfaces and verification criteria |
+| Accepted CAD baseline and engineering assets ([`hardware/`](hardware/geometry/README.md)) | Nominal geometry and detailed physical design artifacts |
+| [GitHub Issues](https://github.com/sean-mackenzie/billie-bot-claude/issues) | Current remaining work, dependencies, implementation status and verification evidence |
+| Future Integration and Commissioning Plan (#63) | Authorized execution sequence, procedures and commissioning gates |
+| Source code and firmware | Actual implemented behavior |
+| Test and qualification records | Demonstrated performance and qualification evidence |
+| [Historical bench records](docs/historical_bench_testing/README.md) | Configuration-limited historical engineering evidence |
+| External legacy archive (owner-held) | Superseded historical documentation |
 
-| Package | Type | Description |
-|---------|------|-------------|
-| `billiebot_interfaces` | ament_cmake | 6 msgs, 3 srvs, 5 actions |
-| `billiebot_description` | ament_cmake | URDF/xacro with 8 sensor frames |
-| `billiebot_base` | ament_python | Diff-drive bridge with mock mode, battery, e-stop |
-| `billiebot_navigation` | ament_cmake | EKF, SLAM toolbox, AMCL, Nav2 configs |
-| `billiebot_perception` | ament_python | OAK-D detector, dog locator, thermal, NoIR |
-| `billiebot_audio` | ament_python | YAMNet classifier with DoA, speaker server |
-| `billiebot_cognition` | ament_python | State fusion, SQLite logger, daily report, web server |
-| `billiebot_mission` | ament_cmake+py | BT nodes (C++), action servers, mission controller |
-| `billiebot_bringup` | ament_cmake | 16 launch files, CycloneDDS multi-machine config |
-| `billiebot_tests` | ament_python | Integration tests, mock test suite |
-| `billiebot_sensor_tests` | ament_python | Per-sensor real-hardware bench tests (see [package README](billiebot_ws/src/billiebot_sensor_tests/README.md) and [bench test plan](docs/md/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md)) |
+## Engineering backlog
 
-## Quick Start
+[GitHub Issues](https://github.com/sean-mackenzie/billie-bot-claude/issues) is the sole authoritative
+implementation and verification backlog. Required work is in the
+[V2 MVP milestone](https://github.com/sean-mackenzie/billie-bot-claude/milestone/5); deferred
+refinements are separate issues without a milestone. The designs define requirements; the issues
+track the work. The implementation gap register in SW §35 is a frozen historical record.
 
-```bash
-# Build
-cd billiebot_ws
-colcon build --symlink-install
-source install/setup.bash
+## Repository structure
 
-# Run full stack in mock mode (no hardware needed)
-ros2 launch billiebot_bringup 14_full_bringup.launch.py mock:=true \
-    map:="$(ros2 pkg prefix billiebot_navigation)/share/billiebot_navigation/maps/my_apartment_v1.yaml"
-
-# Run verification tests
-./src/billiebot_tests/scripts/run_all_mock_tests.sh
+```text
+docs/
+  design/                     approved V2 designs and their figures
+  engineering_records/        EBR closeout record
+  historical_bench_testing/   historical bench test evidence (not V2 qualification)
+  md/                         CAD-to-ROS pipeline description and generated reports; installation guide
+hardware/
+  electrical/                 Motor Interconnect PCB RevA: KiCad source and manufacturing files
+  geometry/                   CAD-derived nominal geometry artifacts (CSV, figures, approval records)
+firmware/                     Motor Nano (RevB applies to PCB RevA; RevA is historical) and Sensor Nano
+billiebot_ws/src/             ROS 2 workspace (existing pre-V2 packages)
+tools/
+  onshape/                    CAD-to-ROS pipeline and Gazebo smoke tests
+  validation/                 CAD baseline guard and policy
+  calibration/                Option C+ calibration layers (groundwork)
+  deployment/                 deployment-profile groundwork
+  kinematics/                 differential-drive arithmetic
+docker/                       billiebot-dev development image
+.github/workflows/            CI: CAD guard and offline checks
+CLAUDE.md, AGENTS.md          instructions for AI coding agents
 ```
 
-`mock:=true` mocks the hardware, not the map — this launch runs `map_server` + AMCL, and the `map`
-argument defaults to empty, so omitting it leaves Nav2 stuck waiting for `/map`. See
-[Why Nav2 needs a map](docs/md/INSTALLATION_AND_SETUP.md#nav2-needs-a-map).
+## Development and deployment
 
-## Bringup Ladder
+- Development runs in the `billiebot-dev` container ([`docker/Dockerfile`](docker/Dockerfile),
+  [`.devcontainer/`](.devcontainer/devcontainer.json)). Set-up of the development host and robot
+  computers: [`docs/md/INSTALLATION_AND_SETUP.md`](docs/md/INSTALLATION_AND_SETUP.md). It describes the
+  existing pre-V2 software, including its `mock:=true` launches, which V2 replaces with separate
+  device simulators.
+- CI runs offline checks only: the CAD guard and its tests, and the calibration, deployment,
+  kinematics and CAD-pipeline suites. There is no ROS build in CI.
+- V2 uses selective deployment with six profiles: Jetson and Pi operational, Jetson and Pi
+  commissioning, development, and CI/simulation (SW §30). [`tools/deployment`](tools/deployment/README.md)
+  holds groundwork only. **No profile is implemented or qualified.**
 
-The system starts incrementally via numbered launch files:
+## CAD protection
 
-| Rung | Launch File | What It Adds |
-|------|------------|--------------|
-| 01 | `01_lidar.launch.py` | RPLidar A1 driver |
-| 02 | `02_base.launch.py` | Base bridge + robot_state_publisher |
-| 03 | `03_ekf.launch.py` | EKF (robot_localization) |
-| 04 | `04_slam.launch.py` | SLAM toolbox for mapping |
-| 05 | `05_amcl.launch.py` | AMCL localization with saved map |
-| 06 | `06_nav2.launch.py` | Full Nav2 stack |
-| 07-10 | `07_oakd` / `09_thermal` / `10_noir` | Perception sensors |
-| 11 | `11_audio.launch.py` | Audio classifier + speaker |
-| 12 | `12_cognition.launch.py` | State fusion, logger, report server |
-| 13 | `13_mission.launch.py` | Mission controller + action servers |
-| 14 | `14_full_bringup.launch.py` | Everything |
-
-All rungs support `mock:=true` for hardware-free testing. Rungs 05, 06, and 14 additionally
-require `map:=<absolute path to a Nav2 map yaml>` — mock mode does not remove that need.
-
-### Multi-Machine Deployment
+The accepted CAD-to-ROS baseline (`billiebot-cad-ros-baseline-v1.0.0`) is defined by
+[`tools/validation/cad_baseline_policy.yaml`](tools/validation/cad_baseline_policy.yaml). Eighteen
+operational files must stay byte-identical (`ebr-strict`), and CI enforces this. A geometry change
+goes through the [CAD-to-ROS pipeline](docs/md/BILLIEBOT_CAD_TO_ROS_PIPELINE.md) (§23), owner
+approval and a new tag; changing the protection mode is an owner decision.
 
 ```bash
-# Jetson Orin Nano (map:= is required — it runs Nav2)
-ros2 launch billiebot_bringup jetson.launch.py \
-    map:="$(ros2 pkg prefix billiebot_navigation)/share/billiebot_navigation/maps/my_apartment_v1.yaml"
-
-# Raspberry Pi 5
-ros2 launch billiebot_bringup pi.launch.py
+tools/onshape/.venv/bin/python tools/validation/cad_baseline_guard.py --base-ref origin/main
 ```
 
-Update IPs in `billiebot_bringup/config/cyclonedds.xml`.
+## Safety and commissioning
 
-## Key Topics and Services
+Powered commissioning, physical testing and operational qualification require the approved physical
+prerequisites (HW §19.4, DD-01) and the future Integration and Commissioning Plan (#63). Software
+stopping does not isolate motor power. The
+[Motor power isolation rule](firmware/README.md#motor-power-isolation-rule) applies to any work on
+the hardware. No operational mode is authorized without an owner-accepted physical qualification
+record (SW §23.9).
 
-| Topic / Service | Type | Description |
-|----------------|------|-------------|
-| `/billie/state` | DogState | Fused behavioral state estimate |
-| `/dog/detections_3d` | DogDetection3D | Spatial dog detections from OAK-D |
-| `/audio/events` | AudioEvent | Classified audio with DoA |
-| `/billiebot/mission_status` | MissionStatus | Current operational mode |
-| `/e_stop` (srv) | EStop | Emergency motor stop |
-| `/set_mode` (srv) | SetMode | Change operational mode |
-| `http://localhost:8080` | HTTP | Daily report web interface |
+## Historical documentation
 
-## Documentation
+Superseded V1 and pre-V2 documentation was removed from the active repository in the EBR. It
+remains in Git history (commit `30073c4`), and the owner keeps a verified copy outside the
+repository. Routine work needs neither. [`docs/historical_bench_testing/`](docs/historical_bench_testing/README.md)
+keeps the historical sensor, IMU/battery and motor bench evidence. That evidence may inform V2
+calibration and verification, but it is not V2 qualification and its procedures are not V2
+commissioning procedures.
 
-- **[docs/VERIFICATION.md](docs/VERIFICATION.md)** — Full bringup ladder with expected outputs and 22 acceptance tests
-- **[docs/MEASURE_ME.md](docs/MEASURE_ME.md)** — Physical values to measure on the actual robot (sensor mounts, encoder calibration, battery divider)
-- **[docs/md/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md](docs/md/BILLIEBOT_SENSOR_BENCH_TEST_PLAN.md)** — Per-sensor real-hardware bench-test plan (OAK-D, MLX90640, NoIR, XVF3800), implemented by `billiebot_sensor_tests`
-- **[firmware/README.md](firmware/README.md)** — Arduino watchdog timer change (2000ms to 500ms)
-- **[docs/md/BILLIEBOT_CAD_TO_ROS_PIPELINE.md](docs/md/BILLIEBOT_CAD_TO_ROS_PIPELINE.md)** — Onshape CAD-to-ROS geometry extraction pipeline (`tools/onshape`, outputs in `hardware/geometry/`)
+## Next engineering phase
 
-## Reference Code
-
-The `reference_my_bot/` directory contains the original differential drive code that `billiebot_base` is adapted from. It is kept for reference and not built as part of the workspace.
-
-## Design Decisions
-
-- **No IMU for MVP:** The BNO055 requires I2C pins currently used by the right encoder. Run with `use_imu:=false` until hardware rewire (documented in MEASURE_ME.md).
-- **No ros2_control:** The base bridge directly wraps the reference `diff_drive_base.py` serial protocol.
-- **ObserveOnlyPolicy:** The behavior tree's `PolicyDecision` node always returns OBSERVE in the MVP. Future policies plug in via the same interface.
-- **Baud rate 57600:** Matches the working firmware (design doc said 115200 but firmware uses 57600).
+The V2 Integration and Commissioning Plan, issue #63.
 
 ## License
 

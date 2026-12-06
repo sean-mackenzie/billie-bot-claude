@@ -132,7 +132,7 @@ own the port.
 ## Serial protocol
 
 115200 baud, 8N1, newline-delimited ASCII. The Jetson-side parser is
-[`billiebot_sensor_tests/sensor_nano/protocol.py`](../../billiebot_sensor_tests/sensor_nano/protocol.py);
+[`billiebot_sensor_tests/sensor_nano/protocol.py`](../../billiebot_ws/src/billiebot_sensor_tests/billiebot_sensor_tests/sensor_nano/protocol.py);
 the two are tested against each other and must be changed together.
 
 ```text
