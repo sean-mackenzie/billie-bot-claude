@@ -50,7 +50,9 @@ CAL-ENC-01).
    - `base_bridge.py` `declare_parameter('wheel_separation', 0.298)`. This is the default
      used only when no parameter file is loaded. `base.launch.py` loads `base_driver.yaml`
      (0.31), so normal launches are unaffected.
-   - Rev2 §8.13 and the V1 docs (MEASURE_ME, BRINGUP_LADDER_ANALYSIS, MBSE).
+   - Rev2 §8.13 and the V1 docs (MEASURE_ME, BRINGUP_LADDER_ANALYSIS, MBSE). These documents were
+     removed from the active repository in EBR Prompt 5 and are historical references at commit
+     `30073c4`.
 
    The test fixtures that use 0.298 model the legacy baseline **on purpose**. They are
    correct and were left unchanged.

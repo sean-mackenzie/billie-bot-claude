@@ -12,8 +12,10 @@ Production-candidate platform-sensor acquisition firmware for the BillieBot **Se
 — the second Arduino Nano V3 in the two-Nano architecture, carrying a DFRobot SEN0253
 (BNO055 + BMP280) and the battery-sense divider.
 
-The verification spec is
-[`docs/md/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md`](../../../../../docs/md/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md).
+The historical verification spec is
+[`docs/historical_bench_testing/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md`](../../docs/historical_bench_testing/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md)
+(relocated from `docs/md/` in EBR Prompt 5; historical evidence, not a V2 procedure — see
+[its README](../../docs/historical_bench_testing/README.md)).
 This README covers building and flashing; that document covers the test campaign.
 
 > The **Motor Nano** runs a different sketch (`ROSArduinoBridge`) at 57600 baud and is not
@@ -130,7 +132,7 @@ own the port.
 ## Serial protocol
 
 115200 baud, 8N1, newline-delimited ASCII. The Jetson-side parser is
-[`billiebot_sensor_tests/sensor_nano/protocol.py`](../../billiebot_sensor_tests/sensor_nano/protocol.py);
+[`billiebot_sensor_tests/sensor_nano/protocol.py`](../../billiebot_ws/src/billiebot_sensor_tests/billiebot_sensor_tests/sensor_nano/protocol.py);
 the two are tested against each other and must be changed together.
 
 ```text

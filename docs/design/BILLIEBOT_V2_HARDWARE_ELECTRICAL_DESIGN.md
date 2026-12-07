@@ -1,6 +1,11 @@
 # BillieBot V2 — Hardware and Electrical Design
 
-**Status: Revision 2 — Approved Hardware and Electrical Design** (owner approval of the Revision 2 errata, 2026-12-06; PR #62. Revision 1 approved 2026-12-05; PR #61)
+**Status: Revision 2 — Approved Hardware and Electrical Design** (owner approval of the Revision 2 errata, 2026-12-06; PR #62. Revision 1 approved 2026-12-05; PR #61), with **Revision 2.1 — Accepted administrative amendment to approved Revision 2 engineering baseline** (accepted by the owner on 2026-12-06 in EBR Prompt 5B, PR #113)
+
+> **Revision 2.1 — Accepted administrative amendment to approved Revision 2 engineering baseline**
+> (prepared in EBR Prompt 5; accepted by the owner on 2026-12-06 in EBR Prompt 5B, PR #113). It changes only references to
+> documents that were removed from the repository or relocated during the EBR documentation cleanup
+> (§1.6). No requirement, decision, value, verification obligation or design content is changed.
 
 > **Revision 2** is a limited documentation correction of the approved Revision 1. It applies
 > ERR-HW-01 (Figure 18 connector-handling correction), ERR-HW-02 (battery measurement evidence and
@@ -68,14 +73,14 @@
 | Field | Value |
 |---|---|
 | Document | `docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md` |
-| Revision | **2 — Approved Hardware and Electrical Design** (limited errata revision of Revision 1) |
-| Date | 2026-12-06 (Revision 2 approved); Revision 1 approved 2026-12-05 |
+| Revision | **2 — Approved Hardware and Electrical Design** (limited errata revision of Revision 1); **2.1 — Accepted administrative amendment to approved Revision 2 engineering baseline** (reference updates only; accepted by the owner on 2026-12-06 in EBR Prompt 5B, PR #113) |
+| Date | 2026-12-06 (Revision 2 approved; Revision 2.1 administrative amendment accepted); Revision 1 approved 2026-12-05 |
 | Repository baseline | `main` at `284df1e` (PR #60 merged); Revision 0 at `d532584` |
 | CAD-to-ROS baseline | tag `billiebot-cad-ros-baseline-v1.0.0` → `96348de`; Onshape "BillieBot – ROS Geometry Mass Baseline V2.1"; guard mode `ebr-strict` (all unchanged) |
 | PCB | Motor Interconnect PCB **RevA** (KiCad 10.0.5 source in [`hardware/electrical/motor_interconnect_pcb/RevA/`](../../hardware/electrical/motor_interconnect_pcb/RevA/README.md)); owner-confirmed installed |
 | Firmware | Motor Nano **RevB** family ([`firmware/motor_nano/RevB/`](../../firmware/motor_nano/RevB/README.md)); Sensor Nano [`firmware/sensor_nano/sensor_nano.ino`](../../firmware/sensor_nano/README.md) |
-| Supersedes | Revision 1 (and Revision 0). The V1 documents (`docs/md/BillieBot_System_Design.md`, the V1 wiring PDFs) remain **Historical** inputs; they are neither archived nor modified |
-| Approval | Revision 1: **approved by the owner on 2026-12-05**, under the owner's conditional authorization (Prompt 2C), after resolution of the final independent review actions HRF-01 to HRF-06; merged through PR #61. Revision 2: the errata ERR-HW-01 and ERR-HW-02 and the review correction SRB-02, **approved by the owner on 2026-12-06** under the Prompt 3C authorization, merged with the approved V2 System and Software Design through PR #62. These are the owner's document approvals, not independent GitHub reviewer approvals |
+| Supersedes | Revision 1 (and Revision 0). The V1 documents (`docs/md/BillieBot_System_Design.md`, the V1 wiring PDFs) remain **Historical** inputs; they are neither archived nor modified by this design. *Revision 2.1:* `docs/md/BillieBot_System_Design.md` was later removed from the active repository by EBR Prompt 5 and is cited as a historical reference at commit `30073c4` (§23) |
+| Approval | Revision 1: **approved by the owner on 2026-12-05**, under the owner's conditional authorization (Prompt 2C), after resolution of the final independent review actions HRF-01 to HRF-06; merged through PR #61. Revision 2: the errata ERR-HW-01 and ERR-HW-02 and the review correction SRB-02, **approved by the owner on 2026-12-06** under the Prompt 3C authorization, merged with the approved V2 System and Software Design through PR #62. Revision 2.1: administrative amendment accepted by the owner on 2026-12-06 in EBR Prompt 5B, PR #113, after independent review; it is not a substantive revision. These are the owner's document approvals, not independent GitHub reviewer approvals |
 | Approval scope | The authoritative description of the V2 hardware and electrical design and the basis for the V2 system and software design. **Not** physical verification, electrical qualification, commissioning approval, or authorization to energize or operate the hardware. Appendix A obligations and the §19.4 prerequisites remain open and binding |
 
 ### 1.2 Scope
@@ -158,6 +163,7 @@ it becomes a discrepancy (§22).
 | 1 (draft) | 2026-12-05 | Revised draft for final owner review (`d8012d7`). Owner-confirmed as-built configuration integrated: battery, three-block power distribution (`VBAT_SW`), fuse and switch, Jetson and GeeekPi supplies, host allocation (both Nanos on the Jetson), Sensor Nano circuit (rows 1–5, schematic, 30-pin table), corrected J4 harness, L298N reference module and jumper states, motor identification (JGA25-371 DC12V130RPM). DD-01 applied. Power budget rebuilt per branch with scenarios and cumulative bus-jumper currents. HR-01 to HR-12 addressed. Appendix A questionnaire replaced by verification obligations. Out-of-scope hardware removed. New figures E1 (power distribution) and E2 (Sensor Nano schematic); S3 (J4) revised |
 | 1 (approved) | 2026-12-05 | Final independent review actions HRF-01 to HRF-06 resolved: motor-isolation and connector-handling instructions (Figure 18 revised); protection prerequisites apply to battery-powered bench tests; F1 current excludes the Motor Nano's own consumption; combined stress scenario S7 and switch-lamp current; Sensor Nano partial-power and fault-detection limits; inventory, battery-voltage, ERC/DRC, internal-reference, §24 and firmware README consistency corrections. **Approved by the owner** (PR #61). The revision number is retained: these corrections complete the first approved release |
 | 2 (approved) | 2026-12-06 | Limited errata revision, approved by the owner (Prompt 3C; PR #62). **ERR-HW-01:** Figure 18, its caption and the associated §19.2 and §9.8 wording corrected so that no figure or text presents battery, J5 or J6 disconnection, or the master switch, as a hazard response or emergency stop; the software stop, the required but unavailable independent physical response, the de-energized safe state and connector handling are shown as distinct states. **ERR-HW-02:** battery evidence reconciled (§6.10, §11.3, §12.2 to §12.5, SH-09, CP-05, EV-05, EV-06, EV-09, DX-05, HF-10, §25.2, §26.1, VO-19, Appendix C): the measured historical error (≈ +0.19 V, +1.7 %) distinguished from the hypothetical nominal-configuration bias (≈ +15.1 %), and the measured rail (≈ 4.650 V) from the inferred effective ADC reference (≈ 4.573 V). **SRB-02:** 4.573 V is no longer presented as a supply measurement or bound; `+5V_LOGIC` calculations are labelled illustrative. Hardware architecture, as-built configuration, DD-01, HF and VO obligations and all safety prerequisites unchanged |
+| 2.1 (accepted administrative amendment) | 2026-12-06 | EBR Prompt 5 documentation cleanup; accepted by the owner on 2026-12-06 in EBR Prompt 5B, PR #113. The substantive Revision 2 design is unchanged. References to `BILLIEBOT_PRE_HARDWARE_INTEGRATION_PLAN_REV2.md` and `docs/md/BillieBot_System_Design.md` (removed from the active repository) converted to commit-pinned historical references at `30073c4`; bench-record paths updated to `docs/historical_bench_testing/` (§8.3, §21 EV-04 and EV-07, §23). No requirement, decision, value or verification obligation changed |
 
 ---
 
@@ -1063,7 +1069,7 @@ load, obstruction, starting, stall and closed-loop PWM demand can all draw subst
 
 ### 8.3 Historical bench evidence (2026-08-25, firmware `d3224f0`, previous J4 wiring)
 
-From `BILLIEBOT_PRE_HARDWARE_INTEGRATION_PLAN_REV2.md` §5.1. **Historical:** the test was performed
+From `BILLIEBOT_PRE_HARDWARE_INTEGRATION_PLAN_REV2.md` §5.1 (historical reference, at commit `30073c4`; verbatim excerpt in [`docs/historical_bench_testing/MOTOR_DRIVE_BENCH_OBSERVATIONS_2026-08-25.md`](../historical_bench_testing/MOTOR_DRIVE_BENCH_OBSERVATIONS_2026-08-25.md)). **Historical:** the test was performed
 with the **previous J4 harness**, which the owner wired from the erroneous silkscreen legend
 (§9.5). In `d3224f0`, L_FWD = D10, L_BACK = D11, R_FWD = D3, R_BACK = D9 (a mapping later found to
 be wrong for the PCB).
@@ -2546,10 +2552,10 @@ motion limits are safe or achievable.
 | EV-01 | KiCad ERC / DRC on RevA (KiCad 10.0.5) | **ERC:** 0 errors, 0 warnings; the project ignores 4 checks (global label appearing once, four connection points joined, SPICE model issue, footprint not matching the footprint filters). **DRC:** 20 violations, all `silk_edge_clearance` warnings on the J1–J6 outline silkscreen at the board edge; 0 errors; 0 unconnected pads; 0 footprint (schematic-parity) errors; the project ignores 5 checks (no courtyard, track endpoint not centred on via, tuning-profile track geometries, footprint filter mismatch, footprint component type mismatch). Rule checks only: **not** electrical validation of the circuit or qualification of the assembled board | 2026-12-01 (T02/T10) | As-designed (rule-checked) | PCB README; corrective-actions evidence `T10_erc.rpt`, `T10_drc.rpt` (outside Git) |
 | EV-02 | Netlist export (`kicad-cli` 10.0.5) used for §9 and §17 | Pin-level connectivity of RevA | 2026-12-01 | As-designed | This document |
 | EV-03 | Fabrication archive equivalence and `SHA256SUMS` | Committed Gerbers equal the archive sent for fabrication | 2026-12 (T02) | As-fabricated | PCB README |
-| EV-04 | Motor bench test, firmware `d3224f0` | Bridge-to-wheel assignment; encoder counts on both sides; directions **for the previous J4 wiring** | 2026-08-25 | **Historical** (previous wiring; pre-RevB) | Rev2 plan §5.1 |
+| EV-04 | Motor bench test, firmware `d3224f0` | Bridge-to-wheel assignment; encoder counts on both sides; directions **for the previous J4 wiring** | 2026-08-25 | **Historical** (previous wiring; pre-RevB) | Rev2 plan §5.1 (historical reference at `30073c4`; excerpt in `docs/historical_bench_testing/`) |
 | EV-05 | Divider resistance and ADC reference characterization | R1 ≈ 46.73 kΩ, R2 ≈ 9.94 kΩ; 3.000 V applied → A0 0.528 V (0.5262 V calculated); Sensor Nano rail ≈ 4.650 V measured; effective ADC reference ≈ 4.573 V **inferred** from A0 voltages and counts; five UT-BAT-01 points, error ≈ +0.19 V (+1.7 %) | 2026-08 | Experimentally verified; raw data not in the repository | Issue #44 |
 | EV-06 | UT-BAT-02 | SAFE-mode propagation from a battery reading (logic, not accuracy). Owner-reported PASS, ≈ 52.55 ms propagation latency; primary record not in the repository. Not measurement-accuracy evidence. The separate exact-threshold test UT-BAT-02B failed at 10.5000 V | 2026-08 | Owner-reported | Issue #44 |
-| EV-07 | Sensor bench campaign | Sensor function (OAK-D, thermal, audio), not wiring | 2026-08-14 | Experimentally verified | `BillieBot_Sensor_Bench_Test_Results.md` |
+| EV-07 | Sensor bench campaign | Sensor function (OAK-D, thermal, audio), not wiring | 2026-08-14 | Experimentally verified | `docs/historical_bench_testing/BillieBot_Sensor_Bench_Test_Results.md` |
 | EV-08 | Owner-confirmed as-built description | Battery; three-block distribution; fuse; switch; branch wiring; host allocation; Sensor Nano rows and pins; harness mappings J3–J6; L298N jumper states; motor label; ReSpeaker and STEMMA QT connections | 2026-12 | **Owner-confirmed as-built** (not a continuity record) | Prompt 2B; RQ-01 to RQ-07 |
 | EV-09 | Owner-reported Nano logic supply figures | Reported figures ≈ 4.573–4.8 V on previously tested Nano boards; of these, ≈ 4.650 V was directly measured (DMM) on the USB-powered Sensor Nano at the bench host, and 4.573 V is an inferred ADC conversion reference (EV-05), not a rail measurement. None is the installed Motor Nano rail under load | Before 2026-12 | Owner-reported | Prompt 2B §4.5 |
 | EV-10 | Reference documentation review | L298 DS0218 Rev 5; Handson Technology MDU-1049 schematic; 52Pi EP-0225 wiki; Adafruit 6365 guide; Luxonis OAK-D Lite datasheet; NVIDIA DS-11105-001 and user guide; Arduino Nano V3.3 reference schematic; SEN0253 drawing | 2026-12-05 | Manufacturer data (not measurements) | §23 |
@@ -2629,9 +2635,9 @@ question; the classification is kept for traceability.
 - [`tools/calibration/README.md`](../../tools/calibration/README.md) — Option C+ calibration layers
 - [`tools/deployment/README.md`](../../tools/deployment/README.md), [`tools/deployment/profiles.yaml`](../../tools/deployment/profiles.yaml)
 - [`tools/kinematics/README.md`](../../tools/kinematics/README.md) — differential-drive arithmetic
-- [`BILLIEBOT_PRE_HARDWARE_INTEGRATION_PLAN_REV2.md`](../../BILLIEBOT_PRE_HARDWARE_INTEGRATION_PLAN_REV2.md) — §5.1 historical bench evidence; F-, OD-, BLK- items
-- [`docs/md/BillieBot_System_Design.md`](../md/BillieBot_System_Design.md) — V1 design (Historical)
-- [`docs/md/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md`](../md/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md); [`docs/md/BillieBot_Sensor_Bench_Test_Results.md`](../md/BillieBot_Sensor_Bench_Test_Results.md)
+- Historical reference: [`BILLIEBOT_PRE_HARDWARE_INTEGRATION_PLAN_REV2.md`](https://github.com/sean-mackenzie/billie-bot-claude/blob/30073c499be9de9e97968353f82c0afc49ae8648/BILLIEBOT_PRE_HARDWARE_INTEGRATION_PLAN_REV2.md), originally located at the repository root, at repository commit `30073c4` — §5.1 historical bench evidence; F-, OD-, BLK- items. Superseded by the approved V2 designs and the future V2 Integration and Commissioning Plan (#63); §5.1 is excerpted verbatim in [`docs/historical_bench_testing/`](../historical_bench_testing/README.md)
+- Historical reference: [`BillieBot_System_Design.md`](https://github.com/sean-mackenzie/billie-bot-claude/blob/30073c499be9de9e97968353f82c0afc49ae8648/docs/md/BillieBot_System_Design.md), originally located at `docs/md/BillieBot_System_Design.md`, at repository commit `30073c4` — V1 design (Historical). Superseded by this design and the V2 System and Software Design
+- [`docs/historical_bench_testing/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md`](../historical_bench_testing/BILLIEBOT_IMU_BATTERY_BENCH_TEST_PLAN.md); [`docs/historical_bench_testing/BillieBot_Sensor_Bench_Test_Results.md`](../historical_bench_testing/BillieBot_Sensor_Bench_Test_Results.md) (relocated unchanged from `docs/md/` in EBR Prompt 5)
 - GitHub issues #43, #44, #53 (read only; not modified)
 
 **Owner records (outside Git; not imported)**
@@ -3003,4 +3009,4 @@ Conditional only: *if* the supply were 4.573 V, 4.573 − 0.092 = 4.48 V. The Mo
 
 ---
 
-*End of Revision 2 — Approved Hardware and Electrical Design.*
+*End of Revision 2 — Approved Hardware and Electrical Design (with Revision 2.1 administrative amendment).*

@@ -6,6 +6,35 @@
 
 This guide takes you from zero installed software to (1) building and running the **entire BillieBot stack in mock mode on your Mac**, and (2) provisioning the **robot's onboard computers** for real-hardware deployment. Every fork in the road is labeled **Recommended** or **Quickest**; each major step ends with a **Verify** check.
 
+> **Document status (EBR Prompt 5 reconciliation, 2026-12-06).** Current *supporting* document for
+> setting up the development host and provisioning the robot computers. It is not a design, a
+> verification procedure or a commissioning procedure, and its platform statements are documented
+> but not verified for V2 (SW AS-04, §28.2). Where it conflicts with the approved
+> [Hardware and Electrical Design](../design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md) or
+> [System and Software Design](../design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md), the designs govern.
+>
+> - It describes the **existing (pre-V2) software**: `mock:=true` launch arguments, the numbered
+>   bring-up launch files and the Pi-hosted report server. V2 removes mock code paths from operational
+>   nodes and replaces them with separate device simulators (SW §31.3–§31.4); until V2 is implemented
+>   these instructions remain valid for the existing code.
+> - **Hardware inventory:** HW §3 governs. The Pi Camera 3 NoIR is **excluded** from V2 and survives only
+>   as a legacy opt-in (`use_noir:=true`); the speaker and amplifier are excluded (HF-16, HF-17).
+> - **Geometry:** nominal CAD geometry and mass properties come from the generated artifacts in
+>   [`hardware/geometry/`](../../hardware/geometry/README.md) and
+>   `billiebot_ws/src/billiebot_description/config/geometry.yaml`
+>   ([CAD-to-ROS pipeline](BILLIEBOT_CAD_TO_ROS_PIPELINE.md)). Nominal values are not calibrated values.
+>   Physical calibration (wheel and encoder constants, signs, sensor mounting, IMU orientation, battery
+>   sense) is outstanding and tracked in issues #52, #69 and #70; accepted calibration and temporary
+>   overrides follow Option C+ (`temporary_override > accepted_calibration > nominal`, SW §26; #96).
+> - **Simulation:** a Gazebo Fortress simulation of the CAD-derived description (LiDAR only) exists in
+>   `tools/onshape/sim/` (CAD-to-ROS pipeline §20–§22); it is the basis of V2 environment E3 (SW §31.2).
+> - **Real-hardware steps** in Part 2 provision computers and devices. They do not authorize energizing
+>   the motor path, driving or commissioning: HW §19.4 prerequisites and the
+>   [Motor power isolation rule](../../firmware/README.md#motor-power-isolation-rule) apply, and
+>   commissioning is defined by the future V2 Integration and Commissioning Plan (#63).
+> - References to documents removed from the repository in EBR Prompt 5 (bring-up ladder guide,
+>   measurement list, discrepancy plan, V1 system design) are historical references at commit `30073c4`.
+
 > **Conventions used throughout**
 > - The repository (`github.com/sean-mackenzie/billie-bot-claude`) is assumed to be cloned at `~/billie-bot-claude` on every machine. Adjust paths if yours differs.
 > - Commands prefixed `host$` run on your Mac's terminal; `container$` inside a Docker container; `jetson$` / `pi$` on the robot computers over SSH.
@@ -48,12 +77,12 @@ This guide takes you from zero installed software to (1) building and running th
 | Component | Role | Software that touches it |
 |---|---|---|
 | **Jetson Orin Nano** | Primary compute | Nav2, SLAM/AMCL, EKF, `base_bridge`, RPLidar driver, OAK-D detector, mission BT (`jetson.launch.py`) |
-| **Raspberry Pi 5** | Secondary compute | Thermal, NoIR camera, audio classifier/speaker, state fusion, SQLite logger, report server (`pi.launch.py`) |
+| **Raspberry Pi 5** | Secondary compute | Thermal, audio classifier, state fusion, SQLite logger, report server (`pi.launch.py`). NoIR: legacy opt-in only; speaker: excluded from V2 (HF-16, HF-17) |
 | **Arduino Nano** (ATmega328) | Motor PID @ 30 Hz, encoders, battery ADC | ROSArduinoBridge firmware, serial 57600 baud to Jetson |
 | **RPLidar A1** | 2D lidar for SLAM/Nav | `rplidar_ros` (USB serial, 115200) |
 | **OAK-D Lite** | On-camera YOLOv8n spatial dog detection | `depthai` Python SDK (USB 3) |
 | **MLX90640** | 32×24 thermal imager | Adafruit Blinka + `adafruit-circuitpython-mlx90640` (I²C bus 1, addr 0x33) |
-| **Pi Camera 3 NoIR** | Near-IR night imaging | `picamera2` (CSI) |
+| ~~Pi Camera 3 NoIR~~ | **Excluded from V2** (HF-17); legacy opt-in driver only (`use_noir:=true`) | `picamera2` (CSI) |
 | **ReSpeaker XVF3800** | 4-mic array, audio classification + DoA | `sounddevice` (USB audio) + `pyusb` (DoA, VID 0x2886) |
 | **MAX98357A + speaker** | Sound playback | `aplay` (ALSA, I²S DAC as card 0) |
 | **L298N + DC motors + encoders** | Differential drive | Driven by the Arduino firmware |
@@ -64,7 +93,7 @@ This guide takes you from zero installed software to (1) building and running th
 - **ROS 2 Humble** on Ubuntu 22.04 — everywhere (container on the Mac and Pi, native on the Jetson).
 - **Build:** `colcon build --symlink-install` in `billiebot_ws/`.
 - **DDS:** CycloneDDS with a static peers list (`billiebot_bringup/config/cyclonedds.xml`) because Wi-Fi multicast is unreliable.
-- **Hardware-free development:** every launch file accepts `mock:=true`. There is no Gazebo simulation; mock mode *is* the sim story.
+- **Hardware-free development:** every launch file accepts `mock:=true`. Mock mode is the existing hardware-free path; a Gazebo Fortress simulation of the CAD-derived description (LiDAR only) is available in `tools/onshape/sim/` (see [CAD-to-ROS pipeline](BILLIEBOT_CAD_TO_ROS_PIPELINE.md) §20–§22).
 - **Not in the repo, installed by this guide:** the `rplidar_ros` driver, ~15 pip packages (there is no `requirements.txt`), two ML model files (YAMNet `.tflite`, YOLOv8n `.blob`), ALSA/I²C system configuration, and the `/var/lib/billiebot` data directories. (The Jetson's udev rule *is* in the repo — `billiebot_bringup/udev/99-billiebot.rules`, applied by `scripts/install_udev_rules.sh`.)
 
 ### 0.3 What you need before starting
@@ -693,13 +722,13 @@ jetson$ ls -l /dev/serial/by-id/
 #   usb-1a86_USB_Serial-if00-port0                                          ← Arduino Nano
 ```
 
-With all four checks passing, the devices are set up. **Next:** [`VERIFICATION.md`](VERIFICATION.md) rung 01 walks through the first real (non-mock) lidar bringup and the plug-order regression test that proves this setup is order-independent.
+With all four checks passing, the devices are set up. **Next** (historical): `VERIFICATION.md` rung 01 — historical reference: [`VERIFICATION.md`](https://github.com/sean-mackenzie/billie-bot-claude/blob/30073c499be9de9e97968353f82c0afc49ae8648/docs/md/VERIFICATION.md), originally located at `docs/md/VERIFICATION.md`, at repository commit `30073c4` — walked through the first real (non-mock) lidar bringup and the plug-order regression test that proves this setup is order-independent.
 
 > **On USB enumeration:** both serial devices are addressed by their `/dev/serial/by-id/` paths, so plug-in order and `ttyUSBn` numbering do not matter — swap the cables or reboot and both still come up (GAP-20). These symlinks are created automatically by systemd-udev's stock `60-serial.rules`; no rule of ours is involved. The one residual limitation: a by-id name is built from the USB vendor/product strings plus the serial number, and neither adapter contributes a unique one — the CP2102 reports Silicon Labs' factory-default serial `0001`, and the CH340 reports no serial at all. Each name is unique on this robot because there is exactly one of each chip. Add a *second* CP2102 or CH340 adapter and the names collide; the fix that day is `/dev/serial/by-path/`, which keys off the physical USB port position and is equally stock.
 
 ## 2.3 Raspberry Pi
 
-Runs: thermal, NoIR, audio, cognition (`pi.launch.py` = rungs 09–12).
+Runs: thermal, audio, cognition (`pi.launch.py` = rungs 09–12; NoIR rung 10 only with the legacy `use_noir:=true`).
 
 > The deployed board is a **Raspberry Pi 5** (design doc §5.1; naming previously drifted to "Pi 4" — closed as GAP-19). The steps below also work on a Pi 4 if you substitute one.
 
@@ -747,7 +776,7 @@ pi$ i2cdetect -y 1            # expect "33" in the grid → MLX90640
 pi$ arecord -l                # expect the ReSpeaker XVF3800 USB device
 pi$ aplay -l                  # expect the I²S DAC as card 0
 pi$ speaker-test -c 1 -t sine -f 440 -l 1   # hear a beep
-pi$ rpicam-hello --list-cameras   # expect the NoIR camera module
+pi$ rpicam-hello --list-cameras   # legacy NoIR only — no camera module is fitted in the V2 configuration
 pi$ docker run --rm hello-world
 ```
 
@@ -807,9 +836,9 @@ container$ colcon build --symlink-install && source install/setup.bash
 
 Install the **YAMNet model** ([Appendix B](#appendix-b--ml-model-assets)) into `/var/lib/billiebot/models/` and set `model_path` in `billiebot_ws/src/billiebot_audio/config/audio.yaml`.
 
-> ⚠️ **NoIR camera limitation:** `noir_cam_node` uses `picamera2`, which cannot be cleanly pip-installed inside an Ubuntu 22.04 container against Pi OS's libcamera stack. **Run the NoIR node in mock mode initially** (`pi.launch.py mock:=true` mocks it; or pass `mock:=true` only to rung 10). Real-camera options, in order of practicality: (a) build a custom container from Debian Bookworm with `python3-picamera2` + ROS from source (advanced), (b) switch the Pi to Ubuntu 22.04 Server + native Humble and fight picamera2/libcamera on Ubuntu. Treat this as a known integration task; the rest of the Pi stack (thermal, audio, cognition) runs real in the container.
+> ⚠️ **Legacy only (NoIR excluded from V2, HF-17). NoIR camera limitation:** `noir_cam_node` uses `picamera2`, which cannot be cleanly pip-installed inside an Ubuntu 22.04 container against Pi OS's libcamera stack. **Run the NoIR node in mock mode initially** (`pi.launch.py mock:=true` mocks it; or pass `mock:=true` only to rung 10). Real-camera options, in order of practicality: (a) build a custom container from Debian Bookworm with `python3-picamera2` + ROS from source (advanced), (b) switch the Pi to Ubuntu 22.04 Server + native Humble and fight picamera2/libcamera on Ubuntu. Treat this as a known integration task; the rest of the Pi stack (thermal, audio, cognition) runs real in the container.
 
-**Verify:** `ros2 launch billiebot_bringup pi.launch.py mock:=true` inside the container starts thermal, NoIR, audio, and cognition nodes; `curl http://localhost:8080` from the Pi host returns the report page (uvicorn must be running — it starts with rung 12).
+**Verify:** `ros2 launch billiebot_bringup pi.launch.py mock:=true` inside the container starts thermal, audio, and cognition nodes (NoIR only with `use_noir:=true`); `curl http://localhost:8080` from the Pi host returns the report page (uvicorn must be running — it starts with rung 12).
 
 ## 2.4 Arduino Nano (on-robot)
 
@@ -851,7 +880,7 @@ EOF
 
 # Part 3 — Build, first run & verification
 
-This section applies on any machine (Mac container, Jetson, Pi container). `docs/VERIFICATION.md` is the authoritative rung-by-rung checklist; this is the condensed flow.
+This section applies on any machine (Mac container, Jetson, Pi container). The rung-by-rung checklist was `docs/md/VERIFICATION.md` (historical reference: [`VERIFICATION.md`](https://github.com/sean-mackenzie/billie-bot-claude/blob/30073c499be9de9e97968353f82c0afc49ae8648/docs/md/VERIFICATION.md), originally located at `docs/md/VERIFICATION.md`, at repository commit `30073c4`; superseded by SW §31–§32 and the future Integration and Commissioning Plan, #63); this is the condensed flow for the existing software.
 
 **1. Build:**
 
@@ -877,7 +906,7 @@ export MAP="$(ros2 pkg prefix billiebot_navigation)/share/billiebot_navigation/m
 | 04 | `04_slam.launch.py mock:=true` | slam_toolbox (mapping) |
 | 05 | `05_amcl.launch.py mock:=true map:="$MAP"` | AMCL (saved-map localization) |
 | 06 | `06_nav2.launch.py mock:=true map:="$MAP"` | full Nav2 stack |
-| 07–10 | `07_oakd` / `08_dog_locator` / `09_thermal` / `10_noir` | perception |
+| 07–10 | `07_oakd` / `08_dog_locator` / `09_thermal` / `10_noir` (legacy, opt-in) | perception |
 | 11 | `11_audio.launch.py mock:=true` | audio classifier + speaker |
 | 12 | `12_cognition.launch.py` | state fusion, logger, report server |
 | 13 | `13_mission.launch.py mock:=true` | BT mission controller + action servers |
@@ -910,7 +939,7 @@ colcon test --packages-select billiebot_tests && colcon test-result --verbose
 curl -s http://localhost:8080 | head -5    # HTML from the FastAPI report server
 ```
 
-**6. Before real-hardware driving:** work through `docs/MEASURE_ME.md` — encoder ticks/rev, wheel radius/separation, motor/encoder signs, and battery divider ratio all live in `billiebot_ws/src/billiebot_base/config/base_driver.yaml` and **must be measured on your build**, not trusted from defaults.
+**6. Before real-hardware driving:** driving is not authorized until the V2 commissioning prerequisites are met (HW §19.4; #63). Encoder ticks/rev, wheel radius/separation, motor/encoder signs and battery divider ratio **must be measured on your build**, not trusted from defaults; these obligations are VO-06, VO-07, VO-23 and VO-25 to VO-28 (HW Appendix A), tracked in issues #52, #69 and #70, and accepted values are recorded per Option C+ (#96). The former measurement list `MEASURE_ME.md` is a historical reference: [`MEASURE_ME.md`](https://github.com/sean-mackenzie/billie-bot-claude/blob/30073c499be9de9e97968353f82c0afc49ae8648/docs/md/MEASURE_ME.md), originally located at `docs/md/MEASURE_ME.md`, at repository commit `30073c4`.
 
 ---
 
@@ -955,7 +984,7 @@ No `requirements.txt` or dependency lockfile exists in the repo; this appendix i
 | `tflite-runtime` (fallback: `tensorflow`) | Mac, Pi | YAMNet inference |
 | `pyusb` | Mac, Pi | ReSpeaker DoA (VID 0x2886) |
 | **`depthai==2.32.0.0`** | Mac, Jetson | OAK-D pipeline. **Pinned:** `oakd_dog_detector.py` and `billiebot_sensor_tests`' `oakd/oakd_bench_publisher.py` use the DepthAI **v2** API. 3.x is a breaking rewrite and neither node is ported to it — do not bump this pin without doing that port |
-| `picamera2` | Pi only — see §2.3 caveat | NoIR camera |
+| `picamera2` | Pi only — see §2.3 caveat | NoIR camera (legacy; excluded from V2) |
 | `adafruit-blinka`, `adafruit-circuitpython-mlx90640` | Pi | thermal sensor |
 | `pyyaml`, `jinja2`, `matplotlib`, `fastapi`, `uvicorn`, `markdown` | Mac, Pi | cognition: logger, daily report, report server |
 
@@ -1035,11 +1064,11 @@ The detector creates a `YoloSpatialDetectionNetwork` with a **416×416** preview
 
 | Item | Status |
 |---|---|
-| **Pi 4 vs Pi 5** | **Resolved (GAP-19, 2026-07-12):** the board is a **Raspberry Pi 5** (`BillieBot_System_Design.md` §5.1); all README/verification/config references are now aligned to Pi 5. Tracked in `docs/md/DISCREPANCY_RESOLUTION_PLAN.md`. |
+| **Pi 4 vs Pi 5** | **Resolved (GAP-19, 2026-07-12):** the board is a **Raspberry Pi 5** (V1 system design §5.1; historical reference: [`BillieBot_System_Design.md`](https://github.com/sean-mackenzie/billie-bot-claude/blob/30073c499be9de9e97968353f82c0afc49ae8648/docs/md/BillieBot_System_Design.md), originally located at `docs/md/BillieBot_System_Design.md`, at repository commit `30073c4`; confirmed by HW §3). Formerly tracked in `DISCREPANCY_RESOLUTION_PLAN.md` (historical reference: [`DISCREPANCY_RESOLUTION_PLAN.md`](https://github.com/sean-mackenzie/billie-bot-claude/blob/30073c499be9de9e97968353f82c0afc49ae8648/docs/md/DISCREPANCY_RESOLUTION_PLAN.md), originally located at `docs/md/DISCREPANCY_RESOLUTION_PLAN.md`, at repository commit `30073c4`). |
 | **Serial baud rate** | Firmware and `base_driver.yaml` use **57600**; the design doc's 115200 is superseded (already noted in the README's Design Decisions). |
 | **`osrf/ros:humble-desktop` is amd64-only** | Checked against the Docker Hub API on 2026-07-05. This guide uses multi-arch `ros:humble` + apt desktop tools instead. |
 | **Launch files set `CYCLONEDDS_URI` but not `RMW_IMPLEMENTATION`** | `jetson.launch.py` / `pi.launch.py` point at the CycloneDDS config, but selecting the CycloneDDS RMW is left to the environment — this guide exports it in `~/.bashrc`/Dockerfiles. Candidate code fix: add `SetEnvironmentVariable('RMW_IMPLEMENTATION', …)` to those launch files. |
 | **`rplidar_ros` undeclared** | Used by `01_lidar.launch.py` but absent from every `package.xml`, so `rosdep install` won't pull it. Installed explicitly by this guide. Candidate fix: add `<exec_depend>rplidar_ros</exec_depend>` to `billiebot_bringup`. |
 | **Lidar port hardcoded** | **Resolved (GAP-20, 2026-07-28):** the lidar's port moved out of `01_lidar.launch.py` into `billiebot_bringup/config/lidar.yaml` and now uses the stable `/dev/serial/by-id/...` CP2102 path, matching `base_driver.yaml`. Plug-in order no longer matters (§2.2.4). Tracked in `docs/md/DISCREPANCY_RESOLUTION_PLAN.md`. |
-| **No IMU for MVP** | `use_imu: false` in `base_driver.yaml` until the A4/A5 encoder rewire (`docs/MEASURE_ME.md`); the BNO055 firmware extension in `firmware/README.md` is deferred accordingly. |
-| **NoIR-in-container** | `picamera2` doesn't install cleanly in an Ubuntu 22.04 container on Pi OS; run rung 10 mocked until resolved (§2.3.3). |
+| **No IMU for MVP** | `use_imu: false` in `base_driver.yaml` until the A4/A5 encoder rewire (historical measurement list, `docs/md/MEASURE_ME.md` at `30073c4`); the BNO055 firmware extension in `firmware/README.md` is deferred accordingly. **Superseded for V2:** the IMU is on the Sensor Nano (HW §13; SW §16.4); orientation verification VO-25 is tracked in #70. |
+| **NoIR-in-container** (legacy) | `picamera2` doesn't install cleanly in an Ubuntu 22.04 container on Pi OS; run rung 10 mocked until resolved (§2.3.3). |
