@@ -29,7 +29,11 @@ others; `AGENTS.md` points here). Keep them short; the sources below hold the en
 - GitHub Issues (milestone *V2 MVP*) is the only active backlog. Do not create another tracker,
   register or progress table in the repository. SW §35 is a frozen historical register: do not
   update it.
-- Work one issue at a time on a branch, through a pull request. The owner merges.
+- Work on one explicitly authorized engineering assignment at a time. An assignment may encompass
+  multiple related GitHub Issues when justified by engineering dependencies and the approved
+  Integration and Commissioning Plan. Submit changes through a pull request for owner acceptance.
+  Merge only when explicitly authorized by the owner. Grouped issues keep their own acceptance
+  criteria and verification evidence; they are not interchangeable.
 - Each issue names its requirements (`V2-…`), verification objectives (`SVO-…`), hardware obligations
   (`VO-…`) and environments (E1–E7). Implement to the design sections it cites.
 - An issue is complete only with evidence: the commit, the tests run, the verification environment

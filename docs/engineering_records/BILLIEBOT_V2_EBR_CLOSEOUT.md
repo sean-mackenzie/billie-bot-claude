@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | **Prepared for formal closeout — pending independent review and owner acceptance of the EBR Prompt 5 pull request.** Formal acceptance, merge, closure of #56 and #112, and the final baseline tag have **not** occurred |
+| Status | **Accepted by the owner on 2026-12-06** (EBR Prompt 5B), following independent review of PR #113: the Prompt 5 documentation cleanup and both Revision 2.1 administrative amendments. The remaining mechanical closeout actions authorized by Prompt 5B are listed in §10 |
 | Date | 2026-12-06 |
 | Accepted pre-Prompt-5 baseline | `main` at `30073c499be9de9e97968353f82c0afc49ae8648` (merge of PR #62) |
 | Next engineering phase | **#63 — V2 Integration and Commissioning Plan** |
@@ -23,7 +23,8 @@ qualify, deploy or commission V2.
 | Prompts 2, 2B, 2C (Hardware and Electrical Design, PR #61) | Completed and accepted |
 | Prompts 3, 3B, 3C (System and Software Design and hardware errata, PR #62) | Completed and accepted |
 | Prompts 4 and 4B (GitHub Issues backlog refresh and review corrections) | Completed and accepted |
-| Prompt 5 (documentation cleanup and closeout preparation) | Executed; **pending formal acceptance** |
+| Prompt 5 (documentation cleanup and closeout preparation, PR #113) | Completed; accepted by the owner (Prompt 5B, 2026-12-06) |
+| Prompt 5B (formal acceptance, merge and closeout) | Authorized; closeout actions in §10 |
 
 ## 3. Accepted substantive engineering baseline
 
@@ -31,7 +32,7 @@ qualify, deploy or commission V2.
 |---|---|
 | [Hardware and Electrical Design](../design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md) | Revision 2 — Approved (Revision 1 approved 2026-12-05, PR #61; Revision 2 errata approved 2026-12-06, PR #62) |
 | [System and Software Design](../design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md) | Revision 2 — Approved (2026-12-06, PR #62) |
-| Administrative amendments | Revision 2.1 of both documents (Prompt 5): references to removed or relocated documents, the SW §35 freeze and §35.4 historical notice, document-control metadata. No substantive change. Acceptance pending PR review |
+| Administrative amendments | **Revision 2.1 — Accepted administrative amendment to approved Revision 2 engineering baseline**, both documents (prepared in Prompt 5; accepted 2026-12-06, Prompt 5B, PR #113): references to removed or relocated documents, the SW §35 freeze and §35.4 historical notice, document-control metadata. No substantive change |
 | CAD-to-ROS baseline | PR #58 (`96348de`) |
 
 ## 4. Engineering authority hierarchy
@@ -77,7 +78,7 @@ approval; it is not synchronized with the issues.
 | Commit | `96348de285a8f4d65502acbede5bbe376d88e2a6` |
 | Policy | [`tools/validation/cad_baseline_policy.yaml`](../../tools/validation/cad_baseline_policy.yaml), enforced mode `ebr-strict` |
 | Protected files | 18 (10 Tier 1, 8 Tier 2), byte-identical to the anchor |
-| Guard at Prompt 5 | `cad_baseline_guard.py --mode ebr-strict --base-ref origin/main`: **PASS** |
+| Guard | `cad_baseline_guard.py --mode ebr-strict --base-ref origin/main`: **PASS** in Prompt 5 and on the final Prompt 5B branch; CI `guard` is required on `main` |
 
 Changing the mode (for example to `phase-minus-1`) is a separate owner decision tied to integration
 planning.
@@ -94,7 +95,9 @@ planning.
 - **External archive:** before removal, each file was copied to the owner's archive
   (`BillieBot_Legacy_Documentation/` in the owner's BillieBot project directory, outside the
   repository) and verified by SHA-256 against the Git blob; the archive holds its own manifest. It is
-  an owner-side preservation mechanism, not a runtime or implementation dependency.
+  an owner-side preservation mechanism, not a runtime or implementation dependency. Verification:
+  17 files, 1,068,303 bytes; SHA-256 of every file equal to the manifest and to the Git blob at
+  `30073c4`, checked in Prompt 5 before removal and again in Prompt 5B before acceptance.
 - **Historical bench evidence** retained in [`docs/historical_bench_testing/`](../historical_bench_testing/README.md):
   the sensor and IMU/battery bench plans and the sensor bench results (moved unchanged), and a
   verbatim excerpt of the 2026-08-25 motor drive observations, with provenance and binding
@@ -109,6 +112,11 @@ planning.
   unchanged (historical attribution; changing them is outside a documentation assignment). No tool,
   script or CI job reads a removed document.
 - **Gap register:** SW §35 carries a frozen-register notice; §35.4 is marked historical.
+- **Accepted nonblocking exceptions.** (N1) Residual historical references in code comments, a
+  protected configuration comment, generated CAD reports, pipeline output text and test fixtures are
+  left unchanged as historical attribution. (N2) `docs/md/INSTALLATION_AND_SETUP.md` continues to
+  describe the pre-V2 software and is retained as labelled supporting documentation; it is updated
+  alongside future implementation.
 
 ## 8. Engineering limitations
 
@@ -124,10 +132,19 @@ planning.
 Outstanding work is tracked in [GitHub Issues](https://github.com/sean-mackenzie/billie-bot-claude/issues).
 The next engineering assignment is the V2 Integration and Commissioning Plan (#63).
 
-## 10. Acceptance status
+## 10. Acceptance status and closeout actions
 
-Prepared for formal closeout. Pending: independent review and owner acceptance of the Prompt 5
-pull request, merge, approved post-merge issue-reference corrections, closure of #56 and #112 with
-their completion evidence, and creation of the proposed tag `billiebot-v2-ebr-baseline-v1.0.0`
-(name verified available; not created). The tag will identify the repository content at EBR
-closure; it does not capture GitHub Issues metadata.
+The owner accepted the Prompt 5 documentation changes and both Revision 2.1 administrative
+amendments on 2026-12-06 (EBR Prompt 5B). This acceptance concerns the engineering design and
+documentation baseline only; it is not acceptance of implementation, verification, physical
+qualification or operational readiness.
+
+Prompt 5B authorizes, after its integrity checks, the following mechanical closeout actions. Their
+results (merge commit, issue closures, tag identity) are recorded in PR #113, the issue disposition
+comments and the tag annotation, not in this file:
+
+1. merge PR #113 into `main` with a merge commit;
+2. add administrative references to #63, #44 and #69;
+3. close #56 and #112 as completed with their evidence, and close the *V2 EBR Closeout* milestone;
+4. create and publish the annotated tag `billiebot-v2-ebr-baseline-v1.0.0` on the PR #113 merge
+   commit. The tag identifies repository content; it does not capture GitHub Issues metadata.

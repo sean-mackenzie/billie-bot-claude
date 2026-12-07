@@ -1,9 +1,9 @@
 # BillieBot V2 — System and Software Design
 
-**Status: Revision 2 — Approved System and Software Design** (owner approval, 2026-12-06; PR #62), with **Revision 2.1 — Administrative amendment to approved Revision 2 baseline** (acceptance pending PR review). Approved as the V2 engineering design baseline; **not implemented, not verified, not qualified, not deployed, not commissioned**
+**Status: Revision 2 — Approved System and Software Design** (owner approval, 2026-12-06; PR #62), with **Revision 2.1 — Accepted administrative amendment to approved Revision 2 engineering baseline** (accepted by the owner on 2026-12-06 in EBR Prompt 5B, PR #113). Approved as the V2 engineering design baseline; **not implemented, not verified, not qualified, not deployed, not commissioned**
 
-> **Revision 2.1 — Administrative amendment to approved Revision 2 baseline** (EBR Prompt 5,
-> 2026-12-06; acceptance pending review of the Prompt 5 pull request). It records the documentation
+> **Revision 2.1 — Accepted administrative amendment to approved Revision 2 engineering baseline**
+> (prepared in EBR Prompt 5; accepted by the owner on 2026-12-06 in EBR Prompt 5B, PR #113). It records the documentation
 > cleanup: references to removed or relocated documents, the freeze of the implementation gap register
 > (§35) and the historical status of the §35.4 issue cross-reference (§1.8). No requirement, decision,
 > verification objective, deferred refinement or design content is changed.
@@ -86,8 +86,8 @@
 | Field | Value |
 |---|---|
 | Document | `docs/design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md` |
-| Revision | **2 — Approved System and Software Design**; **2.1 — Administrative amendment to approved Revision 2 baseline** (acceptance pending PR review) |
-| Date | 2026-12-06 (Revision 2 approved; Revision 2.1 administrative amendment; Revision 1: 2026-12-06; Revision 0: 2026-12-05) |
+| Revision | **2 — Approved System and Software Design**; **2.1 — Accepted administrative amendment to approved Revision 2 engineering baseline** (accepted by the owner on 2026-12-06 in EBR Prompt 5B, PR #113) |
+| Date | 2026-12-06 (Revision 2 approved; Revision 2.1 administrative amendment accepted; Revision 1: 2026-12-06; Revision 0: 2026-12-05) |
 | Assignment | Engineering Baseline Refresh (EBR) Prompt 3; revised under Prompt 3B (owner dispositions of the independent review, §3.4); finalized and approved under Prompt 3C |
 | Revision baseline | Revision 0 draft commit `044ff641687d90dcaed87c49a8e91d31f161668a` on branch `ebr/v2-system-software-design` (draft PR #62). Revision 1 (`675bac8`) is a targeted revision of that draft, not a regeneration; Revision 2 applies the final review corrections (SRB-01) and the reconciliation with hardware Revision 2 |
 | Source-inspection commit | `d85090dff6fcf5b85a97d888ebbfbef2354b5efe` (`main`, identical to `origin/main`, clean working tree when inspected). All "AS IMPLEMENTED" statements and all file/line citations refer to this commit |
@@ -96,7 +96,7 @@
 | Firmware inspected | Motor Nano **RevB** source `firmware/motor_nano/RevB/ROSArduinoBridge/`; Sensor Nano `firmware/sensor_nano/sensor_nano.ino`. The firmware build installed on the Motor Nano is **not established** (VO-01) |
 | Figures | Inline Mermaid; SVG figures and their editable source in [`figures/software_v2/`](figures/software_v2/) |
 | Supersedes | Nothing. The V1 documents under `docs/md/` and the Pre-Hardware Integration Plan Rev 2 remain historical reference inputs; they are neither modified nor archived by this work. *Revision 2.1:* EBR Prompt 5 later removed the superseded V1 documents and the Rev 2 plan from the active repository and relocated the bench records to `docs/historical_bench_testing/`; references to removed documents are historical references at commit `30073c4` |
-| Approval | **Approved by the owner on 2026-12-06** (Prompt 3C), after independent engineering review of Revision 1 accepted the architecture subject to targeted final corrections (SRB-01, SRB-02, ERR-HW-01, ERR-HW-02), all of which are applied; merged through PR #62. This is the owner's document approval, not an independent GitHub reviewer approval |
+| Approval | **Approved by the owner on 2026-12-06** (Prompt 3C), after independent engineering review of Revision 1 accepted the architecture subject to targeted final corrections (SRB-01, SRB-02, ERR-HW-01, ERR-HW-02), all of which are applied; merged through PR #62. Revision 2.1: administrative amendment accepted by the owner on 2026-12-06 in EBR Prompt 5B, PR #113, after independent review; it is not a substantive revision. These are the owner's document approvals, not independent GitHub reviewer approvals |
 | Approval scope | The V2 system and software design baseline and the input to implementation planning (Prompt 4). **Not** implementation, verification, qualification of the integrated system, deployment qualification, commissioning readiness or authorization of physical operation. The physical qualification obligations, DD-01 prerequisites and verification objectives remain open and binding |
 
 ### 1.2 What this revision is and is not
@@ -234,7 +234,7 @@ limitations; design consequences; outstanding characterization.
 | 0 | 2026-12-05 | First draft for independent engineering review and owner review (commit `044ff64`) |
 | 1 | 2026-12-06 | (Draft, `675bac8`.) Prompt 3B targeted revision. Battery evidence reconciled (measured historical error ≈ +0.19 V / +1.7 % distinguished from the hypothetical +15.1 % nominal-configuration bias; ERR-HW-02 proposed). Owner dispositions of SR-01 to SR-12, PC-01 to PC-11 and OQ-01 to OQ-06 incorporated (§3.4): physical qualification record and activity-specific commissioning permissions; battery calibration as a motion precondition and removal of the 10 s invalid-data allowance; relaxed connectivity-based supervision; lease limitations stated; timing estimates classified; Billie's approximate dimensions; observation-pose consistency corrections; mission cancellation revokes motion authority first; override expiry during operation; dependency closures recomputed; `STATIONARY` redefined; conservative degraded-operation policy. Deferred refinements registered (§36.9). Full-document consistency review |
 | 2 | 2026-12-06 | **Approved** (Prompt 3C; PR #62). SRB-01: proximity-hold condition C13 polarity made explicit (C13 is satisfied when the hold is inactive; an active hold selects the `ZERO` envelope and is never by itself an authorization to move); the hold is owned by the supervisor, outlives the mission that set it, and is released only by valid clearance or by the operator's area-clear confirmation when no current valid observation contradicts it (§22.4, §22.6, §23.4, R-4; V2-MSN-010, V2-SAF-016; new verification objective). Reconciled with hardware design Revision 2: ERR-HW-01 and ERR-HW-02 applied there and closed here (§3.3, §36.6). No new requirement, architecture or owner decision |
-| 2.1 | 2026-12-06 | **Administrative amendment to approved Revision 2 baseline** (EBR Prompt 5; acceptance pending PR review). Frozen-register notice added to §35; §35.4 marked historical; references to documents removed from the active repository made historical references at commit `30073c4` (§1.1, §25.2, §34.2); bench-record paths updated to `docs/historical_bench_testing/` (§15.2, §37.3). No requirement, decision, verification objective, DFR or design content changed |
+| 2.1 | 2026-12-06 | **Accepted administrative amendment to approved Revision 2 engineering baseline** (prepared in EBR Prompt 5; accepted by the owner on 2026-12-06 in EBR Prompt 5B, PR #113). The substantive Revision 2 design is unchanged. Frozen-register notice added to §35; §35.4 marked historical; references to documents removed from the active repository made historical references at commit `30073c4` (§1.1, §25.2, §34.2); bench-record paths updated to `docs/historical_bench_testing/` (§15.2, §37.3). No requirement, decision, verification objective, DFR or design content changed |
 
 ---
 

@@ -36,8 +36,7 @@ robot is qualified. The physical checks below are still outstanding.
 
 Sources: `motor_nano/RevB/ROSArduinoBridge/motor_driver.h` and `encoder_driver.h` (HEAD);
 the netlist re-exported with `kicad-cli 10.0.5` from
-`hardware/electrical/motor_interconnect_pcb/RevA/kicad/` (once that directory is in the
-repository; until then, the KiCad project the owner holds outside Git); and the PCB front
+`hardware/electrical/motor_interconnect_pcb/RevA/kicad/` (KiCad source in the repository); and the PCB front
 silkscreen. The silkscreen labels every J7/J8 socket position with its Nano pin name, and
 "MOTOR NANO / USB ^ JETSON" marks socket pin 1 as the USB end. That confirms the header
 orientation assumed below. The board also carries "REQUIRES FIRMWARE: REV B".
@@ -87,8 +86,8 @@ also still to be confirmed physically.
 - The [Motor power isolation rule](#motor-power-isolation-rule) applies unchanged, and RevA
   firmware remains incompatible with PCB RevA.
 
-See `docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md` §8.3 and §9.5 (approved Revision 1) for the
-analysis.
+See `docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md` §8.3 and §9.5 (accepted Revision 2 baseline with the Revision 2.1 administrative amendment; the
+analysis was first approved in Revision 1).
 
 ## Why RevA firmware is unsafe on PCB RevA
 
@@ -191,7 +190,8 @@ READMEs and `docs/md/INSTALLATION_AND_SETUP.md` refer to it.
    document §19.4, DD-01).
 
 The hardware and electrical findings above are incorporated in the approved V2 hardware and
-electrical design (`docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md`, Revision 1). That
+electrical design (`docs/design/BILLIEBOT_V2_HARDWARE_ELECTRICAL_DESIGN.md`, first approved as
+Revision 1; current baseline Revision 2 with the Revision 2.1 administrative amendment). That
 document is the authoritative hardware description; this file remains the firmware-to-board
 compatibility record and the home of the Motor power isolation rule. Approval of the design
 document is not physical verification or commissioning approval: the checks above remain

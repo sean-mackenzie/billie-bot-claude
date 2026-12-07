@@ -11,12 +11,12 @@ records no operational images or audio and does not intervene in her behaviour.
 
 | Area | Status |
 |---|---|
-| V2 engineering design | **Approved** (Revision 2, PRs #61 and #62). Administrative Revision 2.1 proposed in the EBR Prompt 5 pull request, acceptance pending |
+| V2 engineering design | **Accepted baseline**: Revision 2 approved (PRs #61 and #62), with the Revision 2.1 administrative amendment accepted (PR #113). This is the approved *target* design, not implemented capability |
 | CAD-to-ROS baseline | **Accepted** and protected: tag `billiebot-cad-ros-baseline-v1.0.0` → `96348de` |
-| Engineering Baseline Refresh (EBR) | Design, backlog and documentation cleanup done; **formal closeout pending owner acceptance** ([closeout record](docs/engineering_records/BILLIEBOT_V2_EBR_CLOSEOUT.md)) |
+| Engineering Baseline Refresh (EBR) | **Accepted by the owner** (2026-12-06, EBR Prompt 5B): design, backlog and documentation cleanup complete ([closeout record](docs/engineering_records/BILLIEBOT_V2_EBR_CLOSEOUT.md)); designated baseline tag: `billiebot-v2-ebr-baseline-v1.0.0` (on the PR #113 merge commit) |
 | V2 software | **Not implemented.** The code in `billiebot_ws/` is the existing pre-V2 software; V2 changes are tracked as issues |
 | Verification and physical qualification | **Outstanding.** No V2 subsystem is verified or qualified |
-| Commissioning and deployment | **Not started, not authorized.** Governed by the future Integration and Commissioning Plan (#63) |
+| Integration, commissioning and deployment | **Not started, not authorized.** Next phase: the V2 Integration and Commissioning Plan (#63) |
 
 ## System overview
 
