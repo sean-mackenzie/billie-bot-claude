@@ -16,7 +16,8 @@ records no operational images or audio and does not intervene in her behaviour.
 | Engineering Baseline Refresh (EBR) | **Accepted by the owner** (2026-12-06, EBR Prompt 5B): design, backlog and documentation cleanup complete ([closeout record](docs/engineering_records/BILLIEBOT_V2_EBR_CLOSEOUT.md)); designated baseline tag: `billiebot-v2-ebr-baseline-v1.0.0` (on the PR #113 merge commit) |
 | V2 software | **Not implemented.** The code in `billiebot_ws/` is the existing pre-V2 software; V2 changes are tracked as issues |
 | Verification and physical qualification | **Outstanding.** No V2 subsystem is verified or qualified |
-| Integration, commissioning and deployment | **Not started, not authorized.** Next phase: the V2 Integration and Commissioning Plan (#63) |
+| Integration and Commissioning Plan | **Approved**: [Revision 2](docs/design/BILLIEBOT_V2_INTEGRATION_COMMISSIONING_PLAN.md) (2026-12-07, PR #114, issue #63). It governs execution sequencing, commissioning gates and activity authorization |
+| Integration, commissioning and deployment | **Not started.** Each implementation assignment and each physical activity needs its own owner authorization under the approved plan |
 
 ## System overview
 
@@ -43,7 +44,7 @@ accepted_calibration > nominal`).
 | [System and Software Design](docs/design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md) | Target requirements, architecture, interfaces and verification criteria |
 | Accepted CAD baseline and engineering assets ([`hardware/`](hardware/geometry/README.md)) | Nominal geometry and detailed physical design artifacts |
 | [GitHub Issues](https://github.com/sean-mackenzie/billie-bot-claude/issues) | Current remaining work, dependencies, implementation status and verification evidence |
-| Future Integration and Commissioning Plan (#63) | Authorized execution sequence, procedures and commissioning gates |
+| [Integration and Commissioning Plan](docs/design/BILLIEBOT_V2_INTEGRATION_COMMISSIONING_PLAN.md) (Revision 2, approved) | Execution sequence, commissioning gates, activity authorization and procedure frameworks |
 | Source code and firmware | Actual implemented behavior |
 | Test and qualification records | Demonstrated performance and qualification evidence |
 | [Historical bench records](docs/historical_bench_testing/README.md) | Configuration-limited historical engineering evidence |
@@ -108,8 +109,10 @@ tools/onshape/.venv/bin/python tools/validation/cad_baseline_guard.py --base-ref
 
 ## Safety and commissioning
 
-Powered commissioning, physical testing and operational qualification require the approved physical
-prerequisites (HW §19.4, DD-01) and the future Integration and Commissioning Plan (#63). Software
+Powered commissioning, physical testing and operational qualification follow the approved
+[Integration and Commissioning Plan](docs/design/BILLIEBOT_V2_INTEGRATION_COMMISSIONING_PLAN.md) and the physical prerequisites of HW §19.4 (DD-01),
+and each physical activity needs its own owner authorization. Approval of the plan qualifies no
+hardware and authorizes no activity by itself. Software
 stopping does not isolate motor power. The
 [Motor power isolation rule](firmware/README.md#motor-power-isolation-rule) applies to any work on
 the hardware. No operational mode is authorized without an owner-accepted physical qualification
@@ -126,7 +129,9 @@ commissioning procedures.
 
 ## Next engineering phase
 
-The V2 Integration and Commissioning Plan, issue #63.
+Execution under the approved [Integration and Commissioning Plan](docs/design/BILLIEBOT_V2_INTEGRATION_COMMISSIONING_PLAN.md) (§21): PREP-A (Campaign A
+procedure preparation), then INC-1, INC-2, GOV-A and INC-3 onward, each as a separately authorized
+assignment.
 
 ## License
 
