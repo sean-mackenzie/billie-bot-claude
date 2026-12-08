@@ -11,7 +11,7 @@ others; `AGENTS.md` points here). Keep them short; the sources below hold the en
 | [System and Software Design](docs/design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md) | Target requirements, architecture, interfaces and verification criteria |
 | Accepted CAD baseline and engineering assets (`hardware/`, tag `billiebot-cad-ros-baseline-v1.0.0`) | Nominal geometry and detailed physical design artifacts |
 | [GitHub Issues](https://github.com/sean-mackenzie/billie-bot-claude/issues) | Current remaining work, dependencies, implementation status and verification evidence |
-| Future Integration and Commissioning Plan (#63) | Authorized execution sequence, procedures and commissioning gates |
+| [Integration and Commissioning Plan](docs/design/BILLIEBOT_V2_INTEGRATION_COMMISSIONING_PLAN.md) (Revision 2, approved) | Execution sequencing, commissioning gates, activity authorization and procedure frameworks |
 | Source code and firmware | Actual implemented behavior |
 | Test and qualification records | Demonstrated performance and qualification evidence |
 | Historical bench records (`docs/historical_bench_testing/`) | Configuration-limited historical engineering evidence |
@@ -29,9 +29,10 @@ others; `AGENTS.md` points here). Keep them short; the sources below hold the en
 - GitHub Issues (milestone *V2 MVP*) is the only active backlog. Do not create another tracker,
   register or progress table in the repository. SW §35 is a frozen historical register: do not
   update it.
-- Work on one explicitly authorized engineering assignment at a time. An assignment may encompass
-  multiple related GitHub Issues when justified by engineering dependencies and the approved
-  Integration and Commissioning Plan. Submit changes through a pull request for owner acceptance.
+- Work on one explicitly authorized engineering assignment at a time; each Claude Code
+  implementation assignment needs its own owner authorization. Follow the assignment order and
+  increments of the approved Integration and Commissioning Plan (ICP §6.4, §21). An assignment may
+  encompass multiple related GitHub Issues when justified by engineering dependencies and the ICP. Submit changes through a pull request for owner acceptance.
   Merge only when explicitly authorized by the owner. Grouped issues keep their own acceptance
   criteria and verification evidence; they are not interchangeable.
 - Each issue names its requirements (`V2-…`), verification objectives (`SVO-…`), hardware obligations
@@ -57,8 +58,10 @@ others; `AGENTS.md` points here). Keep them short; the sources below hold the en
 ## Physical work boundaries
 
 - Never energize hardware, flash firmware, drive motors, deploy to the Jetson or Pi, or run a
-  commissioning step unless the owner authorizes that specific activity. Commissioning follows the
-  future Integration and Commissioning Plan (#63) and the prerequisites of HW §19.4 (DD-01).
+  commissioning step unless the owner authorizes that specific activity, separately from any
+  implementation assignment. Commissioning follows the approved Integration and Commissioning Plan
+  (campaigns, ladder ICP §12.2, hold points ICP §7.5) and the prerequisites of HW §19.4 (DD-01).
+  Approval of the ICP qualifies no hardware and authorizes no activity by itself.
 - Software stopping is not motor-power isolation; there is no motor-power feedback; the master switch
   is not a qualified emergency stop. Follow the
   [Motor power isolation rule](firmware/README.md#motor-power-isolation-rule).

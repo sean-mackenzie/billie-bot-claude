@@ -1,27 +1,34 @@
 # BillieBot V2 Integration and Commissioning Plan
 
-**Revision 1 — Draft for Owner Acceptance**
+**Revision 2 — Approved**
 
 | Item | Value |
 |---|---|
 | Document | BillieBot V2 Integration and Commissioning Plan (ICP) |
-| Status | **Revision 1 — Draft for Owner Acceptance. Not approved. Not effective.** |
+| Status | **Revision 2 — Approved** by the owner on 2026-12-07 (ICP Prompt 1C). Effective upon the authorized merge of PR [#114](https://github.com/sean-mackenzie/billie-bot-claude/pull/114) into `main` |
 | Date | 2026-12-07 |
-| Governing issue | [#63](https://github.com/sean-mackenzie/billie-bot-claude/issues/63) (remains open until owner acceptance and merge) |
-| Prepared under | ICP Prompt 1 (Revision 0) and ICP Prompt 1B (Revision 1): planning only; no implementation, no physical activity |
+| Governing issue and PR | [#63](https://github.com/sean-mackenzie/billie-bot-claude/issues/63); PR [#114](https://github.com/sean-mackenzie/billie-bot-claude/pull/114) |
+| Prepared under | ICP Prompt 1 (Revision 0), ICP Prompt 1B (Revision 1) and ICP Prompt 1C (Revision 2, final corrections and approval): planning only; no implementation, no physical activity |
 | Baseline | `main` at `270dfc4`; tag `billiebot-v2-ebr-baseline-v1.0.0`; CAD tag `billiebot-cad-ros-baseline-v1.0.0`; CAD protection mode `ebr-strict` (§3) |
 
 ---
 
 ## 1. Document control and approval status
 
-**1.1 Status.** This is a draft for owner acceptance. It becomes effective only when the owner
-records acceptance and the pull request is merged (#63 acceptance criteria). Until then the EBR
-baseline stands unchanged and nothing in this document may be executed.
+**1.1 Status.** Revision 2 is approved by the owner (2026-12-07). The approval was supplied
+through ICP Prompt 1C, conditional on correcting ICP-F01 to ICP-F03, allocating ICP-F04 and passing
+the pre-merge verification. The plan becomes effective upon the authorized merge of PR #114 into
+`main` and is then the governing V2 execution plan (#63 acceptance criteria).
 
-**1.2 What acceptance of this plan does and does not do.**
+Approval establishes the execution plan. It does **not** establish hardware safety qualification,
+accepted calibration, instrument suitability, an accepted PQR or an authorized operational mode,
+and it does not authorize anyone to energize, flash, modify, deploy to or test hardware. Every
+implementation assignment and every physical activity still needs its own owner authorization
+(§12.1).
 
-| Acceptance of the ICP establishes | Acceptance of the ICP does **not** establish |
+**1.2 What approval of this plan does and does not do.**
+
+| Approval of the ICP establishes | Approval of the ICP does **not** establish |
 |---|---|
 | The work-package structure, increment sequence, campaigns, gates and procedure frameworks | Authorization of any implementation assignment (each is authorized separately) |
 | The planning basis for the DD-01 motor-safety route (§10) | Authorization of any hardware change, purchase, inspection, energization, flashing, deployment or test |
@@ -41,8 +48,9 @@ register and none is to be updated to record progress.
 |---|---|---|
 | 0 | 2026-12-06 | Initial draft for owner review (ICP Prompt 1) |
 | 1 | 2026-12-07 | Targeted revision (ICP Prompt 1B): owner decisions OD-01 to OD-06 recorded as approved planning decisions; independent review findings ICP-R01 to ICP-R07 resolved; owner equipment inventory and the measurement, calibration and automated-analysis strategy incorporated. Work packages, issue allocation, increments, campaigns, checkpoints and the two-lane strategy of Revision 0 are retained |
+| 2 | 2026-12-07 | **Approved** (ICP Prompt 1C). Final corrections: ICP-F01 (zero command `m 0 0` distinguished from non-zero `m`), ICP-F02 (progressive staging of commissioning-only PQR entries), ICP-F03 (stand-restricted bootstrap of operational restart-prevention evidence). ICP-F04 (instrumentation methodology) allocated as execution-stage procedure requirements. Owner approval supplied through ICP Prompt 1C on 2026-12-07; governing issue #63, PR #114; effective upon the authorized merge into `main` |
 
-Where Revision 1 resolves each review finding:
+Where Revisions 1 and 2 resolve each review finding:
 
 | Finding | Subject | Principal sections |
 |---|---|---|
@@ -54,6 +62,10 @@ Where Revision 1 resolves each review finding:
 | ICP-R06 | MVP acceptance: pass, fail, interim restriction and completion kept apart; F3 within the MVP | §17.4, §19 |
 | ICP-R07 | Build integrity across increments; physical characterization no longer gates offline increments | §6.4, §6.5, §7.2 |
 | Equipment | Inventory, allocation, instrument readiness, uncertainty, automated analysis | §12.8, CA-5, §20.2 |
+| ICP-F01 | Zero command `m 0 0` versus non-zero `m` | §6.4, §7.4 (c), §10.7, §10.9, §12.1, L-13, CB-5, CB-6, §17.2 |
+| ICP-F02 | Progressive staging of commissioning-only PQR entries | §7.4 (g), §12.1, CB-4, §17.2 |
+| ICP-F03 | Operational restart-prevention bootstrap: stand-restricted v1 before floor | §7.5, §10.7, §10.8, L-10V, L-17, CC-2, §17.2 |
+| ICP-F04 | Instrumentation methodology, allocated to PREP-A, CA-5 and procedure preparation | §10.5, §10.6, CB-3, §12.8 |
 
 **1.5 Identifiers used in this plan.** These label plan elements; they are not requirements and
 not backlog items.
@@ -102,7 +114,7 @@ designs; reopening the EBR; the deferred refinements #107–#111 (§19.4); a sec
 | HW and SW designs (Revision 2 with the Revision 2.1 administrative amendment) | Requirements, architecture, interfaces, analyses, verification criteria |
 | Accepted CAD baseline (`hardware/`, CAD tag) | Nominal geometry |
 | GitHub Issues, milestone *V2 MVP* | Remaining work, acceptance criteria, status, evidence links |
-| **This plan, once accepted** | Execution sequence, campaign structure, procedure frameworks, authorization and evidence formats, commissioning gates |
+| **This plan (approved)** | Execution sequence, campaign structure, procedure frameworks, authorization and evidence formats, commissioning gates |
 | Source code and firmware | Implemented behaviour |
 | Test and qualification records | Demonstrated behaviour |
 | Historical bench records | Configuration-limited historical evidence only (§18.6) |
@@ -309,7 +321,7 @@ PR acceptance.
 | WP-04 | State estimation, navigation chain, routes and dog-aware motion constraints | #9, #11, #74, #75, #76 | Supervisor and lease; estimator output; GOV-A | E1, E2, E3 | GOV-A | Route and zone definition for the home |
 | WP-05 | Operator interaction, mission management and reports | #8, #51, #85, #86, #87, #92, #93 | Supervisor, routes, estimator, record store | E1, E2, E3 | — | Console usability feedback |
 | WP-06 | Safe hardware, identified firmware, verified wiring and subsystem characterization | #45, #52, #53, #64, #65, #66, #67, #68, #69, #70 | Approved ICP; activity authorization per activity; D1 for device-commanding work | E5 (and E1/E2 for #66) | H-1 to H-5 | Performs every activity; accepts results and calibration |
-| WP-07 | Subsystem capability and integrated behaviour evidenced on the robot | #57, #80, #81, #99, #105 | D1 (E5 parts), D2 and PQR v1/v2 (E6 parts) | E5, E6; E7 for one objective of #105 | H-7, H-8 | Performs and supervises; accepts PQR versions |
+| WP-07 | Subsystem capability and integrated behaviour evidenced on the robot | #57, #80, #81, #99, #105 | D1 (E5 parts), D2 and PQR v1/v2 (E6 parts) | E5, E6; E7 for one objective of #105 | H-7, H-7F, H-8 | Performs and supervises; accepts PQR versions |
 | WP-08 | Restricted operational qualification and MV-01 | #106 | E3: INC-13. Physical: Campaign C evidence, PQR v3, D3 | E1, E3, E6, E7 | H-9, H-10 | Accepts PQR v3; supervises MV-01; records the disposition |
 
 Common to every work package:
@@ -346,8 +358,8 @@ Each grouped issue keeps its own acceptance criteria and evidence.
 | **GOV-A** | CAD governance transition | — | `enforced_mode: phase-minus-1` under the procedure of §9.4, in its own authorized assignment | — | Tier 2 edits |
 | INC-3 | Base drivers and kinematics | #71, #43, #72 | Protocol and parser libraries; `motor_nano_driver`; `sensor_nano_driver`; `diff_drive`. The motor driver refuses non-zero commands without a valid lease and PQR qualification, which do not yet exist, and no profile manifest includes it (§6.5) | E1, E2 (protocol, parser and driver-state objectives) | Safety core; battery; commissioning tools |
 | INC-4 | Safety core | #88, #89, #73 | `safety_supervisor`, `motion_arbiter`, lease and envelopes, base status and motion-consistency faults; E2 evidence of the lease chain end to end | E1, E2 | PQR, operator, navigation, mission |
-| INC-5 | Battery, faults and PQR enforcement | #44, #90, #91 | `battery_monitor`; fault classes and latching; PQR schema, resolver match, condition C6 (the PQR file is not an input of the configuration identity it is matched against, §17.8); activity-authorization check; E2 evidence of every PQR refusal path | E1, E2 | Commissioning tools; PQR v0 |
-| INC-6 | Host package split, profile manifests, device rules, base commissioning tools | #97; #103 (framework, Motor Nano and Sensor Nano tools); #66 (IG-105); #82 (profile exclusions) | `bringup_jetson`, `bringup_pi`; six manifests with closures; device rules by port path and advisory lock; `sensor_tests_jetson` base tools with evidence output; Motor Nano tool stop semantics and re-arm confirmation (§10.7) | E1, E2 | **D1a**; CB-2 to CB-7 |
+| INC-5 | Battery, faults and PQR enforcement | #44, #90, #91 | `battery_monitor`; fault classes and latching; PQR schema, resolver match, condition C6 (the PQR file is not an input of the configuration identity it is matched against, §17.8); activity-authorization check with distinct zero (`m 0 0`) and non-zero `m` permissions; E2 evidence of every PQR refusal path | E1, E2 | Commissioning tools; PQR v0 |
+| INC-6 | Host package split, profile manifests, device rules, base commissioning tools | #97; #103 (framework, Motor Nano and Sensor Nano tools); #66 (IG-105); #82 (profile exclusions) | `bringup_jetson`, `bringup_pi`; six manifests with closures; device rules by port path and advisory lock; `sensor_tests_jetson` base tools with evidence output; Motor Nano tool stop semantics and re-arm confirmation (§10.7); the tool issues exactly the authorized zero command and refuses every non-zero `m` unless its entry and the PQR VO-06 qualification permit it (§12.1) | E1, E2 | **D1a**; CB-2 to CB-7 |
 | INC-7 | Records, readiness and time | #13, #100, #101 (offline part) | `billiebot_reporting` store, forwarder and spool; node status and start-up readiness; degraded-operation handling; clock-offset measurement and freshness checks | E1, E2 | Perception, mission outcomes, reports |
 | INC-8 | Perception back-ends and perception commissioning tools | #77, #78, #79; #103 (RGB-D, lidar, thermal and audio tools with explicit capture) | `perception_rgbd`, `perception_thermal`, acoustic monitor; `sensor_tests_pi`; capture manifests | E1, E2, E4 | **D1b**; CB-8 to CB-10; data collection |
 | INC-9 | Dog-state estimation and fusion | #83, #84 | `dog_state_estimator` on the Jetson; fusion, tracking, motion classification; replay harness cases on synthetic and historical data (labelled-data E4 evidence follows collection, §8.6) | E1, E2, E4 | Proximity hold; mission |
@@ -409,7 +421,7 @@ consistent:
 | Protocol, parser and driver-state objectives against the simulators | INC-3 |
 | Lease gating end to end; supervisor transitions; arbitration; motion-consistency faults | INC-4 |
 | PQR refusal paths (SVO-SAF-022, -023, SVO-MOB-016, SVO-PWR-013); battery policy; fault latching | INC-5 |
-| Profile isolation, device rules, tool refusal without authorization | INC-6 |
+| Profile isolation, device rules, tool refusal without authorization; zero versus non-zero `m` permission in the Motor Nano tool | INC-6 |
 | Complete fault-injection suite; simulated MV-01 | INC-13 |
 
 ---
@@ -456,7 +468,7 @@ parameters afterwards (§14) and are re-verified by regression (§16.4, §17.8).
 
 ```mermaid
 flowchart TB
-  P0["ICP accepted (#63)"]
+  P0["ICP approved (#63)"]
 
   subgraph SW["Offline software lane (development container, E1–E4)"]
     direction TB
@@ -608,11 +620,13 @@ Resolution: progressive PQR versions, each authorizing only what the evidence ex
 moment supports, with explicit entry criteria (§17.2). Approved by the owner as **OD-01**.
 
 **(c) VO-06, internal feedback polarity and the first closed-loop command.** VO-06 includes
-"negative-feedback behaviour" and is required before any closed-loop `m` command. The PID loop runs
+"negative-feedback behaviour" and is required before any non-zero `m` command (V2-MOB-016). The
+zero command `m 0 0` (zero output, controller-state reset) is not a motion command and is permitted
+wherever an entry lists it (§12.1). The PID loop runs
 inside the Motor Nano; whether it is negative depends on the physical pairing and signs of each
 firmware motor channel and its encoder channel, not on any host-side value. It is established
 from open-loop `o` commands and encoder reads alone (§10.9) in CB-5. If it is positive, closed-loop
-commands stay prohibited until a separately authorized hardware or firmware correction is made and
+commands (non-zero `m`) stay prohibited until a separately authorized hardware or firmware correction is made and
 the open-loop determination is repeated; host-side sign calibration is never used to "fix" it. The
 first `m` command is a later, separately authorized step (CB-6).
 
@@ -642,10 +656,13 @@ that each relies only on what is already verified: input states first with the m
 then with motor power present and no command, then F1, then open-loop bursts. Activities after
 CB-5 rely on the accepted verification (L-10V, L-11).
 
-**(g) Early commissioning entries independent of motor safety.** CB-2, CB-3 and CB-4 command no
-motor and run with the motor branch open. Their PQR v0 entries form the first v0 version, accepted
-once D1a and their own preconditions exist (§17.2); they do not wait for DD-01 installation or any
-motor-safety verification.
+**(g) Staged commissioning-only entries.** CB-2 and CB-3 command no motor and run with the motor
+branch open. Their PQR v0 entries form the first v0 version, accepted once D1a and their own
+preconditions exist; they do not wait for DD-01 installation or any motor-safety verification.
+CB-4 runs on the battery and depends on the CB-3 partial-power evaluation, so its entry follows in a
+later v0 version (or is staged in its authorization) once L-4b and L-8 are accepted. Later entries
+follow the same rule (§12.1, §17.2); no activity becomes executable because another one is
+authorized in the same version.
 
 **(h) Release identity and PQR acceptance.** The PQR must name the configuration it applies to
 before acceptance, yet the release that carries the accepted PQR is a later commit. Resolution:
@@ -662,10 +679,11 @@ No inconsistency was found that needs a change to an issue or a design.
 | H-1 | Review of Campaign A findings: VO-14 and VO-15 conclusions; any replacement need | Any powered activity through the distribution components, from any source (L-4a, L-5); for the fuse's DC interrupting capability, any battery-powered activity (L-4b) |
 | H-2 | DD-01 design record accepted: F1, F2, restart prevention, F3 candidate for each stop operating configuration (OC-B, OC-F), preliminary component suitability, branch protection, measurement insertion points | Procurement and installation (CA-4) |
 | H-3 | DD-01 installation verified unpowered (at least the OC-B elements); CA-5 readiness of the supply and instruments used; PQR v0 version with the CB-5 entry | First energization of the motor branch (CB-5) |
-| H-4 | F1 and F2 verified; restart prevention verified for open-loop commands; VO-06 accepted, including internal negative feedback on both channels; open-loop current within preliminary suitability; PQR v0 version with the CB-6 entry | First closed-loop command (CB-6) |
+| H-4 | F1 and F2 verified; restart prevention verified for open-loop commands; VO-06 accepted, including internal negative feedback on both channels; open-loop current within preliminary suitability; PQR v0 version with the CB-6 entry | First non-zero `m` command (CB-6) |
 | H-5 | VO-09 complete and DD-01 component suitability confirmed at measured load; battery calibration and policy thresholds accepted; drive characterization (VO-07, SC-03, SC-04) accepted; F3 qualified for the restricted, supervised envelope in OC-B and OC-F (OD-03) | PQR v1 |
 | H-6 | OD-06 retention conditions verified at the INC-6 review: superseded protected launch files outside every V2 manifest; V2 entry points include the protected description launch | Merge of INC-6 |
-| H-7 | PQR v1 accepted (`MANUAL`; first version limited to the stand) | CC-2 |
+| H-7 | First PQR v1 version accepted (`MANUAL`, restricted to PC-4 and OC-B: stage B of §17.2) | CC-2 step 1 |
+| H-7F | Operational-profile restart-prevention evidence from CC-2 step 1 accepted; PQR v1 version adding floor operation (OC-F) accepted (stage C of §17.2) | CC-2 floor steps |
 | H-8 | PQR v2 accepted (`MISSION`, verification conditions) | CC-3 |
 | H-9 | PQR v3 accepted after the §17.8 evidence review | CD-2 |
 | H-10 | Owner operational validation disposition | MVP acceptance |
@@ -921,9 +939,9 @@ The CI workflow passes `--base-ref` only on `pull_request` events. A manually di
 branch evaluates no base reference, so it can produce a passing `guard` result that did not
 evaluate `GOV-01`. Whether such a run can satisfy the required check for a pull request was not
 tested (testing it would be an attempt to bypass the control). Disposition (OD-06): the workflow
-is tightened inside the first future assignment that is authorized to change CI workflows
-(expected INC-1, if its authorization names this item); no standalone assignment is created for
-it, and nothing is changed by this plan.
+is tightened, narrowly, inside INC-1, whose authorization is to cover it explicitly together with
+the new ROS build and test job; no standalone assignment is created for it, and nothing is changed
+by this plan.
 
 ---
 
@@ -1044,7 +1062,7 @@ elements before CB-7).
 | Function | Method (finalized in the CB-5, CB-6 and CB-7 procedures) | Evidence |
 |---|---|---|
 | F1 | With both computers and both Nanos powered: open each stop actuator in turn; measure TP1 decay on the oscilloscope; attempt an authorized open-loop command and observe no branch current; restore by the re-arm sequence (§10.7) and observe restoration. Repeat with motors running at the authorized maximum | Voltage and current records; tool command log |
-| F2 | Wheels off the floor, laboratory supply. For each state — logic supply absent with motor supply present, Nano power-up and power-down, reset by port open, manual reset, bootloader interval, USB removal, enumeration and return, host shutdown — first with the motor branch open, then with it closed and no command: the oscilloscope records the actual voltage of each of IN1–IN4, ENA/ENB, `+5V_LOGIC` and TP1 across the transition; the logic analyser records IN1–IN4, reset and the serial lines simultaneously for timing; branch current is recorded; each state is repeated over a number of trials fixed in the procedure. An absence of wheel motion or current alone is **not** accepted as evidence of defined input states | Per-state table of levels, durations and currents; captures; no input above the device's low-level maximum, no current, no motion |
+| F2 | Wheels off the floor, laboratory supply. For each state — logic supply absent with motor supply present, Nano power-up and power-down, reset by port open, manual reset, bootloader interval, USB removal, enumeration and return, host shutdown — first with the motor branch open, then with it closed and no command: the oscilloscope records the actual voltage of each of IN1–IN4, ENA/ENB, `+5V_LOGIC` and TP1 across the transition (the logic analyser's input range, threshold and loading verified first, §12.8.4); the logic analyser records IN1–IN4, reset and the serial lines simultaneously for timing; branch current is recorded; each state is repeated over a number of trials fixed in the procedure. An absence of wheel motion or current alone is **not** accepted as evidence of defined input states | Per-state table of levels, durations and currents; captures; IN1–IN4 at or below the device's low-level maximum; ENA/ENB at the state the bridge configuration and the accepted DD-01 design define (asserted, as jumpered, unless the design changes them — they are not required to be low); no current, no motion |
 | RP | §10.7 scenarios, with the logic analyser on IN1–IN4 while motor power is absent, before and during restoration | Per-scenario captures; serial and tool logs |
 | F3 | Each stop actuator operated while the firmware continues to receive run commands and, separately, with the serial link removed: motors stop. Stopping time and distance from envelope speed on the floor (CB-7). Electrical suitability against measured current (stage 5). Accessibility per configuration (§10.8). RP evidence. Applicable operating restrictions stated | Qualification record accepted by the owner, stating the configurations and envelope for which it is qualified |
 
@@ -1062,7 +1080,7 @@ none is assumed.
 | Scope | Initial integrated power-up and CB-0 (if not on the computers' own adapters); CB-2; CB-3 (voltage points across the range; partial-power evaluation); CB-5 (all); CB-6 part 1 (first closed-loop commands, counts per revolution, initial step responses) |
 | Electrical configuration | Supply connected de-energized at the battery connection point, feeding the master switch, fuse and distribution (PC-2). Voltage within the pack range; OVP set just above the test voltage; current limit set, per procedure, to the lowest value that permits the activity, from the idle consumption measured at the start of the session |
 | Range and capacity | CA-5 confirms, into test loads: output at the test voltages and the expected total current (computers plus the limited motor current) without foldback; constant-current transition and recovery; OVP behaviour; read-back against the UT61E+ |
-| Current-limit transient | The set limit does not bound instantaneous current: output capacitance and the regulation loop let a transient exceed it. The branch fuse and preliminary suitability (stage 1) cover the transient; the first closures of the motor branch are recorded on the oscilloscope through the ACS724 |
+| Current-limit transient | The set limit does not bound instantaneous current: output capacitance and the regulation loop let a transient exceed it. Neither the limit, the OVP setting nor the branch fuse is assumed to bound every short transient: the procedure and the DD-01 design record consider output capacitance, stored energy, current-limit response, fuse time-current behaviour, semiconductor transient limits, reverse current and regeneration, and the suitability of the protected test configuration is established before it is relied on (stage 1). The first closures of the motor branch are recorded on the oscilloscope through the ACS724 |
 | Reverse current and regeneration | Not assumed absorbable. A decelerating or back-driven motor returns energy to the bus through the bridge diodes and, with no sink, raises the bus voltage. The procedure assesses the energy at the planned speeds (wheels off the floor, low inertia), records bus voltage during decelerations, and adds a bleed load or clamp under the procedure if the assessment shows a risk. An OVP trip is an abort, not a protection relied on. A zero command brakes the motors (HF-04), dissipating in the windings |
 | Stored energy | The supply's output capacitance adds to PCB C5 and module C1; it is included in the discharge step before PC-0 |
 | Distribution and connection | L-4a and L-5 apply: fuse, holder, switch, terminals, conductors and connectors carry the current whatever the source. Supply leads and the connection point are rated for the current limit and the transient (L-5S); connections are made de-energized |
@@ -1119,7 +1137,8 @@ instruction or a latching actuator is not, by itself, accepted as restart preven
 
 1. The cause is identified and removed; the area is clear.
 2. The command source is stopped and has cleared the firmware state: in the commissioning profile
-   the tool is stopped and its log shows `m 0 0` acknowledged; in the operational profile the
+   the tool is stopped and its log shows `m 0 0` acknowledged (the zero command, permitted in
+   every Motor Nano tool entry from CB-5 on; a software state, never isolation); in the operational profile the
    console shows mode `MONITORING` or `FAULT_LATCHED`, no lease, driver `INHIBITED` and "zero
    command acknowledged" (the distinct states of SW §23.5).
 3. If step 2 cannot be confirmed, or the software path is suspected of having caused the stop: shut
@@ -1146,14 +1165,21 @@ in a configuration for which F3 is not qualified (L-17).
 
 | Configuration | Physical configurations and activities | Stop actuators | Accessibility condition |
 |---|---|---|---|
-| **OC-B Bench** | PC-2 and PC-4: CB-5, CB-6, CC-2 step 1 | Robot-mounted actuator (switch A) | Robot secured on the stand, wheels off the floor; operator at the robot within reach of the actuator without reaching over or near rotating wheels; position checked in CA-4 |
-| **OC-F Floor** | PC-5 and PC-6: CB-7, CC-2 floor steps, CC-3, CD-2 | Operator-held stop station acting on the motor branch independently of software (planning basis: a B element on a light, low-current cable), plus the robot-mounted actuator | The stop is in the operator's hand at the supervision position. The cable or link neither crosses nor constrains a route unless the PQR restricts routes accordingly; cable management and maximum separation become PQR restrictions |
+| **OC-B Bench** | PC-2 and PC-4: CB-5, CB-6, CC-2 step 1 (stage B of §17.2) | Robot-mounted actuator (switch A) | Robot secured on the stand, wheels off the floor; operator at the robot within reach of the actuator without reaching over or near rotating wheels; position checked in CA-4 |
+| **OC-F Floor** | PC-5 and PC-6: CB-7, CC-2 floor steps, CC-3, CD-2 | Operator-held stop station acting on the motor branch independently of software (planning basis: a B element on a light, low-current cable), plus the robot-mounted actuator | The stop is in the operator's hand at the supervision position. The cable or link neither crosses nor constrains a route unless the PQR restricts routes accordingly; cable management and maximum separation become PQR restrictions. The DD-01 design record addresses cable routing, management and permitted separation so that the cable introduces no unacceptable entanglement, trip, snagging or navigation hazard |
 
 A robot-mounted actuator alone is accepted for OC-F only if the design record shows that, for the
 authorized envelope and routes, it is reachable from a position outside the robot's path without
 following the robot. A wireless stop (Alternative I) is considered only if it opens the motor
 branch on loss of signal and is qualified as such. If no OC-F arrangement is accepted at H-2, no
 floor motion is authorized.
+
+**Operational-profile bootstrap (ICP-F03).** Restart prevention in the operational profile can only
+be shown under a PQR that authorizes `MANUAL`. It is therefore collected in CC-2 step 1 under the
+first, stand-restricted v1 version (PC-4, OC-B, robot secured, driven wheels off the floor), which
+relies on the independently established protection: F1, F2, commissioning-profile restart
+prevention, the OC-B actuator and the stand. That evidence is accepted before any v1 version
+permits floor operation (§17.2, H-7F).
 
 ### 10.9 Motor Nano internal feedback polarity (ICP-R02)
 
@@ -1176,8 +1202,9 @@ Accepted host-side sign calibration never makes an internally unstable controlle
 
 **If CB-5 shows positive feedback or a split pairing on either channel:**
 
-1. Non-zero closed-loop commands stay prohibited: no PQR entry permits `m`, and the driver refuses
-   it (V2-MOB-016).
+1. Non-zero closed-loop commands stay prohibited, with or without motor power: no PQR entry permits
+   non-zero `m`, and the tool and the driver refuse it (V2-MOB-016). The zero command `m 0 0`
+   remains permitted for stopping and controller-state reset.
 2. The correction is determined: harness (preferred where it restores the pairing and sign without
    firmware change) or a localized RevB correction where a harness change is not appropriate.
 3. The correction is separately authorized by the owner (hardware change, or flashing under OD-04).
@@ -1258,7 +1285,7 @@ Eight events are distinct. None implies another.
 
 | # | Event | Record | Who |
 |---|---|---|---|
-| 1 | Acceptance of the ICP | Owner acceptance on #63 | Owner |
+| 1 | Approval of the ICP | Owner approval (Revision 2, ICP Prompt 1C), recorded on PR #114 and #63 | Owner |
 | 2 | Authorization of a physical inspection | Activity authorization record (AAR) | Owner |
 | 3 | Authorization of an electrical or hardware modification | AAR referring to the accepted design record | Owner |
 | 4 | Authorization of a commissioning activity | AAR | Owner |
@@ -1297,9 +1324,19 @@ procedure supplies everything except the owner's decision.
 - Operational and commissioning profiles are never run together; the advisory device lock enforces
   it (V2-DEP-008).
 - An activity authorization grants no operational mode and satisfies no DD-01 prerequisite.
-- The PQR v0 entries that command no motor (CB-2, CB-3, CB-4) form the first v0 version and are
-  accepted once D1a and their own preconditions exist; their authorization never waits for DD-01
-  installation or motor-safety verification (§7.4 g, §17.2).
+- **Zero and non-zero `m` are distinct permissions** (ICP-F01). `m 0 0` sets zero output and
+  resets the firmware controller state (§10.7); it is listed in every Motor Nano tool entry from
+  CB-5 on, so that the tool can establish a safe controller state. It is a software stop, never
+  isolation. Non-zero `m` is listed only after VO-06, including internal negative feedback, is
+  accepted (L-13, H-4); until then the tool and the driver refuse it, with or without motor power
+  (V2-MOB-016).
+- **Commissioning-only PQR entries are staged** (ICP-F02). Each entry is added to a v0 version when
+  its own entry evidence exists: CB-2 and CB-3 first (after D1a; independent of DD-01); CB-4 after
+  the battery prerequisites, including the CB-3 partial-power evaluation (L-4b, L-8); CB-5, CB-6
+  and CB-7 at their hold points; CB-8 to CB-10 after D1b and their own prerequisites. An activity
+  whose entry conditions are not established is not executable because another activity is
+  authorized in the same version: each entry states its own preconditions, and the activity's
+  authorization record confirms them (§7.4 g, §17.2).
 
 ### 12.2 Physical safety prerequisite ladder
 
@@ -1321,16 +1358,16 @@ needs it, and no row requires evidence that only a later activity produces (§7.
 | L-8 | Sensor Nano partial-power behaviour evaluated | VO-24 (evaluation) | CB-3 step 1, on the supply or on the Sensor Nano assembly alone | **Every integrated battery-powered session** (PC-3 to PC-6 on battery): each exposes these conditions at power-up. CB-0 to CB-3 therefore run in PC-1, PC-2 or on the computers' own adapters until the evaluation is accepted |
 | L-9 | Sensor Nano sequencing or protection arrangement justified | VO-24 (arrangement) | CB-3, owner acceptance | Relying on the measurement in those conditions: battery policy, PQR v1 |
 | L-10 | Independent motor-power isolation installed and verified unpowered (F1) | DD-01; VO-29 | CA-4 | The first closure of the motor branch (the CB-5 bootstrap, §7.4 f) |
-| L-10V | F1 verified powered for each stop actuator in the configuration used; restart prevention verified for the command types the activity uses | DD-01; VO-29; §10.7 | CB-5 (open loop, OC-B), CB-6 step 1 (closed loop), CC-2 step 1 (operational profile); OC-F elements before CB-7 | Every motor activity after the verifying step; floor motion only with the OC-F arrangement verified |
+| L-10V | F1 verified powered for each stop actuator in the configuration used; restart prevention verified for the command types the activity uses | DD-01; VO-29; §10.7 | CB-5 (open loop, OC-B), CB-6 step 1 (closed loop); OC-F elements before CB-7; operational profile in CC-2 step 1, collected under the stand-restricted v1 version | Every motor activity after the verifying step; floor motion only with the OC-F arrangement verified. The operational-profile evidence gates floor operation in the operational profile (H-7F), not the stand-restricted activity that collects it |
 | L-11 | Defined start-up and reset states verified (F2), with oscilloscope and logic-analyser evidence | DD-01; VO-29 | CB-5 (first steps, before any motor command) | Every motor command |
 | L-12 | `+5V_LOGIC` measured at TP2 | VO-19 | CB-2 (first measurement, motor branch open), repeated in CB-4 (load scenarios) and CB-6 (running) | Powered motor operation: CB-5 onward |
-| L-13 | Wheel identity, direction, encoder identity and sign, and internal negative feedback per firmware channel, with the corrected harness | VO-06; DD-01; §10.9 | CB-5, accepted at H-4 and recorded in the PQR | **Any closed-loop `m` command**, with or without motor power: CB-6 onward. Enforced in software (V2-MOB-016) |
+| L-13 | Wheel identity, direction, encoder identity and sign, and internal negative feedback per firmware channel, with the corrected harness | VO-06; DD-01; §10.9 | CB-5, accepted at H-4 and recorded in the PQR | **Any non-zero `m` command**, with or without motor power: CB-6 onward. Enforced in software (V2-MOB-016). Does not gate the zero command `m 0 0` (§12.1) |
 | L-14a | Preliminary suitability of every part in the motor path (documented ratings and analysis) | VO-13 (documentation); DD-01 design record | H-2 | First energization of the motor branch (CB-5) |
 | L-14b | Bench current data within preliminary suitability: open loop (CB-5) and closed loop (CB-6 part 1) | VO-09 (part) | CB-5, CB-6 part 1 | Battery-powered motor activity (CB-6 part 2) |
 | L-14c | Motor current (running, start, stall by a protected method), bridge voltage drop and temperature; final measured-load suitability of the DD-01 parts | VO-09 | CB-6 part 2, H-5 | Sustained motor operation: CB-7, Campaign C |
 | L-15 | Counts per revolution accepted | VO-07 | CB-6 | Odometry use: CB-7 (SC-04), Campaign C |
 | L-16 | Battery calibration accepted; battery policy thresholds accepted | VO-22, VO-23; VO-16 to VO-21 through AN-07 (#44) | CB-3, CB-4, CB-6, H-5 | Battery protection reliance and any operational motion (C5; V2-PWR-013): PQR v1 |
-| L-17 | Emergency stop (F3) qualified for the restricted, supervised envelope in each stop operating configuration used, including restart prevention | DD-01; VO-29; OD-03 | CB-5 to CB-7, owner acceptance at H-5 | **Any operational motion: PQR v1 and later** (OD-03). Qualification for unrestricted autonomous operation remains a HW §19.4 prerequisite outside the MVP; no MVP PQR version grants that operation |
+| L-17 | Emergency stop (F3) qualified for the restricted, supervised envelope in each stop operating configuration used, including restart prevention | DD-01; VO-29; OD-03 | Commissioning-profile evidence CB-5 to CB-7, owner acceptance at H-5; operational-profile restart-prevention evidence CC-2 step 1, accepted at H-7F | **Any operational motion: PQR v1 and later** (OD-03): the H-5 qualification gates the stand-restricted v1 version; H-7F gates every version that permits floor operation. Qualification for unrestricted autonomous operation remains a HW §19.4 prerequisite outside the MVP; no MVP PQR version grants that operation |
 
 The battery connector, J5 and J6 are handled only in PC-0. The master switch de-energizes
 everything and is not presented as an emergency stop.
@@ -1433,7 +1470,7 @@ corrective route is decided by the owner. Parameters go through §14.
 
 **CB-2 — Device roles, boot timing and USB suitability** (#66, #45, #105)
 - *Identifiers:* VO-11, VO-12; VO-19 (first measurement); SC-02; SVO-MOB-006 (E5), SVO-MOB-007 (E5), SVO-DEP-010 (E5).
-- *Configuration:* PC-2 (L-3, L-4a, L-5, L-5S), or PC-3 once L-4b and L-8 are met; motor branch open (L-6); Jetson commissioning profile (D1a); the initial PQR v0 version, whose entry permits `b`, `e`, `r` only (no motion command) and does not depend on DD-01 (§7.4 g). Ladder L-1, L-3, L-6.
+- *Configuration:* PC-2 (L-3, L-4a, L-5, L-5S), or PC-3 once L-4b and L-8 are met; motor branch open (L-6); Jetson commissioning profile (D1a); the initial PQR v0 version, whose CB-2 entry permits `b`, `e`, `r` only (no motion command) and does not depend on DD-01 (§7.4 g). Ladder L-1, L-3, L-6.
 - *Equipment:* UT61E+ at TP2; logic analyser on the Motor Nano reset (DTR) and serial lines for boot timing, alongside the tool's host-side timestamps; oscilloscope on `+5V_LOGIC` during port opens.
 - *Method:* record the identification strings of both CH340 adapters and their port paths; role names across ten restarts and reconnections; exchange the two Nano cables in PC-0 and confirm a role-mismatch fault and no motor command; measure reset-to-ready time over repeated port opens (the logic-analyser interval from reset to the first serial output, and the tool's interval to a valid reply); confirm a single open per driver lifetime and no command before boot wait and role check; OAK-D enumeration speed and stability on its port; `+5V_LOGIC` at TP2 with the Motor Nano powered from its Jetson port.
 - *Acceptance:* the SW §32.4 criteria of the three SVOs; `P-MOB-09` accepted or revised from the SC-02 distribution. *Finalized by:* INC-6.
@@ -1444,7 +1481,7 @@ corrective route is decided by the owner. Parameters go through §14.
 - *Method:*
   1. **VO-24 first:** circuit analysis of the divider into an unpowered input; then the A0 node voltage and the Nano supply on the oscilloscope, with the USB supply presence on the logic analyser, for start-up, shutdown, USB loss and return, port power cycling and supply ramps; input current derived from the measured node voltages and resistances; propose a sequencing or protection arrangement.
   2. **VO-22:** ground offsets between the measurement points under representative load (UT61E+ millivolt range).
-  3. **VO-23:** (a) divider resistors measured unpowered and, powered, the A0 node voltage and the Nano's actual ADC reference rail measured with the UT61E+, so that divider ratio and effective reference are identified separately — the battery-voltage-versus-count data alone determine only their combination; (b) voltage points across the operating range (range and spacing fixed in the procedure from the battery policy of AN-07), swept ascending then descending, several settled readings per point, raw counts from the tool and the UT61E+ reading at the battery connection point; (c) repeated on a second occasion if practical, to expose drift; (d) analysis: fit of the conversion model, residuals, hysteresis between sweeps, settling, ground-offset contribution, and an uncertainty budget (reference specification, resolution, ADC quantization, noise, repeatability, ground offset; §12.8.5); (e) independent confirmation at points not used in the fit, with the AstroAI as a gross-error check.
+  3. **VO-23:** (a) divider resistors measured unpowered and, powered, the A0 node voltage and the Nano's physical ADC reference rail measured with the UT61E+. Divider ratio, the measured reference rail, the effective reference or conversion gain inferred from ADC behaviour, ground offsets, and residual ADC and model errors are kept as distinct terms: the battery-voltage-versus-count data alone determine only the combined gain, and a measured rail voltage is not equated with the effective ADC reference without supporting evidence; (b) voltage points across the operating range (range and spacing fixed in the procedure from the battery policy of AN-07), swept ascending then descending, several settled readings per point, raw counts from the tool and the UT61E+ reading at the battery connection point; (c) repeated on a second occasion if practical, to expose drift; (d) analysis: fit of the conversion model, residuals, hysteresis between sweeps, settling, ground-offset contribution, and an uncertainty budget (reference specification, resolution, ADC quantization, noise, repeatability, ground offset; §12.8.5); (e) independent confirmation at points not used in the fit, with the AstroAI as a gross-error check.
   4. **SC-17:** `B`-record inter-arrival and gap distribution, including IMU re-initialization pauses.
   5. **VO-25:** gravity vector in several static attitudes against the CA-3 observation.
 - *Acceptance:* accuracy is assessed against the AN-06 estimate and the needs of the battery protection policy (AN-07); the accepted figure is the owner's decision on the data (SW §32.6). No new accuracy requirement is set. The historical values (5.7012; 4.650 V rail; 4.573 V inferred reference; the battery-referred ADC step of about 25.5 mV they imply; +0.187 V mean error; the hypothetical +15.1 % nominal-constant bias; UT-BAT-02 as a propagation test only; UT-BAT-02B failed) are planning inputs and expected magnitudes, not calibration.
@@ -1452,13 +1489,13 @@ corrective route is decided by the owner. Parameters go through §14.
 
 **CB-4 — Rails and loads with motors isolated** (#68)
 - *Identifiers:* VO-16, VO-17, VO-18, VO-19, VO-20 (non-motion scenarios).
-- *Configuration:* PC-3 on battery; ladder L-3 to L-6, L-8. Commissioning profile to place the computers in defined load scenarios. *Equipment:* UT61E+ (voltages), Blomiky analyzer (battery-side current, charge and energy; insertion side recorded), oscilloscope (ripple and sag at TP2 and the computer inputs).
+- *Configuration:* PC-3 on battery; ladder L-3 to L-6, L-8; the PQR v0 version that adds the CB-4 entry after L-4b and L-8 are accepted (§12.1). Commissioning profile to place the computers in defined load scenarios. *Equipment:* UT61E+ (voltages), Blomiky analyzer (battery-side current, charge and energy; insertion side recorded), oscilloscope (ripple and sag at TP2 and the computer inputs).
 - *Method:* voltage at each distribution point, at the Jetson and GeeekPi inputs and at TP2 per scenario of HW §6; battery-side current per scenario.
 - *Acceptance:* values recorded against documented input ranges; the TP2 value replaces the illustrative estimate as evidence. Thresholds are derived in #44 by AN-07, not here. *Finalized by:* INC-6.
 
 **CB-5 — Motor-safety verification, internal polarity and direction** (#65, #52)
 - *Identifiers:* VO-29 (F1, F2, RP for open-loop commands; first part of F3), VO-06, VO-09 (initial open-loop current).
-- *Entry:* **H-3**; ladder L-1, L-2, L-3, L-4a, L-5, L-5S, L-7, L-10, L-12, L-14a; PQR v0 entry permitting `b`, `e`, `r` and `o` with a low PWM limit and short burst length stated in the entry. **No `m` command.**
+- *Entry:* **H-3**; ladder L-1, L-2, L-3, L-4a, L-5, L-5S, L-7, L-10, L-12, L-14a; PQR v0 entry permitting `b`, `e`, `r`, `o` (with a low PWM limit and short burst length stated in the entry) and the zero command `m 0 0`. **No non-zero `m` command**: the tool refuses it.
 - *Configuration:* PC-2 only (NANKADF; no battery); PC-4 on the supply; wheels off the floor; robot secured; OC-B; Billie not in the room. Jetson commissioning profile, Motor Nano tool. *Equipment:* supply (limit and OVP per procedure); UT61E+ (TP1, TP2); oscilloscope (TP1, IN-line and enable levels, branch current through the ±10 A ACS724 at the insertion point); logic analyser (IN1–IN4 with reset and serial lines for F2; IN lines with encoder A/B for polarity); thermocouple on the L298N heatsink.
 - *Method,* in this order (§7.4 f):
   1. Robot input on the supply with the motor branch open: idle consumption; current limit set.
@@ -1474,7 +1511,7 @@ corrective route is decided by the owner. Parameters go through §14.
 
 **CB-6 — Counts per revolution and drive characterization off the floor** (#52, #67, #68)
 - *Identifiers:* VO-07; VO-09; VO-13 (measured confirmation); SC-03 (tracking part); VO-19 (running); VO-16, VO-20 (motion scenarios); VO-21 (bench discharge run); VO-29 (RP for closed-loop commands).
-- *Entry:* **H-4**; ladder L-10V (OC-B), L-11, L-13; PQR entry permitting `m` within a stated speed and duration, and `u` only if gain work is authorized.
+- *Entry:* **H-4**; ladder L-10V (OC-B), L-11, L-13; PQR entry permitting `m 0 0` and non-zero `m` within a stated speed and duration, and `u` only if gain work is authorized.
 - *Configuration:* PC-4, OC-B. Part 1 on the supply (PC-2); part 2 on the battery after L-4b, L-8 and L-14b. *Equipment:* as CB-5; the ±20 A ACS724 where more headroom is needed; Blomiky analyzer on the battery lead in part 2.
 - *Method, part 1 (supply):*
   1. **RP for closed-loop commands,** motor branch open: a low `m` target shows the PID output accumulating on the IN lines (logic analyser); stopping the stream without `m 0 0` shows the auto-stop zeroing the outputs and the retained state reappearing at the next low `m` — confirming §10.7 on the installed firmware; then the re-arm sequence with `m 0 0` shows zero drive and no motion on reset.
@@ -1521,8 +1558,8 @@ corrective route is decided by the owner. Parameters go through §14.
 - *Acceptance:* SW §32.4 criteria. *Finalized by:* INC-13.
 
 **CC-2 — Manual-mode verification, restart prevention in the operational profile, mapping and preliminary localization** (#105, #57, #99, #9)
-- *Entry:* H-5 and **H-7** (PQR v1; its first version limited to the stand). *Identifiers:* SVO-SYS-009, SVO-SAF-004, -008, -009, -012, -019, SVO-MOB-010, -014, SVO-NAV-001 (E6); SC-01 (manual load); SC-06 (preliminary); VO-29 (RP, operational profile).
-- *Configuration:* operational profile; Billie excluded from the operating area. Step 1 in PC-4, OC-B; later steps in PC-5, OC-F, after the v1 version that adds the floor.
+- *Entry:* H-5 and **H-7** (first PQR v1 version, restricted to PC-4 and OC-B) for step 1; **H-7F** for steps 2 and 3. *Identifiers:* SVO-SYS-009, SVO-SAF-004, -008, -009, -012, -019, SVO-MOB-010, -014, SVO-NAV-001 (E6); SC-01 (manual load); SC-06 (preliminary); VO-29 (RP, operational profile).
+- *Configuration:* operational profile; Billie excluded from the operating area. Step 1 in PC-4, OC-B, robot secured with the driven wheels off the floor; later steps in PC-5, OC-F, after the operational restart-prevention evidence of step 1 is accepted and the v1 version that adds the floor is in force (H-7F).
 - *Method:*
   1. **Restart prevention in the operational profile (PC-4):** during hold-to-run motion, operate the independent stop with targets above and below the `FLT-BASE-NOMOTION` threshold; the serial trace shows `m 0 0` on lease loss; perform the re-arm sequence (§10.7); no motion on reset; motion only after the latch is cleared and a new explicit request is made. Time from each triggering event (supervisor stopped, arbiter stopped, software stop, heartbeat stopped, command stale) to zero on the serial line and to wheel cessation, per layer.
   2. **Floor (PC-5):** hold-to-run manual motion; the same timings under manual load; wheel turned by hand while inhibited to confirm the uncommanded-motion fault and its text; stalled-wheel detection; map the home with the manual source and confirm the navigation source is refused in mapping mode.
@@ -1559,7 +1596,10 @@ corrective route is decided by the owner. Parameters go through §14.
 ### 12.8 Measurement, instrumentation and automated analysis
 
 This section allocates the owner's equipment within the existing procedure frameworks. It is not a
-separate instrumentation programme.
+separate instrumentation programme. The methodology requirements of ICP-F04 (reference-current
+method, F2 signal states, logic-analyser suitability, uncertainty propagation, supply transients,
+battery ADC terms) are stated here and in §10.5, §10.6 and CB-3; their detailed resolution belongs
+to PREP-A, CA-5 and the procedure-preparation assignments of the activities that use them.
 
 **12.8.1 Equipment (owner-confirmed 2026-12-07).** Availability of EQ-1 to EQ-6 is resolved.
 Owning an instrument establishes neither its accuracy, its calibration status, its suitability nor
@@ -1602,7 +1642,7 @@ de-energized insertion point. Results feed VO-09, VO-13, SC-03, the DD-01 suitab
 
 **12.8.4 Instrument readiness and characterization (CA-5).**
 
-- *Supply:* §10.6.
+- *Supply:* §10.6, including the transient considerations of its current-limit row.
 - *UT61E+:* the specification of the actual variant is verified (range-specific resolution,
   percentage of reading, digit contribution, temperature and environmental conditions, and the
   period over which the specification applies). Planning context, to be verified: about 10–11 mV
@@ -1611,23 +1651,36 @@ de-energized insertion point. Results feed VO-09, VO-13, SC-03, the DD-01 suitab
   The historical battery-referred ADC step of about 25.5 mV (4.573 V × 5.7012 / 1024; planning
   only, not a V2 result) shows why the UT61E+ is the reference: its bound is below half a step,
   whereas the AstroAI's spans several steps. The UT61E+ is not treated as a traceably calibrated
-  standard without supporting evidence, and the uncertainty budget says so.
+  standard without supporting evidence, and the uncertainty budget says so. Its suitability as the
+  reference does not by itself establish that the total battery calibration uncertainty is
+  acceptable; that follows from the full budget (§12.8.5).
 - *ACS724:* product identity and transfer function verified from the datasheet and carrier
   documentation (nominal 200 mV/A for ±10 A and 100 mV/A for ±20 A, zero near half the 5 V supply,
-  ratiometric); zero offset; sensitivity against known currents through a test load measured with
-  the UT61E+; supply-voltage dependence (the supply is measured); noise; repeatability; warm-up and
-  temperature effect; bandwidth with the carrier's filtering; saturation; wiring and terminal
-  ratings; grounding of the output into the oscilloscope.
+  ratiometric); offset and sensitivity against a characterized reference current; supply-voltage
+  dependence (the supply is measured); noise; repeatability; warm-up and temperature effect;
+  bandwidth with the carrier's filtering; saturation; wiring and terminal ratings; grounding of the
+  output into the oscilloscope. The reference-current method accounts for the reference meter's
+  current accuracy, range, resolution and burden voltage, its input, fuse and continuous-current
+  limits, and the test load's resistance, power rating and temperature dependence, and states the
+  reference-current uncertainty. The UT61E+ is not assumed to measure the full ±10 A or ±20 A
+  range; beyond its appropriate range a separately characterized reference arrangement is used.
 - *Oscilloscope and logic analyser:* acquisition and export verified on the chosen computer before
-  any procedure relies on them; probe attenuation and compensation; trigger configuration;
-  threshold suitability for 5 V logic; repeatability across repeated start-up and reset trials is a
+  any procedure relies on them; probe attenuation and compensation; trigger configuration. Before
+  the logic analyser is connected to the robot, its permissible input-voltage range, threshold
+  characteristics and loading are verified for the actual unit; its sample rate is set from the
+  minimum pulse width, the event frequency and the required timing resolution. Compliance with
+  analog input-level requirements is shown with the oscilloscope, never with the logic analyser; repeatability across repeated start-up and reset trials is a
   procedure requirement, not an instrument assumption.
 - *Thermocouple:* compared with the probe thermometer at ambient.
 - Each result is a readiness record (§18.3) naming the instrument by model and serial number.
 
-**12.8.5 Measurement uncertainty.** Every quantitative result states its uncertainty from the
-instrument specification, resolution, repeatability, loading and set-up (ground offsets,
-insertion), combined by root-sum-square where the contributions are independent. Acceptance is
+**12.8.5 Measurement uncertainty.** Every quantitative result states its uncertainty using a
+documented propagation method suited to the measurement and its acceptance criterion. Manufacturer
+error bounds, resolution, repeatability, systematic errors (ground offsets, insertion, loading)
+and the resulting standard-uncertainty contributions are kept distinct, and correlated
+contributions are distinguished from independent ones. Maximum error bounds are not combined by
+root-sum-square without a justified statistical interpretation (for example, a stated distribution
+converting a bound to a standard uncertainty). Acceptance is
 derived from the approved designs and the characterization evidence; no new acceptance threshold
 is invented here (SW §32.6).
 
@@ -1970,10 +2023,20 @@ condition.
 
 | Stage | Authorizes | Entry evidence, accepted before the version | Initial limits and their basis | Restrictions recorded | Accepted at |
 |---|---|---|---|---|---|
-| **v0** (several versions) | **No operational mode.** Commissioning activity entries only | Initial version: the CB-2, CB-3 and CB-4 entries (no motor commands), once D1a and their preconditions exist (L-1, L-3, L-4a, L-5, L-5S or L-4b and L-8, L-6); independent of DD-01 (§7.4 g). Later versions add: the CB-5 entry (H-3); the CB-6 entry (H-4); the CB-7 floor entry (L-14c, L-15, L-10V for OC-F) | Per entry: commands, PWM or speed limit, burst length | Per entry | D1a; H-3; H-4; before CB-7 |
-| **v1** | `MANUAL` only | Firmware identities of both Nanos (L-7, L-7S); VO-02 to VO-05, VO-10; VO-14, VO-15 conclusions (H-1); VO-06 with internal negative feedback; VO-07; VO-09 complete; F1, F2 and RP verified; F3 qualified for the restricted, supervised envelope in OC-B and OC-F (L-17); VO-16 to VO-19, VO-22, VO-23 and the VO-24 arrangement; battery calibration and policy thresholds accepted (power-system qualification); SC-02, SC-03, SC-04 and the wheel geometry record; D2 identity; CC-1 evidence including SC-01 (static), SC-12, SC-14, SC-16 | Manual envelope not above the smaller of the design's provisional manual envelope and the speeds characterized in CB-7; timing parameters at the AN-08 conditional estimates, supported by the static jitter of CC-1 and the E2 timing tests; first version limited to the stand (PC-4), the floor added by a later v1 version after CC-2 step 1 | Billie excluded from the operating area; named rooms; OC-B then OC-F; F3 scope stated | H-7 |
+| **v0** (several versions) | **No operational mode.** Commissioning activity entries only, each executable only when its own preconditions are met | Staged (ICP-F02): (1) initial version: CB-2 and CB-3 entries (no motor commands), once D1a and their preconditions exist (L-1, L-3, L-4a, L-5, L-5S, L-6); independent of DD-01 (§7.4 g); (2) CB-4 entry after the battery and partial-power prerequisites (L-4b, L-8); (3) CB-5 entry (H-3), CB-6 entry (H-4), CB-7 floor entry (L-14c, L-15, L-10V for OC-F); (4) CB-8 to CB-10 entries after D1b and their own prerequisites | Per entry: commands (zero and non-zero `m` listed separately, §12.1), PWM or speed limit, burst length | Per entry | D1a; after L-4b and L-8; H-3; H-4; before CB-7; D1b |
+| **v1** | `MANUAL` only | Firmware identities of both Nanos (L-7, L-7S); VO-02 to VO-05, VO-10; VO-14, VO-15 conclusions (H-1); VO-06 with internal negative feedback; VO-07; VO-09 complete; F1 and F2 verified; RP verified in the commissioning profile (CB-5, CB-6); F3 qualified for the restricted, supervised envelope in OC-B and OC-F on commissioning-profile evidence (L-17, H-5); VO-16 to VO-19, VO-22, VO-23 and the VO-24 arrangement; battery calibration and policy thresholds accepted (power-system qualification); SC-02, SC-03, SC-04 and the wheel geometry record; D2 identity; CC-1 evidence including SC-01 (static), SC-12, SC-14, SC-16 | Manual envelope not above the smaller of the design's provisional manual envelope and the speeds characterized in CB-7; timing parameters at the AN-08 conditional estimates, supported by the static jitter of CC-1 and the E2 timing tests; stage B, then stage C (below) | Billie excluded from the operating area; named rooms; stage B: PC-4 and OC-B only; stage C: OC-F with its cable and separation restrictions; F3 scope stated | H-7 (stage B); H-7F (stage C) |
 | **v2** | `MISSION` **for integrated verification only** | v1 evidence; CC-2 evidence (lease, stop and supervision timing per layer; SC-01 under manual load; RP in the operational profile); preliminary SC-06 (stationary and manually driven) and a preliminary `P-NAV-03`; SC-05 (CB-8); a map with identity and routes validated against it (#9); navigation readiness: the E3 navigation and mission scenarios passing at the D2 tag, collision-monitor zones and navigation envelope generated from the accepted CB-7 stopping data; C12 and C14 readiness shown in CC-1 (a fresh `NOT_DETECTED` state is a valid dog-awareness input when Billie is absent) | Navigation envelope not above the v1 manual envelope or the limits derived from the stopping data; `P-NAV-03` at its preliminary value, never looser than the design's provisional bound | Billie excluded from the operating area (she may be behind the §17.5 barrier outside it if the version states so, §16.5); named validated routes; verification envelope; owner at the OC-F stop station | H-8 |
 | **v3** | `MISSION`, restricted operational, for MV-01 | v2 evidence; CC-3 and CC-4 evidence; the perception evidence of #80 and #81; #99 evidence; SC-06 (autonomous) and the final `P-NAV-03`; SC-01 under navigation load; VO-21; the §17.8 review; D3 identity | Envelope and timing from the accepted CB-7, CC-2 and CC-3 data | R-1 to R-7; Billie behind the barrier of §17.5; envelope; rooms and routes; OC-F | H-9, **before** physical MV-01 |
+
+**PQR v1 bootstrap (ICP-F03).**
+
+| Stage | Content | Relies on |
+|---|---|---|
+| A — Commissioning-profile qualification | Before the first v1 version: electrical stopping functions (F1, F2); internal feedback qualification (VO-06); commissioning-profile restart prevention (CB-5, CB-6); F3 qualified on commissioning evidence, including floor stopping distance and accessibility (CB-7, H-5); power-system qualification; drive and operating limits | Commissioning activities under their own v0 entries |
+| B — Stand-restricted operational verification | First v1 version: `MANUAL` restricted to PC-4 and OC-B, robot securely supported, driven wheels off the floor. CC-2 step 1 collects the operational-profile restart-prevention evidence | The protection established in stage A. The evidence being collected is not a prerequisite of the activity that collects it |
+| C — Expansion to floor operation | A later v1 version adds floor operation after the stage B evidence is accepted, with the OC-F arrangement verified (L-10V), floor stopping-distance evidence (CB-7), accessibility and the cable and separation restrictions (§10.8) | H-7F |
+
+All runtime authorization conditions (C1–C14) apply in every stage.
 
 **Preliminary values.** A value used by a v1 or v2 version before its final characterization (for
 example the preliminary `P-NAV-03` from CC-2, or timing values before SC-01 under navigation load)
@@ -2289,8 +2352,8 @@ deferred.
 
 ### 20.1 Owner decisions
 
-OD-01 to OD-06 are resolved planning decisions (§4). No owner decision is outstanding for
-acceptance of this plan. The decisions that remain belong to execution and are taken at their hold
+OD-01 to OD-06 are resolved planning decisions (§4). No owner decision was outstanding for
+approval of this plan. The decisions that remain belong to execution and are taken at their hold
 points (§7.5): the DD-01 design record including the floor stop arrangement and the
 restart-prevention route (H-2); each activity authorization; firmware installation (CB-1) and any
 localized correction (§10.9); each accepted calibration and parameter; each PQR version; the GOV-A
@@ -2304,17 +2367,17 @@ general procurement is planned.
 
 ### 20.3 Execution prerequisites
 
-These are expected prerequisites of execution, not obstacles to accepting the plan.
+These are expected prerequisites of execution, not obstacles to the plan's approval.
 
 | Prerequisite | Needed for | Established by |
 |---|---|---|
-| ICP accepted and merged | Everything | Owner acceptance on #63 |
+| ICP approved (Revision 2) and merged | Everything | Owner approval through ICP Prompt 1C, recorded on PR #114 and #63 |
 | GOV-A executed | Any Tier 2 edit (INC-11 at the latest) | §9.4, separately authorized |
 | Fuse, switch and distribution suitable or replaced | Powered activities through them (L-4a, L-5); battery activities (L-4b) | CA-2, H-1 |
 | DD-01 design accepted, installed and verified | Any powered motor activity; floor motion needs the OC-F arrangement | H-2, CA-4, CB-5 |
 | Supply and instruments ready | CB-2 onward | CA-5 |
 | Firmware identities established | Powered motor activity (Motor Nano); battery calibration and PQR v1 (Sensor Nano) | CB-1 |
-| Internal negative feedback confirmed | Any closed-loop command | CB-5, H-4 (§10.9) |
+| Internal negative feedback confirmed | Any non-zero `m` command (`m 0 0` is not gated) | CB-5, H-4 (§10.9) |
 | Commissioning tools deployed | Any device-commanding activity | D1a, D1b |
 | Accepted battery calibration and thresholds | Any operational motion | CB-3, CB-4, H-5 |
 | F3 qualified for the restricted envelope | Any operational motion | CB-5 to CB-7, H-5 |
@@ -2322,35 +2385,44 @@ These are expected prerequisites of execution, not obstacles to accepting the pl
 
 ---
 
-## 21. Recommended first assignments
+## 21. Execution sequence after approval
+
+Owner-accepted order of the first assignments (one assignment at a time, each separately
+authorized):
+
+1. **PREP-A** — Campaign A procedure preparation (below). It precedes INC-1 so that the owner's
+   separately authorized inspection and instrument-readiness sessions can run in parallel with
+   offline development.
+2. **INC-1** — V2 interfaces, configuration core and ROS build tier (below).
+3. **INC-2**.
+4. **GOV-A**, separately authorized after INC-2 and before the first assignment that needs a
+   protected Tier 2 change (§9.3).
+5. **INC-3 onward**, as §6.4 and §7 order them.
+
+**PREP-A — Campaign A procedure preparation.** A small documentation assignment:
+
+| Item | Content |
+|---|---|
+| Deliverables | `docs/procedures/` procedures for CA-1, CA-2 and CA-3 (data sheets, continuity tables, component documentation checklist, photograph list, probe-access record) and for CA-5 (instrument specification verification, supply checks of §10.6, ACS724 reference-current characterization, logic-analyser suitability, acquisition checks, the ICP-F04 requirements of §12.8) |
+| Issues | #64, #53, #67, #68, #70, #66 (inspection parts); #65 (inputs to the design record) |
+| Prerequisites | This plan merged; owner authorization of PREP-A |
+| Excludes | Any physical activity, instrument connection or characterization, software installation or purchase by Claude Code; the DD-01 design record (after CA-1 and CA-2) |
+| Enables | Owner authorization of sessions S-0 (CA-5) and S-1 (CA-1 to CA-3) |
+
+**INC-1 — V2 interfaces, configuration core and ROS build tier.**
 
 | Item | Recommendation |
 |---|---|
-| Name | **INC-1 — V2 interfaces, configuration core and ROS build tier** |
 | Issues | #94 (V2 definitions, added beside the legacy ones; deletions follow the last consumers, §6.5); #95 (all); #96 (record format, validation, override handling; the records themselves come from Campaign B, so the issue stays open); #104 (portion: ROS workspace build and E1 unit tier in CI) |
 | Objective | Fix the contracts every later increment builds on: the V2 messages with a version constant, a single configuration resolver with schemas and identity, and a CI tier that builds and tests the ROS workspace |
-| Entry criteria | ICP accepted and merged; owner authorization of the assignment, **explicitly including the CI workflow addition** (and, if the owner wishes, the §9.7 dispatch item); development container running; guard passing on `main` |
-| Principal deliverables | V2 `billiebot_interfaces` (SW Appendix A) with version constant, coexisting with the legacy definitions; `billiebot_common` with the resolver (launch-time overlay generation, configuration identity), parameter schemas and single-owner checks, site-configuration layer with an untracked secrets file, accepted-calibration and temporary-override handling built on `tools/calibration`; a new CI job, separate from `guard`, that builds the workspace in the development image and runs the unit tests. The existing workspace still builds and its tests pass |
+| Entry criteria | PREP-A complete; owner authorization of the assignment, **explicitly covering the new ROS build and test CI job and the narrow §9.7 guard-dispatch correction**; development container running; guard passing on `main` |
+| Principal deliverables | V2 `billiebot_interfaces` (SW Appendix A) with version constant, coexisting with the legacy definitions; `billiebot_common` with the resolver (launch-time overlay generation, configuration identity), parameter schemas and single-owner checks, site-configuration layer with an untracked secrets file, accepted-calibration and temporary-override handling built on `tools/calibration`; a new CI job, separate from `guard`, that builds the workspace in the development image and runs the unit tests; the §9.7 correction. The existing workspace still builds and its tests pass |
 | Pull requests | Two inside the one assignment: (1) interfaces and build tier; (2) configuration core |
 | Environments | E1. E2 objectives of these issues that need the simulators are evidenced in INC-2 |
 | Completion evidence | Merged pull requests; CI runs; per-issue list of objectives passing, bound to commit and configuration identity; guard PASS in `ebr-strict` |
 | CAD protection | **None affected.** The resolver reads `geometry.yaml` and `base_driver.yaml` and writes neither. `ebr-strict` remains enforced |
 | Hardware | None |
 | Unlocks | INC-2 and, through it, every other increment |
-
-**CAD governance transition:** not needed before INC-1 or INC-2. GOV-A is a later, separately
-authorized assignment (§9.3).
-
-**Procedure preparation for Campaign A (PREP-A).** A small documentation assignment, recommended
-immediately before or after INC-1 at the owner's choice (one assignment at a time), so that the
-owner's unpowered inspection can run in parallel with the offline lane:
-
-| Item | Content |
-|---|---|
-| Deliverables | `docs/procedures/` procedures for CA-1, CA-2 and CA-3 (data sheets, continuity tables, component documentation checklist, photograph list, probe-access record) and for CA-5 (instrument specification verification, supply checks of §10.6, ACS724 characterization, acquisition checks) |
-| Issues | #64, #53, #67, #68, #70, #66 (inspection parts); #65 (inputs to the design record) |
-| Excludes | Any physical activity, instrument connection or software installation by Claude Code; the DD-01 design record (after CA-1 and CA-2) |
-| Enables | Owner authorization of sessions S-0 (CA-5) and S-1 (CA-1 to CA-3) |
 
 ---
 
@@ -2371,8 +2443,8 @@ This appendix is a reading aid for review. It is not a register and is not maint
 
 ## Appendix B — Consistency checks
 
-Revision 0 checks were performed on 2026-12-06; Revision 1 checks on 2026-12-07. Both used
-temporary scripts that are not part of the repository.
+Revision 0 checks were performed on 2026-12-06; Revision 1 and Revision 2 checks on 2026-12-07.
+All used temporary scripts that are not part of the repository.
 
 | Check | Method | Result |
 |---|---|---|
@@ -2384,6 +2456,7 @@ temporary scripts that are not part of the repository.
 | DD-01 prerequisites of HW §19.4 | Against §12.2 | Each tied to the ladder rows that gate it (L-4a/L-4b, L-5, L-8, L-9, L-10/L-10V, L-11, L-13, L-14a–c, L-17) |
 | SVO-NAV-013 additional confirmation | SW §32.6 against §16.2 | E5 → CB-8; E6 → CC-3; owner #57 |
 | Rev. 1 cross-references | Every `§n.m`, `H-n`, `L-n`, `OD-n`, `EQ-n`, `CA-n`/`CB-n`/`CC-n`/`CD-n` reference resolves to a defined section or row; table column counts; Mermaid fences | All resolve (23 ladder rows, H-1 to H-10, every activity defined); all tables consistent |
-| CAD guard | Repository-prescribed invocation | PASS, `ebr-strict` (Rev. 0 and Rev. 1) |
-| Offline tool suites | pytest | Rev. 0: all pass (§3). Rev. 1 changes only this document; not re-run |
+| Rev. 2 focused review (ICP-F01 to ICP-F04) | Every occurrence of `m` permissions, PQR v0 staging, the v1 bootstrap (stages A–C, H-7, H-7F) and the ICP-F04 items re-read in §6.4, §7.4, §7.5, §10.5–§10.8, §12.1, §12.2, §12.8, Campaigns B and C, §17.2, §20, §21; cross-references re-checked | Consistent; H-7F added as the eleventh hold point; no allocation, requirement, VO, SC or physical pair changed |
+| CAD guard | Repository-prescribed invocation | PASS, `ebr-strict` (Rev. 0, Rev. 1 and Rev. 2) |
+| Offline tool suites | pytest | Rev. 0: all pass (§3). Rev. 1 and Rev. 2 change only documentation; not re-run |
 | ROS workspace build and tests | — | **Not run** (documentation-only revisions). Last recorded result cited in §3 |
