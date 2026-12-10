@@ -89,8 +89,11 @@ CLAUDE.md, AGENTS.md          instructions for AI coding agents
   computers: [`docs/md/INSTALLATION_AND_SETUP.md`](docs/md/INSTALLATION_AND_SETUP.md). It describes the
   existing pre-V2 software, including its `mock:=true` launches, which V2 replaces with separate
   device simulators.
-- CI runs offline checks only: the CAD guard and its tests, and the calibration, deployment,
-  kinematics and CAD-pipeline suites. There is no ROS build in CI.
+- CI runs offline checks only. Job `guard` (`cad-baseline-guard.yml`): the CAD guard and its
+  tests, and the calibration, deployment, kinematics and CAD-pipeline suites. Job
+  `ros-build-test` (`ros-workspace.yml`): builds the complete ROS workspace in the development
+  image (`docker/Dockerfile`) and runs its unit and interface tests (E1), with the results as an
+  evidence artifact.
 - V2 uses selective deployment with six profiles: Jetson and Pi operational, Jetson and Pi
   commissioning, development, and CI/simulation (SW §30). [`tools/deployment`](tools/deployment/README.md)
   holds groundwork only. **No profile is implemented or qualified.**

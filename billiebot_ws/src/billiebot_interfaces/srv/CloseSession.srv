@@ -1,0 +1,7 @@
+# IF-ROS-22 /operator/close_session: explicit end of supervision (SW §25.4).
+string caller
+string session_id
+string reason
+---
+bool accepted
+string[] reasons

@@ -1,0 +1,9 @@
+# IF-ROS-20 /safety/release_motion: give up authorization for a source (SW §22.10).
+string caller
+billiebot_interfaces/MotionSource source
+string session_id
+string mission_id
+string reason
+---
+bool accepted
+string[] reasons

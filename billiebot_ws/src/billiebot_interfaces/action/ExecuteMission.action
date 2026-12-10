@@ -1,0 +1,23 @@
+# IF-ROS-37 /mission/execute: request, feedback and outcome of one mission (SW §22.4, §22.9).
+# Client: operator_gateway (only client). Server: mission_manager.
+# Goal
+billiebot_interfaces/MissionType mission_type
+string route_id
+string map_identity                   # expected map identity
+uint32 laps                           # [count] patrol laps; 0 is invalid and rejected
+string session_id
+string request_id
+billiebot_interfaces/BudgetValue[] budget_overrides  # may only tighten the configured budgets
+---
+# Result
+billiebot_interfaces/MissionOutcome outcome
+string mission_id
+string[] flags                        # for example stop_not_confirmed, stopped_outside_permitted_location
+string[] skipped_waypoints
+---
+# Feedback
+string mission_id
+string[] state_path
+string active_waypoint
+uint32 lap                            # [count]
+billiebot_interfaces/BudgetValue[] budgets_used

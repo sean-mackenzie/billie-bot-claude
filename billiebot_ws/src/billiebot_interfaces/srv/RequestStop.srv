@@ -1,0 +1,8 @@
+# IF-ROS-18 /safety/stop: request a software stop (SW §23.5). Always accepted; the caller also
+# stops its own activity without waiting for the reply. Not an emergency stop.
+string caller                         # requesting node
+string reason
+string fault_code                     # code to latch; empty: FLT-OP-STOP
+---
+bool accepted
+string[] reasons

@@ -58,9 +58,12 @@ Every reference value comes from **Git objects at the pinned anchor commit**
 - `ANC-04`/`05`: the inventory must equal the anchored record, and the record must match the
   anchored file bytes.
 - `ANC-06`: the working-tree `approval_record.yaml` must equal the anchored copy.
-- `GOV-01` (`--base-ref`, used in CI on pull requests): any change to this policy (anchor,
-  mode, inventory, protected fields) fails relative to the PR base. Changing the policy is a
-  governance action for the owner.
+- `GOV-01` (`--base-ref`): any change to this policy (anchor, mode, inventory, protected
+  fields) fails relative to the base. CI supplies the base on pull requests (the PR base) and on
+  manually dispatched runs of any ref other than `main` (`origin/main`); a dispatched run whose
+  base cannot be resolved fails instead of running without `GOV-01` (ICP §9.7;
+  `tests/test_ci_guard_dispatch.py`). Pushes to `main` and dispatched runs on `main` verify
+  `main` itself, as before. Changing the policy is a governance action for the owner.
 
 Consequence: editing `geometry.yaml`, `base_driver.yaml` **and** the hashes in
 `approval_record.yaml` consistently still fails. This combination passes the older

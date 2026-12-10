@@ -1,0 +1,116 @@
+# ROS workspace build and E1 unit/interface test tier (INC-1; issue #104; ICP §8.4, §21).
+# A separate job from `guard` (cad-baseline-guard.yml). Making it a required check is an owner
+# ruleset action. Offline only: no hardware, no device rules, no credentials, no deployment.
+#
+# The workspace is built and tested inside the development image defined by docker/Dockerfile
+# (the same file as the local development container). The CI runner is x86_64 (amd64); local
+# development evidence comes from the arm64 container on the owner's Mac. The image identity,
+# architecture and key package versions are recorded in every run's evidence artifact.
+name: ros-workspace
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ros-build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test-report tooling tests
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pytest -q -p no:cacheprovider tools/ci/tests
+
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the development image from docker/Dockerfile
+        uses: docker/build-push-action@v6
+        with:
+          context: docker
+          file: docker/Dockerfile
+          tags: billiebot-dev:ci
+          load: true
+          cache-from: type=gha,scope=billiebot-dev
+          cache-to: type=gha,mode=max,scope=billiebot-dev
+
+      - name: Record image and environment identity
+        run: |
+          set -euo pipefail
+          docker run --rm billiebot-dev:ci bash -c '
+            source /opt/ros/humble/setup.bash
+            echo "ros_distro=${ROS_DISTRO}"
+            echo "machine=$(uname -m)"
+            echo "python=$(python3 --version 2>&1)"
+            echo "colcon_core=$(python3 -c "import colcon_core; print(colcon_core.__version__)")"
+            dpkg-query -W -f "deb:\${Package}=\${Version}\n" ros-humble-rclpy ros-humble-rosidl-default-generators \
+              ros-humble-navigation2 ros-humble-behaviortree-cpp python3-pytest' > container-env.txt
+          IMAGE_ID=$(docker image inspect billiebot-dev:ci --format '{{.Id}}')
+          IMAGE_ARCH=$(docker image inspect billiebot-dev:ci --format '{{.Os}}/{{.Architecture}}')
+          export IMAGE_ID IMAGE_ARCH
+          python - <<'PY'
+          import json, os, platform
+          env = dict(l.split("=", 1) for l in open("container-env.txt").read().splitlines() if "=" in l)
+          json.dump({"image": {"tag": "billiebot-dev:ci", "dockerfile": "docker/Dockerfile",
+                               "id": os.environ["IMAGE_ID"], "architecture": os.environ["IMAGE_ARCH"]},
+                     "runner": {"os": platform.platform(), "machine": platform.machine()},
+                     "container": env}, open("image-identity.json", "w"), indent=2)
+          PY
+          cat image-identity.json
+
+      - name: Build the complete ROS workspace (colcon, development image)
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo/billiebot_ws billiebot-dev:ci bash -c '
+            set -eo pipefail
+            source /opt/ros/humble/setup.bash
+            colcon build --event-handlers console_cohesion+ status-'
+
+      - name: Run the E1 unit and interface tests
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo/billiebot_ws billiebot-dev:ci bash -c '
+            set -o pipefail
+            source /opt/ros/humble/setup.bash
+            source install/setup.bash
+            colcon test --event-handlers console_direct+ --return-code-on-test-failure
+            rc=$?
+            colcon test-result --verbose || rc=1
+            exit $rc'
+
+      - name: Working tree unchanged by the build
+        if: ${{ !cancelled() }}
+        run: |
+          git status --porcelain --untracked-files=no | tee tracked-changes.txt
+          test ! -s tracked-changes.txt
+
+      - name: Summarize results (fails on failures, errors or a suite that produced no results)
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          python tools/ci/ros_test_report.py --workspace billiebot_ws --identity image-identity.json \
+            --json ros-test-summary.json --markdown ros-test-summary.md || rc=$?
+          cat ros-test-summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
+      - name: Upload verification evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ros-workspace-evidence
+          path: |
+            ros-test-summary.json
+            ros-test-summary.md
+            image-identity.json
+            billiebot_ws/build/*/test_results/
+            billiebot_ws/build/*/pytest.xml
+            billiebot_ws/log/build_*/
+            billiebot_ws/log/test_*/
+          if-no-files-found: warn

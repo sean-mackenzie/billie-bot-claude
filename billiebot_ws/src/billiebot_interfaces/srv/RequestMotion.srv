@@ -1,0 +1,11 @@
+# IF-ROS-20 /safety/request_motion: ask for authorization of a source (SW §23.4, §22.4).
+# Navigation requires a mission identifier; manual requires a session identifier.
+string caller
+billiebot_interfaces/MotionSource source
+string session_id
+string mission_id                     # NAVIGATION only; empty for MANUAL
+string reason
+---
+bool accepted
+string[] reasons                      # failed conditions when refused
+uint64 epoch                          # [seq] supervisor epoch of the grant; meaningful only when accepted
