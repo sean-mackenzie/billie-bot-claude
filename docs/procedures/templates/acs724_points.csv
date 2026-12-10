@@ -1,0 +1,14 @@
+# BLANK TEMPLATE - copy into the session directory outside the repository before use. Not evidence.
+# session_id:
+# date_utc:
+# operator:
+# aar_link:
+# procedure_revision:
+# configuration (PC-n):
+# instrument (model, serial, range, REL applied?):
+# lead_resistance_ohm:
+# carrier: #4043 (10A) / #4045 (20A); method: A (series meter) / B (characterized transfer)
+# fill EVERY specification cell: a number, 0 for a known zero, n/a for a declared non-applicable term (method A: i_transfer_bound_A = n/a).
+# a blank cell is MISSING and makes the uncertainty budget INCOMPLETE
+# columns as read by: python3 tools/measurement/measurement_analysis.py acs724 <file> --nominal-sens 0.2 [--use-vout-u <V>]
+point_id,i_ref_A,vout_V,vcc_V,i_ref_spec_pct,i_ref_spec_digits,i_ref_resolution_A,vout_spec_pct,vout_spec_digits,vout_resolution_V,i_transfer_bound_A,vcc_spec_pct,vcc_spec_digits,vcc_resolution_V,direction,carrier_temp_C,time_utc,notes

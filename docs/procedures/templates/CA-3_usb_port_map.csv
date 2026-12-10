@@ -1,0 +1,13 @@
+# BLANK TEMPLATE - copy into the session directory outside the repository before use. Not evidence.
+# session_id:
+# date_utc:
+# operator:
+# aar_link:
+# procedure_revision:
+# configuration (PC-n):
+port,position_face_stack_upper_lower,receptacle_type,cable_identity_markings,cable_length_mm,device_far_end,device_connector,role,traced_with_confidence,shares_stack_with,label_applied,photo
+U1,,,,,,,,,,,
+U2,,,,,,,,,,,
+U3,,,,,,,,,,,
+U4,,,,,,,,,,,
+U5,,,,,,,,,,,

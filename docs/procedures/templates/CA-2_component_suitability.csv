@@ -1,0 +1,28 @@
+# BLANK TEMPLATE - copy into the session directory outside the repository before use. Not evidence.
+# session_id:
+# date_utc:
+# operator:
+# aar_link:
+# procedure_revision:
+# configuration (PC-n):
+# instrument (model, serial, range, REL applied?):
+# lead_resistance_ohm:
+component,identity_manufacturer_part,markings,document_reference,rating_dc_voltage,rating_continuous_current_and_conditions,rating_dc_interrupting_or_breaking,time_current_characteristic,torque_wire_range_or_insulation_temp,s4_current_PE_12.6/11.1/9.0V,s7_current_PE_12.6/11.1/9.0V,fault_scenario_battery,fault_scenario_supply,evidence,missing_information,conclusion_any_source_L4a_L5,conclusion_battery_fault_L4b,ladder_rows,action_or_owner_decision
+Main fuse,,,,,,,,,7.0/7.6/8.9 A,9.0/9.7/11.0 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,,L-4a; L-4b,
+Fuse holder,,,,,,,,,7.0/7.6/8.9 A,9.0/9.7/11.0 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-4a,
+Master switch,,,,,,,,,7.0/7.6/8.9 A,9.0/9.7/11.0 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+Block #1,,,,,,,,,7.0/7.6/8.9 A,9.0/9.7/11.0 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+Block #2,,,,,,,,,7.0/7.6/8.9 A,9.0/9.7/11.0 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+Block #3 positions 1-2,,,,,,,,,7.0/7.6/8.9 A,9.0/9.7/11.0 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+14 AWG main conductors,,,,,,,,,7.0/7.6/8.9 A,9.0/9.7/11.0 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+16 AWG fuse leads,,,,,,,,,7.0/7.6/8.9 A,9.0/9.7/11.0 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,,L-5,
+First 18 AWG jumpers #3.2B-#3.4B and #3.1B-#3.3B,,,,,,,,,7.0/7.6/8.9 A,9.0/9.7/11.0 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+Jumpers #3.4B-#3.6B and #3.3B-#3.5B,,,,,,,,,3.3/3.4/3.7 A,5.3/5.4/5.8 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+Jumpers #3.6B onward and #3.5B onward,,,,,,,,,2.1 A,4.1 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+Jetson lead 16 AWG and DC5525 plug,,,,,,,,,3.7/4.2/5.2 A,3.7/4.2/5.2 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+GeeekPi lead 18 AWG and 3.5x1.35 plug,,,,,,,,,1.2/1.3/1.7 A,1.2/1.3/1.7 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+Divider leads 18 AWG,,,,,,,,,<=0.22 mA,<=0.22 mA,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+H-J5 leads 18 AWG and Micro-Fit J5,,,,,,,,,2.1 A,4.1 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5,
+Micro-Fit J6 (H-J6) and J4 (H-J4),,,,,,,,,2.1 A,4.1 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5; DD-01 stage 1,
+XT60 battery connector,,,,,,,,,7.0/7.6/8.9 A,9.0/9.7/11.0 A,not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,L-5; L-5S,
+L298N module (documentation),,,,,,,,,2.1 A,4.1 A (stress point),not established unless owner-accepted source,"not bounded by the set current limit; activity-specific protection assessment (ICP 10.6; CA-5 B8, B10 resistive only)",,,,n/a,DD-01 stage 1 (L-14a),

@@ -1,0 +1,57 @@
+# BLANK TEMPLATE - copy into the session directory outside the repository before use. Not evidence.
+# session_id:
+# date_utc:
+# operator:
+# aar_link:
+# procedure_revision:
+# configuration (PC-n):
+# instrument (model, serial, range, REL applied?):
+# lead_resistance_ohm:
+# ground-path isolation applied (5.1, GeeekPi plug included): yes/no
+# classes and rules: PROC-CA-1 5.5 (C, O, N:m; mapping rule); I2 value check: PROC-CA-2 6.6
+section,row,from_point,to_point,expected_class,range,r_displayed_ohm,r_corr_ohm,r_corr_reversed_ohm,trend,uncertainty,result,notes
+6.5,P1,XT60 + (robot side),#1.1A,C,,,,,,,,
+6.5,P2,#1.1A,#1.1B,C,,,,,,,,
+6.5,P3,#1.1B,fuse holder in,C,,,,,,,,
+6.5,P4,fuse holder in,fuse holder out,C,,,,,,,,
+6.5,P5,fuse holder out,#2.1A,C,,,,,,,,
+6.5,P6,#2.1A,#2.1B,C,,,,,,,,
+6.5,P7,#2.1B,switch in,C,,,,,,,,
+6.5,P8,switch in,switch out (OFF),N:x,,,,,,,,
+6.5,P9,switch in,switch out (ON),C,,,,,,,,
+6.5,P10,switch out,#2.3B,C,,,,,,,,
+6.5,P11,#2.3B,#2.3A,C,,,,,,,,
+6.5,P12,#2.3A,#3.2A,C,,,,,,,,
+6.5,P13,#3.2A,#3.2B,C,,,,,,,,
+6.5,P14,#3.2B,#3.4B,C,,,,,,,,
+6.5,P15,#3.4B,#3.6B,C,,,,,,,,
+6.5,P16,#3.6B,#3.8B,C,,,,,,,,
+6.5,P17,#3.8B,#3.10B,C,,,,,,,,
+6.5,P18,#3.10B,#3.12B,C,,,,,,,,
+6.5,P19,#3.2A,#3.12A,C,,,,,,,,
+6.6,G1,XT60 - (robot side),#1.2A,C,,,,,,,,
+6.6,G2,#1.2A,#1.2B,C,,,,,,,,
+6.6,G3,#1.2B,#2.2A,C,,,,,,,,
+6.6,G4,#2.2A,#2.2B,C,,,,,,,,
+6.6,G5,#2.2B,#2.4B,C,,,,,,,,
+6.6,G6,#2.4B,#2.4A,C,,,,,,,,
+6.6,G7,#2.4A,#3.1A,C,,,,,,,,
+6.6,G8,#3.1A,#3.1B,C,,,,,,,,
+6.6,G9,#3.1B,#3.3B,C,,,,,,,,
+6.6,G10,#3.3B,#3.5B,C,,,,,,,,
+6.6,G11,#3.5B,#3.7B,C,,,,,,,,
+6.6,G12,#3.7B,#3.9B,C,,,,,,,,
+6.6,G13,#3.9B,#3.11B,C,,,,,,,,
+6.6,G14,#3.1A,#3.11A,C,,,,,,,,
+6.6,I1,#2.1,#2.2,N:x,,,,,,,,
+6.6,I2,#3.2,#3.1,"N:c,r (0.9 R_div .. R_div + U)",,,,,,,,
+6.6,I3,#2.1,#3.2 (switch OFF),N:x,,,,,,,,
+6.6,I4,XT60 +,XT60 -,N:x,,,,,,,,
+6.7,B-02a,#3.4A,Jetson plug centre,C,,,,,,,,
+6.7,B-02b,#3.3A,Jetson plug sleeve,C,,,,,,,,
+6.7,B-02c,#3.4A,Jetson plug sleeve,N,,,,,,,,
+6.7,B-03a,#3.6A,GeeekPi plug centre,C,,,,,,,,
+6.7,B-03b,#3.5A,GeeekPi plug sleeve,C,,,,,,,,
+6.7,B-03c,#3.6A,GeeekPi plug sleeve,N,,,,,,,,
+6.7,B-04a,#3.8A,perfboard TB-IN + (row 1),C,,,,,,,,
+6.7,B-04b,#3.7A,perfboard TB-IN - (row 2),C,,,,,,,,
