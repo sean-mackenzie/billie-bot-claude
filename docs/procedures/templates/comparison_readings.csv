@@ -1,0 +1,11 @@
+# BLANK TEMPLATE - copy into the session directory outside the repository before use. Not evidence.
+# session_id:
+# date_utc:
+# operator:
+# aar_link:
+# procedure_revision:
+# configuration (PC-n):
+# instrument (model, serial, range, REL applied?):
+# lead_resistance_ohm:
+# columns as read by: python3 tools/measurement/measurement_analysis.py compare <file>
+point_id,unit,setpoint,ref_reading,ref_spec_pct,ref_spec_digits,ref_resolution,dut_reading,dut_spec_pct,dut_spec_digits,dut_resolution,ref_instrument_range,dut_instrument_range,notes

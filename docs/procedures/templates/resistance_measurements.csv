@@ -1,0 +1,26 @@
+# BLANK TEMPLATE - copy into the session directory outside the repository before use. Not evidence.
+# session_id:
+# date_utc:
+# operator:
+# aar_link:
+# procedure_revision:
+# configuration (PC-n):
+# instrument (model, serial, range, REL applied?):
+# lead_resistance_ohm:
+procedure_step,configuration,point_a_red,point_b,range,r_red_on_a,r_swapped,unit,settled_after_s,trend,meter,uncertainty,notes
+CA-1 6.10,M (module only),IN1 (H-J3 contact 1),TP3 GND,,,,,,,,,
+CA-1 6.10,M (module only),IN2 (H-J3 contact 2),TP3 GND,,,,,,,,,
+CA-1 6.10,M (module only),IN3 (H-J3 contact 3),TP3 GND,,,,,,,,,
+CA-1 6.10,M (module only),IN4 (H-J3 contact 4),TP3 GND,,,,,,,,,
+CA-1 6.10,M (module only),IN1 (H-J3 contact 1),TP2 +5V,,,,,,,,,
+CA-1 6.10,M (module only),IN2 (H-J3 contact 2),TP2 +5V,,,,,,,,,
+CA-1 6.10,M (module only),IN3 (H-J3 contact 3),TP2 +5V,,,,,,,,,
+CA-1 6.10,M (module only),IN4 (H-J3 contact 4),TP2 +5V,,,,,,,,,
+CA-1 6.10,S (system),TP8 (IN1),TP3 GND,,,,,,,,,
+CA-1 6.10,S (system),TP9 (IN2),TP3 GND,,,,,,,,,
+CA-1 6.10,S (system),TP10 (IN3),TP3 GND,,,,,,,,,
+CA-1 6.10,S (system),TP11 (IN4),TP3 GND,,,,,,,,,
+CA-1 6.10,S (system),TP8 (IN1),TP2 +5V,,,,,,,,,
+CA-1 6.10,S (system),TP9 (IN2),TP2 +5V,,,,,,,,,
+CA-1 6.10,S (system),TP10 (IN3),TP2 +5V,,,,,,,,,
+CA-1 6.10,S (system),TP11 (IN4),TP2 +5V,,,,,,,,,

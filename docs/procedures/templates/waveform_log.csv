@@ -1,0 +1,10 @@
+# BLANK TEMPLATE - copy into the session directory outside the repository before use. Not evidence.
+# session_id:
+# date_utc:
+# operator:
+# aar_link:
+# procedure_revision:
+# configuration (PC-n):
+# instrument (model, serial, range, REL applied?):
+# lead_resistance_ohm:
+capture_file,subtest,instrument,channel,probe_attenuation,coupling,volts_per_div,time_per_div,sample_interval_s,record_points,trigger,pre_trigger_fraction,load_and_settings,analysis_command,notes

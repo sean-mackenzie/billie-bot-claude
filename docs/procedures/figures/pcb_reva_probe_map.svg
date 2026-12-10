@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1510" height="840" viewBox="0 0 1510 840">
+<title>PCB RevA probe and connector map (top view, from KiCad copper)</title>
+<rect width="1510" height="840" fill="#fff"/>
+<rect x="230.0" y="70.0" width="950.0" height="650.0" fill="#eef5ec" stroke="#2a6" stroke-width="2"/>
+<text x="230.0" y="42.0" font-family="Helvetica,Arial,sans-serif" font-size="14" text-anchor="start" font-weight="bold" fill="#000">Motor Interconnect PCB RevA - TOP (component) side, as seen from above</text>
+<text x="230.0" y="58.0" font-family="Helvetica,Arial,sans-serif" font-size="11" text-anchor="start" font-weight="normal" fill="#000">Board mm, origin top-left, y downward (KiCad). Pad centres from the KiCad copper; J4 legend on the board is WRONG - use this map.</text>
+<circle cx="300.0" cy="650.0" r="16.0" fill="none" stroke="#888"/>
+<circle cx="1110.0" cy="650.0" r="16.0" fill="none" stroke="#888"/>
+<circle cx="300.0" cy="140.0" r="16.0" fill="none" stroke="#888"/>
+<circle cx="1110.0" cy="140.0" r="16.0" fill="none" stroke="#888"/>
+<rect x="605.0" y="85.0" width="200.0" height="400.0" fill="none" stroke="#999" stroke-dasharray="4 3"/>
+<text x="705.0" y="498.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="middle" font-weight="normal" fill="#555">Motor Nano outline (J7/J8)</text>
+<text x="705.0" y="80.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="middle" font-weight="bold" fill="#a00">USB ^ JETSON  (USB end = pin 1 of J7 and J8)</text>
+<rect x="623.8" y="107.19999999999999" width="10" height="10" fill="#c80" stroke="#000"/>
+<text x="637.8" y="116.2" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J7.1 NC</text>
+<circle cx="628.8" cy="137.6" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="628.8" cy="163.0" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="628.8" cy="188.4" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="628.8" cy="213.79999999999998" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="628.8" cy="239.2" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="628.8" cy="264.6" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="628.8" cy="290.0" r="4" fill="#c80" stroke="#000"/>
+<text x="637.8" y="294.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J7.8 A4 ENC_L_A</text>
+<circle cx="628.8" cy="315.4" r="4" fill="#c80" stroke="#000"/>
+<text x="637.8" y="319.4" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J7.9 A5 ENC_L_B</text>
+<circle cx="628.8" cy="340.79999999999995" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="628.8" cy="366.2" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="628.8" cy="391.6" r="4" fill="#c80" stroke="#000"/>
+<text x="637.8" y="395.6" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J7.12 5V to F1.1</text>
+<circle cx="628.8" cy="417.0" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="628.8" cy="442.40000000000003" r="4" fill="#c80" stroke="#000"/>
+<text x="637.8" y="446.4" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J7.14 GND</text>
+<circle cx="628.8" cy="467.8" r="4" fill="#ddd" stroke="#000"/>
+<text x="637.8" y="471.8" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J7.15 NC</text>
+<rect x="776.1999999999999" y="107.19999999999999" width="10" height="10" fill="#c80" stroke="#000"/>
+<text x="790.2" y="116.2" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J8.1 NC</text>
+<circle cx="781.1999999999999" cy="137.6" r="4" fill="#c80" stroke="#000"/>
+<text x="790.2" y="141.6" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J8.2 D11 IN4</text>
+<circle cx="781.1999999999999" cy="163.0" r="4" fill="#c80" stroke="#000"/>
+<text x="790.2" y="167.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J8.3 D10 IN3</text>
+<circle cx="781.1999999999999" cy="188.4" r="4" fill="#c80" stroke="#000"/>
+<text x="790.2" y="192.4" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J8.4 D9 IN2</text>
+<circle cx="781.1999999999999" cy="213.79999999999998" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="781.1999999999999" cy="239.2" r="4" fill="#c80" stroke="#000"/>
+<text x="790.2" y="243.2" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J8.6 D7 ENC_R_B</text>
+<circle cx="781.1999999999999" cy="264.6" r="4" fill="#c80" stroke="#000"/>
+<text x="790.2" y="268.6" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J8.7 D6 ENC_R_A</text>
+<circle cx="781.1999999999999" cy="290.0" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="781.1999999999999" cy="315.4" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="781.1999999999999" cy="340.79999999999995" r="4" fill="#c80" stroke="#000"/>
+<text x="790.2" y="344.8" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J8.10 D3 IN1</text>
+<circle cx="781.1999999999999" cy="366.2" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="781.1999999999999" cy="391.6" r="4" fill="#c80" stroke="#000"/>
+<text x="790.2" y="395.6" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J8.12 GND</text>
+<circle cx="781.1999999999999" cy="417.0" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="781.1999999999999" cy="442.40000000000003" r="4" fill="#ddd" stroke="#000"/>
+<circle cx="781.1999999999999" cy="467.8" r="4" fill="#ddd" stroke="#000"/>
+<text x="790.2" y="471.8" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="start" font-weight="normal" fill="#000">J8.15 NC</text>
+<line x1="580.4" y1="391.59999999999997" x2="529.6" y2="391.59999999999997" stroke="#555" stroke-width="3"/>
+<circle cx="580.4" cy="391.59999999999997" r="5" fill="#fc6" stroke="#000"/>
+<circle cx="529.6" cy="391.59999999999997" r="5" fill="#fc6" stroke="#000"/>
+<text x="555.0" y="370.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="middle" font-weight="bold" fill="#000">F1 RXEF050</text>
+<text x="580.4" y="416.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">1</text>
+<text x="529.6" y="416.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">2</text>
+<circle cx="470.0" cy="530.0" r="50.0" fill="none" stroke="#557" stroke-width="1.5"/>
+<text x="501.0" y="534.0" font-family="Helvetica,Arial,sans-serif" font-size="12" text-anchor="start" font-weight="bold" fill="#000">+</text>
+<text x="470.0" y="593.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">C5 470 uF (+ pad 1 = +12V, right)</text>
+<circle cx="365.0" cy="525.0" r="12.5" fill="#fff" stroke="#d22" stroke-width="3"/>
+<text x="349.0" y="529.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="bold" fill="#d22">TP1 +12V</text>
+<circle cx="555.0" cy="440.0" r="12.5" fill="#fff" stroke="#e70" stroke-width="3"/>
+<text x="539.0" y="444.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="bold" fill="#e70">TP2 +5V_LOGIC</text>
+<circle cx="365.0" cy="475.0" r="12.5" fill="#fff" stroke="#222" stroke-width="3"/>
+<text x="349.0" y="479.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="bold" fill="#222">TP3 GND</text>
+<circle cx="475.0" cy="225.0" r="12.5" fill="#fff" stroke="#15c" stroke-width="3"/>
+<text x="459.0" y="229.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="bold" fill="#15c">TP4 ENC_L_A</text>
+<circle cx="475.0" cy="290.0" r="12.5" fill="#fff" stroke="#15c" stroke-width="3"/>
+<text x="459.0" y="294.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="bold" fill="#15c">TP5 ENC_L_B</text>
+<circle cx="960.0" cy="335.0" r="12.5" fill="#fff" stroke="#15c" stroke-width="3"/>
+<text x="976.0" y="339.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="bold" fill="#15c">TP6 ENC_R_A</text>
+<circle cx="960.0" cy="255.0" r="12.5" fill="#fff" stroke="#15c" stroke-width="3"/>
+<text x="976.0" y="259.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="bold" fill="#15c">TP7 ENC_R_B</text>
+<circle cx="890.0" cy="480.0" r="12.5" fill="#fff" stroke="#15c" stroke-width="3"/>
+<text x="890.0" y="502.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="bold" fill="#15c">TP8 IN1</text>
+<circle cx="930.0" cy="480.0" r="12.5" fill="#fff" stroke="#15c" stroke-width="3"/>
+<text x="930.0" y="513.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="bold" fill="#15c">TP9 IN2</text>
+<circle cx="970.0" cy="480.0" r="12.5" fill="#fff" stroke="#15c" stroke-width="3"/>
+<text x="970.0" y="502.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="bold" fill="#15c">TP10 IN3</text>
+<circle cx="1010.0" cy="480.0" r="12.5" fill="#fff" stroke="#15c" stroke-width="3"/>
+<text x="1010.0" y="513.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="bold" fill="#15c">TP11 IN4</text>
+<rect x="287.5" y="235.0" width="10" height="10" fill="#c80" stroke="#000"/>
+<text x="282.5" y="244.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="normal" fill="#000">J1.1 OUT2 motor</text>
+<rect x="1112.5" y="335.0" width="10" height="10" fill="#c80" stroke="#000"/>
+<text x="1127.5" y="344.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">J2.1 OUT4 motor</text>
+<circle cx="292.5" cy="260.0" r="5" fill="#c80" stroke="#000"/>
+<text x="282.5" y="264.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="normal" fill="#000">J1.2 GND enc</text>
+<circle cx="1117.5" cy="320.0" r="5" fill="#c80" stroke="#000"/>
+<text x="1127.5" y="324.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">J2.2 GND enc</text>
+<circle cx="292.5" cy="280.0" r="5" fill="#c80" stroke="#000"/>
+<text x="282.5" y="284.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="normal" fill="#000">J1.3 ENC_L_A</text>
+<circle cx="1117.5" cy="300.0" r="5" fill="#c80" stroke="#000"/>
+<text x="1127.5" y="304.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">J2.3 ENC_R_A</text>
+<circle cx="292.5" cy="300.0" r="5" fill="#c80" stroke="#000"/>
+<text x="282.5" y="304.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="normal" fill="#000">J1.4 ENC_L_B</text>
+<circle cx="1117.5" cy="280.0" r="5" fill="#c80" stroke="#000"/>
+<text x="1127.5" y="284.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">J2.4 ENC_R_B</text>
+<circle cx="292.5" cy="320.0" r="5" fill="#c80" stroke="#000"/>
+<text x="282.5" y="324.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="normal" fill="#000">J1.5 +5V_LOGIC enc VCC</text>
+<circle cx="1117.5" cy="260.0" r="5" fill="#c80" stroke="#000"/>
+<text x="1127.5" y="264.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">J2.5 +5V_LOGIC enc VCC</text>
+<circle cx="292.5" cy="340.0" r="5" fill="#c80" stroke="#000"/>
+<text x="282.5" y="344.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="normal" fill="#000">J1.6 OUT1 motor</text>
+<circle cx="1117.5" cy="240.0" r="5" fill="#c80" stroke="#000"/>
+<text x="1127.5" y="244.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">J2.6 OUT3 motor</text>
+<text x="282.5" y="215.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="bold" fill="#000">J1 LEFT MOTOR (JST PH-6)</text>
+<text x="1127.5" y="215.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="bold" fill="#000">J2 RIGHT MOTOR (JST PH-6)</text>
+<rect x="424.0" y="624.8" width="12" height="12" fill="#c80" stroke="#000"/>
+<text x="430.0" y="664.8" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">1:+12V</text>
+<circle cx="400.0" cy="630.8" r="6" fill="#c80" stroke="#000"/>
+<text x="400.0" y="652.8" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">2:GND</text>
+<text x="415.0" y="740.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="middle" font-weight="bold" fill="#000">J5 12V IN (Micro-Fit 1x2)</text>
+<rect x="599.0" y="624.8" width="12" height="12" fill="#c80" stroke="#000"/>
+<text x="605.0" y="652.8" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">1:+5V_LOGIC</text>
+<circle cx="575.0" cy="630.8" r="6" fill="#c80" stroke="#000"/>
+<text x="575.0" y="664.8" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">2:GND</text>
+<circle cx="545.0" cy="630.8" r="6" fill="#c80" stroke="#000"/>
+<text x="545.0" y="652.8" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">3:+12V</text>
+<text x="575.0" y="756.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="middle" font-weight="bold" fill="#000">J6 L298 PWR (Micro-Fit 1x3)</text>
+<rect x="759.0" y="624.8" width="12" height="12" fill="#c80" stroke="#000"/>
+<text x="774.0" y="652.8" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="bold" fill="#a00">1:OUT3</text>
+<circle cx="735.0" cy="630.8" r="6" fill="#c80" stroke="#000"/>
+<text x="726.0" y="652.8" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="bold" fill="#a00">2:OUT2</text>
+<circle cx="765.0" cy="600.8" r="6" fill="#c80" stroke="#000"/>
+<text x="774.0" y="588.8" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="bold" fill="#a00">3:OUT4</text>
+<circle cx="735.0" cy="600.8" r="6" fill="#c80" stroke="#000"/>
+<text x="726.0" y="588.8" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="end" font-weight="bold" fill="#a00">4:OUT1</text>
+<text x="750.0" y="740.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="middle" font-weight="bold" fill="#a00">J4 L298 OUT (Micro-Fit 2x2) - COPPER</text>
+<rect x="901.5" y="638.0" width="12" height="12" fill="#c80" stroke="#000"/>
+<text x="907.5" y="666.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">1:IN1</text>
+<circle cx="932.5" cy="644.0" r="6" fill="#c80" stroke="#000"/>
+<text x="932.5" y="678.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">2:IN2</text>
+<circle cx="957.5" cy="644.0" r="6" fill="#c80" stroke="#000"/>
+<text x="957.5" y="666.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">3:IN3</text>
+<circle cx="982.5" cy="644.0" r="6" fill="#c80" stroke="#000"/>
+<text x="982.5" y="678.0" font-family="Helvetica,Arial,sans-serif" font-size="9" text-anchor="middle" font-weight="normal" fill="#000">4:IN4</text>
+<text x="945.0" y="756.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="middle" font-weight="bold" fill="#000">J3 L298 CTRL (JST XH-4)</text>
+<text x="705.0" y="786.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="middle" font-weight="normal" fill="#444">Square pad = pin 1. Board edge with J3-J6 faces the L298N side; harness exits are side-entry / right-angle.</text>
+<text x="1355.0" y="80.0" font-family="Helvetica,Arial,sans-serif" font-size="12" text-anchor="start" font-weight="bold" fill="#000">Legend</text>
+<circle cx="1361.0" cy="98.0" r="6" fill="#fff" stroke="#d22" stroke-width="3"/>
+<text x="1373.0" y="102.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">+12V (VBAT_SW) - TP1</text>
+<circle cx="1361.0" cy="116.0" r="6" fill="#fff" stroke="#e70" stroke-width="3"/>
+<text x="1373.0" y="120.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">+5V_LOGIC - TP2</text>
+<circle cx="1361.0" cy="134.0" r="6" fill="#fff" stroke="#222" stroke-width="3"/>
+<text x="1373.0" y="138.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">GND - TP3</text>
+<circle cx="1361.0" cy="152.0" r="6" fill="#fff" stroke="#15c" stroke-width="3"/>
+<text x="1373.0" y="156.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">signal test points</text>
+<circle cx="1361.0" cy="170.0" r="6" fill="#fff" stroke="#c80" stroke-width="3"/>
+<text x="1373.0" y="174.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">connector pad (copper)</text>
+<text x="1355.0" y="205.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">J4 (copper, authoritative):</text>
+<text x="1355.0" y="219.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">J4.1 OUT3  J4.2 OUT2</text>
+<text x="1355.0" y="233.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">J4.3 OUT4  J4.4 OUT1</text>
+<text x="1355.0" y="247.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000"></text>
+<text x="1355.0" y="261.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">Not routed on the PCB:</text>
+<text x="1355.0" y="275.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">Nano RST (J7.13, J8.13),</text>
+<text x="1355.0" y="289.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">D0/RX (J8.14), D1/TX (J8.15):</text>
+<text x="1355.0" y="303.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">probe at the Nano's own</text>
+<text x="1355.0" y="317.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">header pin tops only.</text>
+<text x="1355.0" y="331.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000"></text>
+<text x="1355.0" y="345.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">No test point on OUT1-OUT4:</text>
+<text x="1355.0" y="359.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">use L298N OUT screw terminals.</text>
+<text x="1355.0" y="373.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">No test point on NANO_5V_RAW:</text>
+<text x="1355.0" y="387.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">use F1 pin 1.</text>
+<text x="1355.0" y="401.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000"></text>
+<text x="1355.0" y="415.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">Source: KiCad 10.0.5 RevA</text>
+<text x="1355.0" y="429.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">netlist and PCB (as-designed).</text>
+<text x="1355.0" y="443.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">Not evidence of the as-built</text>
+<text x="1355.0" y="457.0" font-family="Helvetica,Arial,sans-serif" font-size="10" text-anchor="start" font-weight="normal" fill="#000">board.</text>
+</svg>
