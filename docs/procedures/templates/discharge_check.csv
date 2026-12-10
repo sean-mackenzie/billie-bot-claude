@@ -1,0 +1,14 @@
+# BLANK TEMPLATE - copy into the session directory outside the repository before use. Not evidence.
+# session_id:
+# date_utc:
+# operator:
+# aar_link:
+# procedure_revision:
+# configuration (PC-n):
+# PROC-CA-1 6.1 (OD-PREP-02): |V| + U <= 0.05 V at every point; magnitude, sign recorded; functional check with a known cell before and after
+point,net,meter,range,v_signed_V,u_bound_V,abs_v_plus_u_V,meets_0.05V,functional_check_before,functional_check_after,wait_since_isolation_min,notes
+TP1/TP3,+12V,,,,,,,,,,
+TP2/TP3,+5V_LOGIC,,,,,,,,,,
+#3.2/#3.1,VBAT_SW,,,,,,,,,,
+#2.1/#2.2,VBAT_UNSW,,,,,,,,,,
+XT60 +/-,battery input,,,,,,,,,,

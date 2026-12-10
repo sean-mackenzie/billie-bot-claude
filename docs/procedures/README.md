@@ -2,7 +2,9 @@
 
 Reusable procedures for the physical activities of the approved
 [Integration and Commissioning Plan](../design/BILLIEBOT_V2_INTEGRATION_COMMISSIONING_PLAN.md)
-(ICP Revision 2, §12, §18.4). Prepared in PREP-A (ICP §21).
+(ICP Revision 2, §12, §18.4). Prepared in PREP-A (ICP §21), corrected in PREP-A1B after the
+owner's independent review, and accepted for use by the owner through PREP-A1B. The procedures
+are at revision B.
 
 **A procedure authorizes nothing.** Each session needs its own activity authorization record (AAR,
 ICP §12.1), written by the owner as a comment on the governing issue. Preparation of a procedure
@@ -37,7 +39,7 @@ Supporting material:
 | Session | Procedures | Configuration | Authorization | Prerequisites |
 |---|---|---|---|---|
 | **S-0** Instrument bench | CA-5, in independent subtests S0-A to S0-I | No robot, no battery; the supply drives only rated resistive test loads | One AAR per sitting on #65, listing the subtests and loads it covers | Instrument software installed by the owner, not by Claude Code; loads and leads of CA-5 §9.10 available for the subtests chosen |
-| **S-1** Open robot, unpowered | CA-1, CA-2, CA-3 | PC-0 throughout | One AAR on #64 that names all three procedures (or one AAR per procedure on #64, #53 and #70) | PC-0 established by the shared steps below; the readiness subtests the S-1 measurements rely on (below) |
+| **S-1** Open robot, unpowered | CA-1, CA-2, CA-3 | PC-0 throughout | One AAR on #64 from the [common S-1 template](#common-s-1-activity-authorization-record-template), naming all three procedures (or the same template per procedure on #64, #53 and #70, other rows struck) | PC-0 established by the shared steps below; the readiness subtests the S-1 measurements rely on (below) |
 
 **S-1 does not wait for the whole of CA-5.** CA-5 is modular. An S-1 measurement may rely on an
 instrument only once that instrument's readiness record covers the use. For S-1 that is a small,
@@ -47,6 +49,7 @@ unpowered set:
 |---|---|---|
 | Continuity and resistance with the AstroAI | S0-A (AstroAI identity and specification), S0-C1 (leads, zero, continuity threshold, ohmmeter open-circuit voltage) | No |
 | IN1–IN4 to ground resistance with the UT61E+ | S0-A (UT61E+), S0-C1, S0-C2 (resistance comparison) | No |
+| Discharge check (DC voltage, PROC-CA-1 §6.1) | S0-A (the meter's DC voltage specification) and the functional check written in §6.1 | No |
 | Lengths, photographs | None | No |
 
 These subtests can open S-1 under the S-1 AAR, or run as an S-0 sitting of their own. The supply,
@@ -57,7 +60,9 @@ all three):
 
 | Shared step | Where it is written | Used by |
 |---|---|---|
-| PC-0 establishment, discharge verification and as-found photographs | CA-1 §6.1 | All three |
+| PC-0 establishment, energy sources, discharge verification and as-found photographs | CA-1 §6.1 | All three |
+| Classification rules for resistance readings (C, O, N) and the mapping rule | CA-1 §5.5 | CA-1, CA-2 |
+| Unplugging the Jetson DC plug, the GeeekPi plug and the Nano USB cables (ground-path isolation; localization) | CA-2 §5.1 | CA-2, CA-1 §5.5 |
 | Jetson USB port map recorded **before** any USB cable is unplugged | CA-3 §6.4 | CA-2 (ground-path isolation), CA-3 |
 | H-J5 continuity (J5 ↔ `#3.11A`/`#3.12A`) | CA-1 §6.6 | CA-2 B-05 |
 | Re-mating, as-left verification and final photographs | CA-1 §6.13, CA-2 §6.10, CA-3 §6.8 | All three |
@@ -72,6 +77,32 @@ anything is unplugged) → CA-1 → CA-2 → the rest of CA-3 → as-left verifi
 - **DD-01 design record, preliminary suitability (stage 1, ICP §10.4)**: CA-1 VO-10 module
   findings and input resistances; CA-2 VO-13 motor documentation; CA-2 component ratings; CA-1
   probe-access worksheet; CA-5 ACS724 and supply readiness records.
+
+## Common S-1 activity authorization record template
+
+Copy into a comment on #64 (or on #53 or #70 if one procedure is authorized alone). The owner
+completes the bracketed fields and strikes what is not authorized; everything else is supplied by
+the procedures (ICP §12.1).
+
+```markdown
+**Activity authorization record — session S-1 (CA-1, CA-2, CA-3)**
+
+| Field | Content |
+|---|---|
+| Activity and procedures | Session S-1: CA-1 docs/procedures/PROC-CA-1-pcb-harness-inspection.md; CA-2 docs/procedures/PROC-CA-2-distribution-inspection.md; CA-3 docs/procedures/PROC-CA-3-sensor-mounting-usb-inspection.md; revision B at commit [sha]. [Strike any procedure not authorized] |
+| Hardware and software configuration | PC-0 throughout. Robot as built; PCB RevA; harnesses H-J1–H-J6 as installed; distribution as built (HW §6.3, Figure E1); firmware identity: not established; no software; calibration: none in force; PQR: none |
+| Devices and commands | None. No device is powered, enumerated or commanded |
+| Preconditions | No ladder row gates PC-0 inspection. PC-0 established, energy sources addressed and discharge verified per PROC-CA-1 §6.1 before any contact (shared step). CA-3 §6.4 USB port map recorded before any USB cable is unplugged. Instrument readiness records [refs]: AstroAI and UT61E+, S0-A (resistance and DC voltage specifications), S0-C1, S0-C2 |
+| Operating limits | No energization of any kind; no battery; no laboratory supply; no powered USB host connected to either Nano; wheels not turned during measurements |
+| Permitted handling | Opening the robot for access; covers removed: [list or "none"]. Each [yes/no]: (a) unmating and re-mating H-J3, H-J4, H-J6 at the PCB end (CA-1); (b) unmating and re-mating H-J5 at the PCB J5, for localization only (CA-1, CA-2); (c) unplugging and re-plugging the Jetson DC plug and the GeeekPi plug (CA-2; CA-1 localization); (d) unplugging and re-plugging both Nano USB cables at the Jetson, after the port map (CA-2; CA-1 localization); (e) opening the fuse-holder cap, removing the fuse to read it and re-inserting the same fuse in the same orientation (CA-2); (f) operating the master switch ON and back OFF in PC-0 (CA-2); (g) applying removable cable labels (CA-3) |
+| Physical restrictions | No rework, re-tightening, re-termination, replacement, jumper change or permanent labelling; no disassembly beyond the listed covers; no weighing that needs removal; no CAD change |
+| Decision rules | Continuity C rule (OD-PREP-01) and discharge criterion (OD-PREP-02) as written. O and N rules of PROC-CA-1 §5.5 [PE]: [accepted as written / changed: …] |
+| Validity | [date / session S-1]; ends on completion, on any abort, or on any configuration change |
+| Owner approval | [name, date] |
+| Evidence required | Data sheets, photo logs and the raw-data manifest SHA-256 of each authorized procedure; one evidence record per procedure (ICP §18.3) |
+```
+
+S-0 uses the per-sitting template of PROC-CA-5 §5.5.
 
 ## Status vocabulary used in the data sheets
 

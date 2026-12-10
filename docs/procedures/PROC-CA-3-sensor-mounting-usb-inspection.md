@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Procedure | PROC-CA-3-sensor-mounting-usb-inspection |
-| Revision | A, draft prepared in PREP-A for owner review; not yet accepted |
+| Revision | B: PREP-A draft (revision A) corrected in PREP-A1B; accepted for use by the owner through PREP-A1B. Execution needs a separate AAR |
 | Activity | CA-3 (ICP §12.4), session S-1 (ICP §11.4) |
 | Governing issues | #70 (VO-25 physical part, VO-27, VO-28); #66 (VO-11 physical allocation, VO-12 cable) |
 | Baseline | `main` at `ec27150`; HW design Revision 2 §4 (frames, placement, gaps), §7.3, §13, §14, §15, §18, §22; protected CAD (`hardware/geometry/`, tag `billiebot-cad-ros-baseline-v1.0.0`), read only |
@@ -46,7 +46,8 @@ for an authorized CAD review (ICP §9.5, §12.4).
 
 ### 5.1 Hardware configuration
 
-PC-0, as established and verified by **PROC-CA-1 §6.1** (shared S-1 step). The robot stands on a
+PC-0, as established and verified by **PROC-CA-1 §6.1** (shared S-1 step: energy sources addressed
+and discharge verified, |V| + U ≤ 0.05 V, owner decision OD-PREP-02). The robot stands on a
 flat, level surface on its wheels and caster for the position measurements.
 
 ### 5.2 Ladder rows
@@ -67,24 +68,16 @@ No electrical instrument is used.
 
 ### 5.4 Activity authorization record (AAR) — template
 
-Use the S-1 AAR of PROC-CA-1 §5.4 when it names CA-3. Otherwise post this on #70 (and reference it
-on #66):
+Use the **common S-1 AAR template** in the [procedures README](README.md#common-s-1-activity-authorization-record-template).
+It is pre-populated for CA-1, CA-2 and CA-3. If CA-3 is authorized alone, post it on #70 (and
+reference it on #66) with the other procedures' rows struck. The handling CA-3 needs, each to be
+permitted there:
 
-```markdown
-**Activity authorization record — CA-3 (session S-1)**
-
-| Field | Content |
+| Handling | Used in |
 |---|---|
-| Activity and procedure | CA-3; docs/procedures/PROC-CA-3-sensor-mounting-usb-inspection.md, revision A at commit [sha] |
-| Hardware and software configuration | PC-0. Robot as built; no software; firmware identity: not established; calibration: none; PQR: none |
-| Devices and commands | None. No device is powered, enumerated or commanded |
-| Preconditions | No ladder row gates PC-0 inspection. PC-0 established and verified per PROC-CA-1 §6.1 |
-| Operating limits | No energization of any kind |
-| Physical restrictions | Observation, measurement and cable tracing only. Applying removable cable labels [yes/no]. Removing covers for access: [list or "none"]. No unplugging for identification (CA-2 unplugging happens after §6.4 is recorded). No weighing that needs removal. No CAD change |
-| Validity | [date / session S-1]; ends on completion, on any abort, or on any configuration change |
-| Owner approval | [name, date] |
-| Evidence required | CA-3 data sheets §6.2–§6.8, photo log §11, raw-data manifest SHA-256; evidence record per ICP §18.3 |
-```
+| Removing covers for access (listed in the AAR) | §6.3–§6.7 |
+| Applying removable cable labels | §6.4 |
+| Observation, measurement and cable tracing only; no unplugging for identification (CA-2 unplugs only after §6.4 is recorded); no weighing that needs removal; no CAD change | Throughout |
 
 ## 6. Method
 

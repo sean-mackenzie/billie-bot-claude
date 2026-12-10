@@ -13,10 +13,13 @@ Subcommands (run from the repository root):
                                  manufacturer error bound and its rectangular standard uncertainty
     compare CSV                  device-under-test reading versus reference reading, per point
     acs724 CSV                   ACS724 transfer-function fit, offset, sensitivity, residuals,
-                                 repeatability and an uncertainty budget
+                                 repeatability, parameter uncertainty budget (reported as
+                                 INCOMPLETE when an input is missing) and, with --use-vout-u,
+                                 the uncertainty of a later current measurement
     waveform CSV                 waveform statistics, peak, and step metrics (rise, overshoot,
                                  settling) from an oscilloscope CSV export
-    decay CSV                    exponential decay time constant (output-capacitance method)
+    decay CSV                    exponential decay time constant with a single-exponential
+                                 model check (output-capacitance method)
     capacitance --tau-open T1 --tau-bleed T2 --bleed-ohms R
                                  capacitance from two decay time constants
     vcd FILE                     logic-analyser VCD export: edges, frequency, duty, pulse widths,
@@ -259,24 +262,68 @@ def cmd_spec(args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------------------------
+# Specification fields: known value, known zero, not applicable, or MISSING
+# --------------------------------------------------------------------------------------------
+# A blank cell is MISSING (unknown): it is never replaced by zero. "0" is a known zero
+# contribution. "n/a" declares the contribution not applicable (for example no transfer step in
+# method A); it contributes nothing and is reported as declared.
+
+GIVEN, KNOWN_ZERO, NOT_APPLICABLE, MISSING = "given", "known zero", "declared n/a", "MISSING"
+
+
+def sfield(row: Dict[str, str], key: str) -> Tuple[Optional[float], str]:
+    v = row.get(key, "").strip()
+    if v == "" or v == "-":
+        return None, MISSING
+    if v.lower() in {"n/a", "na", "not applicable"}:
+        return 0.0, NOT_APPLICABLE
+    x = float(v)
+    return x, (KNOWN_ZERO if x == 0 else GIVEN)
+
+
+def spec_parts(row: Dict[str, str], pct_key: str, dig_key: str, res_key: str,
+               reading: float) -> Tuple[Optional[float], Optional[float], List[str]]:
+    """Split a +-(pct % of reading + digits x resolution) specification into its gain part
+    (pct % of |reading|) and its digit part (digits x resolution). Returns (gain, digit, missing
+    keys). The digit part already covers display resolution: no separate quantization term is
+    added (it would be counted twice)."""
+    missing = []
+    pct, ps = sfield(row, pct_key)
+    dig, ds = sfield(row, dig_key)
+    res, rs = sfield(row, res_key)
+    if ps == MISSING:
+        missing.append(pct_key)
+    if ds == MISSING:
+        missing.append(dig_key)
+    if dig not in (None, 0.0) and rs == MISSING:
+        missing.append(res_key)
+    gain = abs(reading) * pct / 100.0 if pct is not None else None
+    digit = (dig * res if dig else 0.0) if (dig is not None and (dig == 0.0 or res is not None)) else None
+    return gain, digit, missing
+
+
+# --------------------------------------------------------------------------------------------
 # compare (read-back or meter comparison)
 # --------------------------------------------------------------------------------------------
 
-def compare_rows(rows: List[Dict[str, str]]) -> List[Dict[str, Optional[float]]]:
+def compare_rows(rows: List[Dict[str, str]]) -> List[Dict[str, object]]:
     out = []
     for r in rows:
         dut, ref = fnum(r, "dut_reading"), fnum(r, "ref_reading")
         if dut is None or ref is None:
             continue
-        rb = spec_bound(ref, fnum(r, "ref_spec_pct", 0.0), fnum(r, "ref_spec_digits", 0.0),
-                        fnum(r, "ref_resolution", 0.0))
-        dpct = fnum(r, "dut_spec_pct")
-        db = (spec_bound(dut, dpct, fnum(r, "dut_spec_digits", 0.0), fnum(r, "dut_resolution", 0.0))
-              if dpct is not None else None)
-        err = dut - ref
+        rg, rd, rmiss = spec_parts(r, "ref_spec_pct", "ref_spec_digits", "ref_resolution", ref)
+        rb = rg + rd if not rmiss else None
+        dkeys = ("dut_spec_pct", "dut_spec_digits", "dut_resolution")
+        if all(r.get(k, "").strip() == "" for k in dkeys):
+            db, dmiss, dut_given = None, [], False
+        else:
+            dg, dd, dmiss = spec_parts(r, *dkeys, dut)
+            db, dut_given = (dg + dd if not dmiss else None), True
         out.append({"point_id": r.get("point_id", ""), "unit": r.get("unit", ""), "ref": ref, "dut": dut,
-                    "error": err, "ref_bound": rb, "dut_bound": db,
-                    "combined_bound": (rb + db) if db is not None else None})
+                    "error": dut - ref, "ref_bound": rb, "dut_bound": db, "dut_spec_given": dut_given,
+                    "missing": rmiss + dmiss,
+                    "combined_bound": (rb + db) if (rb is not None and db is not None) else None})
     return out
 
 
@@ -288,22 +335,60 @@ def cmd_compare(args: argparse.Namespace) -> int:
     print(synthetic_banner(path) + f"Comparison: {path.name}\n")
     rows = []
     for e in res:
-        if e["combined_bound"] is not None:
+        if e["missing"]:
+            obs = "INCOMPLETE: missing " + ", ".join(e["missing"])  # type: ignore[arg-type]
+        elif e["combined_bound"] is not None:
             obs = "within combined bounds" if abs(e["error"]) <= e["combined_bound"] else "EXCEEDS combined bounds"
+        elif not e["dut_spec_given"]:
+            obs = "DUT spec not given: characterization only, no judgement against the DUT"
         else:
-            obs = "DUT spec not given"
+            obs = "INCOMPLETE"
         rows.append([e["point_id"], e["unit"], fmt(e["ref"]), fmt(e["dut"]), fmt(e["error"], 4),
                      fmt(e["ref_bound"], 3), fmt(e["dut_bound"], 3), obs])
     print(table(["point", "unit", "reference", "DUT", "DUT - ref", "ref bound +-", "DUT bound +-", "observation"], rows))
     print("\nBounds are manufacturer limits (linear sum when both are given: a worst-case comparison, not a"
-          " statistical statement). An observation is not an acceptance decision: acceptance is the"
-          " owner's, against the use the readiness record states.")
+          " statistical statement). A blank specification cell is MISSING and is never taken as zero; write 0"
+          " for a known zero and n/a for a declared non-applicable term. An observation is not an acceptance"
+          " decision: acceptance is the owner's, against the use the readiness record states.")
     return 0
 
 
 # --------------------------------------------------------------------------------------------
 # ACS724
 # --------------------------------------------------------------------------------------------
+# Measurement model during characterization: VOUT_i = V0 + S * I_true,i (at the session's VCC).
+# Least squares on the recorded (I_ref,i, VOUT_i) gives S and V0. Each instrument contribution is
+# propagated to S and V0 through the least-squares weights:
+#   slope     S  = sum c_i VOUT_i,  c_i = (x_i - xbar)/Sxx
+#   intercept V0 = sum w_i VOUT_i,  w_i = 1/n - xbar c_i
+# An error e_i in I_ref changes VOUT by -S e_i in the model, an error e_i in VOUT by e_i.
+#  - percentage-of-reading (gain) part, one range: one common relative error eps, propagated
+#    exactly (I_ref gain: dS = S eps, dV0 = 0; VOUT gain: dS = S eps, dV0 = V0 eps).
+#  - digit part, transfer bound, VCC variation: per-point errors whose sign pattern is unknown;
+#    propagated WORST CASE (sum |c_i| e_i, sum |w_i| e_i). Conservative by construction.
+# Each bound is converted to a standard uncertainty with an ASSUMED rectangular distribution
+# (bound/sqrt3). The fit's statistical term (residual scatter) is kept separate; it partly overlaps
+# the random part of the meter specifications, a conservative double count that is stated.
+
+@dataclass
+class Term:
+    name: str
+    status: str                  # GIVEN / KNOWN_ZERO / NOT_APPLICABLE / MISSING
+    u_s: Optional[float] = None  # standard uncertainty contributed to S (V/A)
+    u_v0: Optional[float] = None  # standard uncertainty contributed to V0 (V)
+    signed: bool = False         # True: u_s and u_v0 come from one common error (signs known)
+    basis: str = ""
+
+
+def _status(statuses: Sequence[str]) -> str:
+    if MISSING in statuses:
+        return MISSING
+    if all(s == NOT_APPLICABLE for s in statuses):
+        return NOT_APPLICABLE
+    if all(s in (KNOWN_ZERO, NOT_APPLICABLE) for s in statuses):
+        return KNOWN_ZERO
+    return GIVEN
+
 
 def acs724_analysis(rows: List[Dict[str, str]], nominal_sens: Optional[float]) -> Dict[str, object]:
     pts = []
@@ -311,57 +396,145 @@ def acs724_analysis(rows: List[Dict[str, str]], nominal_sens: Optional[float]) -
         i, v = fnum(r, "i_ref_A"), fnum(r, "vout_V")
         if i is None or v is None:
             continue
-        pts.append({"id": r.get("point_id", ""), "i": i, "v": v, "vcc": fnum(r, "vcc_V"),
-                    "i_pct": fnum(r, "i_ref_spec_pct", 0.0), "i_dig": fnum(r, "i_ref_spec_digits", 0.0),
-                    "i_res": fnum(r, "i_ref_resolution_A", 0.0),
-                    "v_pct": fnum(r, "vout_spec_pct", 0.0), "v_dig": fnum(r, "vout_spec_digits", 0.0),
-                    "v_res": fnum(r, "vout_resolution_V", 0.0),
-                    "transfer_A": fnum(r, "i_transfer_u_A", 0.0)})
+        pts.append({"id": r.get("point_id", ""), "i": i, "v": v, "row": r})
     if len(pts) < 3:
         raise SystemExit("at least three points with i_ref_A and vout_V are needed")
-    fit = linear_fit([p["i"] for p in pts], [p["v"] for p in pts])
-    vccs = [p["vcc"] for p in pts if p["vcc"] is not None]
-    vcc = statistics.fmean(vccs) if vccs else None
-    # repeatability: group by setpoint id (point_id), standard deviation of vout
+    x = [p["i"] for p in pts]
+    y = [p["v"] for p in pts]
+    fit = linear_fit(x, y)
+    S, V0, n = fit.slope, fit.intercept, len(pts)
+    xbar = statistics.fmean(x)
+    sxx = sum((xi - xbar) ** 2 for xi in x)
+    c = [(xi - xbar) / sxx for xi in x]
+    w = [1.0 / n - xbar * ci for ci in c]
+    s2 = sum(e * e for e in fit.residuals) / (n - 2)
+    cov_stat = -xbar * s2 / sxx
+
+    terms: List[Term] = [Term("statistical (fit standard errors, type A)", GIVEN, fit.se_slope, fit.se_intercept,
+                              basis="residual scatter; covariance used in the current table")]
+    missing: List[str] = []
+
+    def worst(errs: Sequence[float], scale_x: bool) -> Tuple[float, float]:
+        k = abs(S) if scale_x else 1.0
+        return (k * sum(abs(ci) * e for ci, e in zip(c, errs)) / SQRT3,
+                k * sum(abs(wi) * e for wi, e in zip(w, errs)) / SQRT3)
+
+    for label, pre, unit_res, is_x in (("reference current", "i_ref", "i_ref_resolution_A", True),
+                                       ("VOUT measurement", "vout", "vout_resolution_V", False)):
+        gains, digs, sts_g, sts_d, pcts = [], [], [], [], []
+        for p in pts:
+            reading = p["i"] if is_x else p["v"]
+            g, d, miss = spec_parts(p["row"], f"{pre}_spec_pct", f"{pre}_spec_digits", unit_res, reading)
+            missing += [m for m in miss if m not in missing]
+            gains.append(g)
+            digs.append(d)
+            pcts.append(sfield(p["row"], f"{pre}_spec_pct"))
+            sts_g.append(pcts[-1][1])
+            sts_d.append(sfield(p["row"], f"{pre}_spec_digits")[1])
+        st_g, st_d = _status(sts_g), _status(sts_d)
+        if st_g == MISSING:
+            terms.append(Term(f"{label}: gain (% of reading)", MISSING))
+        else:
+            pvals = {pv for pv, _ in pcts}
+            if len(pvals) == 1:
+                eps = pvals.pop() / 100.0
+                terms.append(Term(f"{label}: gain (% of reading)", st_g, abs(S) * eps / SQRT3,
+                                  (0.0 if is_x else abs(V0) * eps / SQRT3), signed=True,
+                                  basis="one common gain error, exact propagation, rectangular"))
+            else:
+                us, uv = worst([g or 0.0 for g in gains], is_x)
+                terms.append(Term(f"{label}: gain (% of reading)", st_g, us, uv,
+                                  basis="percentage differs between rows (ranges?): worst case, rectangular"))
+        if st_d == MISSING or any(d is None for d in digs):
+            terms.append(Term(f"{label}: digits x resolution", MISSING))
+        else:
+            us, uv = worst(digs, is_x)  # type: ignore[arg-type]
+            terms.append(Term(f"{label}: digits x resolution", st_d, us, uv,
+                              basis="per-point, sign pattern unknown: worst case, rectangular"))
+
+    tr = [sfield(p["row"], "i_transfer_bound_A") for p in pts]
+    st_t = _status([s for _, s in tr])
+    if st_t == MISSING:
+        terms.append(Term("reference-current transfer (method B)", MISSING))
+        missing.append("i_transfer_bound_A")
+    else:
+        us, uv = worst([v or 0.0 for v, _ in tr], True)
+        terms.append(Term("reference-current transfer (method B)", st_t, us, uv,
+                          basis="per-point bound, worst case, rectangular"))
+
+    vcc_f = [sfield(p["row"], "vcc_V") for p in pts]
+    out: Dict[str, object] = {}
+    if any(s == MISSING for _, s in vcc_f):
+        terms.append(Term("VCC variation between points", MISSING))
+        missing.append("vcc_V")
+        vcc = None
+    else:
+        vccs = [v for v, _ in vcc_f]
+        vcc = statistics.fmean(vccs)  # type: ignore[arg-type]
+        # effect of each point's VCC deviation, from the TYPICAL ratiometry coefficients
+        delta = [abs((vi - vcc) * (ACS724_QVO_RAT_COEF * V0 / vcc + ACS724_SENS_RAT_COEF * S * xi / 5.0))
+                 for vi, xi in zip(vccs, x)]  # type: ignore[operator]
+        us, uv = worst(delta, False)
+        st = KNOWN_ZERO if max(vccs) == min(vccs) else GIVEN  # type: ignore[type-var]
+        terms.append(Term("VCC variation between points", st, us, uv,
+                          basis="per-point effect from TYPICAL ratiometry coefficients, worst case, rectangular"))
+        out["vcc_spread"] = max(vccs) - min(vccs)  # type: ignore[type-var,operator]
+
+    complete = all(t.status != MISSING for t in terms)
+    u_s = combine([t.u_s for t in terms]) if complete else None  # type: ignore[misc]
+    u_v0 = combine([t.u_v0 for t in terms]) if complete else None  # type: ignore[misc]
+
     groups: Dict[str, List[float]] = {}
     for p in pts:
         groups.setdefault(p["id"], []).append(p["v"])
     rep = [(k, len(v), statistics.stdev(v)) for k, v in groups.items() if len(v) >= 2]
     pooled = math.sqrt(statistics.fmean([s * s for _, _, s in rep])) if rep else None
-    imax = max(abs(p["i"]) for p in pts)
-    # Uncertainty budget for the sensitivity (relative) and offset (V)
-    # Reference-current gain error (pct part) is common to all points -> fully correlated -> maps
-    # one-to-one into the slope. Digits/resolution parts vary point to point -> treated as random;
-    # their effect is already present in the residual scatter (statistical term).
-    i_pct = max(p["i_pct"] for p in pts)
-    v_pct = max(p["v_pct"] for p in pts)
-    u_sens_rel = {
-        "statistical (fit standard error)": fit.se_slope / abs(fit.slope),
-        "reference-current gain bound (rectangular, correlated)": u_rect(i_pct / 100.0),
-        "VOUT meter gain bound (rectangular, correlated)": u_rect(v_pct / 100.0),
-    }
-    transfer = max(p["transfer_A"] for p in pts)
-    if transfer:
-        u_sens_rel["CC set-point transfer (rectangular)"] = u_rect(transfer) / imax
-    u_sens_rel_c = combine(list(u_sens_rel.values()))
-    zero = [p for p in pts if abs(p["i"]) < 1e-9]
-    v0 = zero[0]["v"] if zero else fit.intercept
-    u_off = {
-        "statistical (intercept standard error)": fit.se_intercept,
-        "VOUT meter bound at offset (rectangular)": u_rect(spec_bound(v0, v_pct, max(p["v_dig"] for p in pts),
-                                                                         max(p["v_res"] for p in pts))),
-    }
-    u_off_c = combine(list(u_off.values()))
-    out: Dict[str, object] = {"fit": fit, "vcc": vcc, "rep": rep, "pooled": pooled, "imax": imax,
-                              "u_sens_rel": u_sens_rel, "u_sens_rel_c": u_sens_rel_c,
-                              "u_off": u_off, "u_off_c": u_off_c, "pts": pts}
+    out.update({"fit": fit, "vcc": vcc, "rep": rep, "pooled": pooled, "imax": max(abs(xi) for xi in x),
+                "terms": terms, "complete": complete, "missing": missing, "u_s": u_s, "u_v0": u_v0,
+                "cov_stat": cov_stat, "pts": pts})
     if vcc:
-        out["offset_minus_half_vcc"] = fit.intercept - vcc / 2.0
-        out["sens_at_5V"] = fit.slope / (1.0 + ACS724_SENS_RAT_COEF * (vcc - 5.0) / 5.0)
-        out["offset_at_5V"] = fit.intercept * (5.0 / vcc) ** ACS724_QVO_RAT_COEF
+        out["offset_minus_half_vcc"] = V0 - vcc / 2.0
+        k_s = 1.0 + ACS724_SENS_RAT_COEF * (vcc - 5.0) / 5.0
+        out["sens_at_5V"] = S / k_s
+        out["offset_at_5V"] = V0 * (5.0 / vcc) ** ACS724_QVO_RAT_COEF
+        # referral terms: the whole correction is carried as a bound (coefficients are typical only),
+        # plus the VCC meter's bound. Both rectangular.
+        ref_terms = [("typical ratiometry coefficient (full correction as bound)", GIVEN,
+                      abs(out["sens_at_5V"] - S) / SQRT3, abs(out["offset_at_5V"] - V0) / SQRT3)]
+        g, d, miss = spec_parts(pts[0]["row"], "vcc_spec_pct", "vcc_spec_digits", "vcc_resolution_V", vcc)
+        if miss:
+            ref_terms.append(("VCC measurement", MISSING, None, None))
+        else:
+            b = g + d  # type: ignore[operator]
+            ref_terms.append(("VCC measurement", GIVEN if b else KNOWN_ZERO,
+                              abs(S * ACS724_SENS_RAT_COEF / 5.0 / k_s ** 2) * b / SQRT3, abs(V0 / vcc) * b / SQRT3))
+        out["referral_terms"] = ref_terms
     if nominal_sens:
-        out["sens_dev_pct"] = (fit.slope - nominal_sens) / nominal_sens * 100.0
+        out["sens_dev_pct"] = (S - nominal_sens) / nominal_sens * 100.0
     return out
+
+
+def current_uncertainty(a: Dict[str, object], current: float, u_vout_use: Optional[float]) -> Optional[float]:
+    """Standard uncertainty of a later current measurement I = (VOUT - V0)/S at the session's VCC.
+
+    u_I^2 = [u_V^2 + stat(V0,S,cov) + sum_k term_k^2] / S^2, where for each instrument term k the
+    effect on I is -(dV0_k + I dS_k)/S: signed (common-error) terms combine with their signs,
+    worst-case terms add in magnitude. u_V is the standard uncertainty of the VOUT measurement in
+    the later use (another instrument, range and bandwidth). Returns None when the parameter budget
+    is incomplete or u_V is not given."""
+    if not a["complete"] or u_vout_use is None:
+        return None
+    fit: Fit = a["fit"]  # type: ignore[assignment]
+    S, I = fit.slope, current
+    var = u_vout_use ** 2
+    for t in a["terms"]:  # type: ignore[union-attr]
+        if t.name.startswith("statistical"):
+            var += fit.se_intercept ** 2 + I * I * fit.se_slope ** 2 + 2 * I * a["cov_stat"]  # type: ignore[operator]
+        elif t.signed:
+            var += (t.u_v0 + I * t.u_s) ** 2
+        else:
+            var += (t.u_v0 + abs(I) * t.u_s) ** 2
+    return math.sqrt(max(var, 0.0)) / abs(S)
 
 
 def cmd_acs724(args: argparse.Namespace) -> int:
@@ -369,20 +542,18 @@ def cmd_acs724(args: argparse.Namespace) -> int:
     a = acs724_analysis(read_rows(path), args.nominal_sens)
     fit: Fit = a["fit"]  # type: ignore[assignment]
     print(synthetic_banner(path) + f"ACS724 transfer function: {path.name}\n")
-    print("Model: VOUT = offset + sensitivity x I_ref (ordinary least squares over all rows)\n")
-    rows = [["sensitivity", f"{fit.slope*1000:.3f} mV/A", f"{fit.se_slope*1000:.3f} mV/A"],
-            ["offset (VOUT at 0 A)", f"{fit.intercept*1000:.2f} mV", f"{fit.se_intercept*1000:.2f} mV"]]
-    print(table(["quantity", "value", "fit standard error"], rows))
+    print("Model: VOUT = V0 + S x I_ref (ordinary least squares over all rows, at the session's VCC)\n")
+    print(table(["quantity", "value", "fit standard error (statistical only)"],
+                [["sensitivity S", f"{fit.slope*1000:.3f} mV/A", f"{fit.se_slope*1000:.3f} mV/A"],
+                 ["offset V0 (VOUT at 0 A)", f"{fit.intercept*1000:.2f} mV", f"{fit.se_intercept*1000:.2f} mV"]]))
     if a.get("vcc"):
-        print(f"\nMean measured VCC: {a['vcc']:.4f} V")
-        print(f"Offset - VCC/2: {a['offset_minus_half_vcc']*1000:+.2f} mV")
-        print(f"Sensitivity referred to 5.000 V (TYPICAL ratiometry coefficient {ACS724_SENS_RAT_COEF}, an assumption):"
-              f" {a['sens_at_5V']*1000:.3f} mV/A")
+        print(f"\nMean measured VCC: {a['vcc']:.4f} V (spread between points {a['vcc_spread']*1000:.1f} mV)")
+        print(f"V0 - VCC/2: {a['offset_minus_half_vcc']*1000:+.2f} mV")
     if "sens_dev_pct" in a:
         print(f"Sensitivity deviation from nominal {args.nominal_sens*1000:.0f} mV/A: {a['sens_dev_pct']:+.2f} %")
     worst = max(abs(e) for e in fit.residuals)
     print(f"\nResiduals: max |residual| {worst*1000:.2f} mV = {worst/abs(fit.slope)*1000:.1f} mA equivalent;"
-          f" nonlinearity {worst/(abs(fit.slope)*a['imax'])*100:.3f} % of the characterized span +-{a['imax']:g} A")
+          f" validated span (largest |I_ref|): +-{a['imax']:g} A")
     print(table(["point", "I_ref (A)", "VOUT (V)", "residual (mV)", "residual (mA equiv.)"],
                 [[p["id"], fmt(p["i"]), fmt(p["v"]), f"{e*1000:+.2f}", f"{e/fit.slope*1000:+.1f}"]
                  for p, e in zip(a["pts"], fit.residuals)]))
@@ -391,18 +562,54 @@ def cmd_acs724(args: argparse.Namespace) -> int:
         print(table(["point", "n", "s (mV)", "s (mA equiv.)"],
                     [[k, n, f"{s*1000:.3f}", f"{s/abs(fit.slope)*1000:.2f}"] for k, n, s in a["rep"]]))
         print(f"Pooled: {a['pooled']*1000:.3f} mV")
-    print("\nUncertainty budget, sensitivity (relative standard uncertainties):")
-    print(table(["contribution", "u (%)"], [[k, f"{v*100:.3f}"] for k, v in a["u_sens_rel"].items()]))
-    print(f"Combined (root-sum-square of independent groups): {a['u_sens_rel_c']*100:.3f} %;"
-          f" expanded (k = 2): {2*a['u_sens_rel_c']*100:.3f} %")
-    print("\nUncertainty budget, offset (standard uncertainties):")
-    print(table(["contribution", "u (mV)"], [[k, f"{v*1000:.3f}"] for k, v in a["u_off"].items()]))
-    print(f"Combined: {a['u_off_c']*1000:.3f} mV; expanded (k = 2): {2*a['u_off_c']*1000:.3f} mV")
-    print("\nAssumptions: manufacturer bounds converted with a rectangular distribution; the percentage-of-"
-          "reading part of each meter's bound is common to all points (correlated) and enters the slope"
-          " directly; digit/resolution parts are treated as random and are represented by the fit's"
-          " statistical term. Temperature, warm-up and supply effects are separate tests and are not"
-          " included here. No acceptance threshold is applied.")
+    print("\nParameter uncertainty budget (standard uncertainties; bounds converted with an ASSUMED rectangular"
+          " distribution):")
+    print(table(["contribution", "status", "u(S) (mV/A)", "u(V0) (mV)", "basis"],
+                [[t.name, t.status, "-" if t.u_s is None else f"{t.u_s*1000:.4f}",
+                  "-" if t.u_v0 is None else f"{t.u_v0*1000:.4f}", t.basis] for t in a["terms"]]))
+    if a["complete"]:
+        print(f"Combined (root-sum-square across the listed contributions, treated as independent of each other):"
+              f" u(S) = {a['u_s']*1000:.4f} mV/A ({a['u_s']/abs(fit.slope)*100:.3f} %); u(V0) = {a['u_v0']*1000:.3f} mV")
+        print(f"Expanded, coverage factor k = 2 (a reporting convention): U(S) = {2*a['u_s']*1000:.4f} mV/A;"
+              f" U(V0) = {2*a['u_v0']*1000:.3f} mV. k = 2 corresponds to about 95 % only if the combined"
+              " distribution is near normal, which is not established when rectangular terms dominate.")
+    else:
+        print("**UNCERTAINTY BUDGET INCOMPLETE** - missing input: " + ", ".join(a["missing"]) +  # type: ignore[arg-type]
+              ". No combined or expanded uncertainty is reported. Fill the cells (0 for a known zero,"
+              " n/a for a declared non-applicable term) and re-run.")
+    if "referral_terms" in a:
+        rt = a["referral_terms"]
+        print(f"\nReferred to VCC = 5.000 V with the TYPICAL ratiometry coefficients (SENS_RAT_COEF"
+              f" {ACS724_SENS_RAT_COEF}, QVO_RAT_COEF {ACS724_QVO_RAT_COEF}; typical values, not limits):"
+              f" S(5 V) = {a['sens_at_5V']*1000:.3f} mV/A; V0(5 V) = {a['offset_at_5V']*1000:.2f} mV")
+        print(table(["additional referral term", "status", "u(S) (mV/A)", "u(V0) (mV)"],
+                    [[nm, st, "-" if us is None else f"{us*1000:.4f}", "-" if uv is None else f"{uv*1000:.4f}"]
+                     for nm, st, us, uv in rt]))
+        if a["complete"] and all(st != MISSING for _, st, _, _ in rt):
+            us5 = math.sqrt(a["u_s"] ** 2 + sum(us ** 2 for _, _, us, _ in rt))
+            uv5 = math.sqrt(a["u_v0"] ** 2 + sum(uv ** 2 for _, _, _, uv in rt))
+            print(f"Referred values: u(S) = {us5*1000:.4f} mV/A; u(V0) = {uv5*1000:.3f} mV. Prefer operating"
+                  " near the characterization VCC: the referral is only as good as the typical coefficients.")
+        else:
+            print("Referred-value uncertainty: INCOMPLETE (see MISSING terms above).")
+    print("\nUncertainty of a later current measurement I = (VOUT - V0)/S at the characterization VCC:")
+    imax = a["imax"]
+    currents = [-imax, -imax / 2, 0.0, imax / 2, imax]
+    if not a["complete"]:
+        print("not computed: the parameter budget is incomplete.")
+    elif args.use_vout_u is None:
+        print("not computed: give --use-vout-u (standard uncertainty in V of the VOUT measurement in the later"
+              " use: instrument, range, noise at the bandwidth used). Without it no current uncertainty is stated.")
+    else:
+        print(table(["I (A)", "u(I) (mA)", "U(I), k = 2 (mA)"],
+                    [[fmt(I, 4), f"{current_uncertainty(a, I, args.use_vout_u)*1000:.2f}",
+                      f"{2*current_uncertainty(a, I, args.use_vout_u)*1000:.2f}"] for I in currents]))
+        print("Instrument terms of V0 and S enter with their common-error signs where the error is one common gain;"
+              " worst-case terms enter in magnitude. No credit is taken for re-using the same meter and range.")
+    print("\nNOT in this budget (the activity procedure adds them): offset drift since the last zero check and"
+          " warm-up (D4); VCC difference between characterization and use (D5); temperature; noise of a single"
+          " sample at the bandwidth used (D6); lifetime drift; currents outside the validated span. Results"
+          " apply only inside the validated span. No acceptance threshold is applied.")
     return 0
 
 
@@ -492,6 +699,17 @@ def decay_tau(t: List[float], v: List[float], hi: float, lo: float) -> Tuple[flo
     return tau, f.se_slope * tau * tau, len(xs)
 
 
+def decay_model_check(t: List[float], v: List[float], hi: float, lo: float) -> Tuple[float, float, float]:
+    """Single-exponential model check: tau fitted separately on the upper part (hi..mid) and the lower
+    part (mid..lo) of the decay window, mid = geometric mean of hi and lo. Returns (tau_upper,
+    tau_lower, ratio). A ratio far from 1 means the record is not one exponential (non-zero
+    asymptote, non-linear discharge path, several capacitances)."""
+    mid = math.sqrt(hi * lo)
+    tu, _, _ = decay_tau(t, v, hi, mid)
+    tl, _, _ = decay_tau(t, v, mid, lo)
+    return tu, tl, tl / tu
+
+
 def cmd_decay(args: argparse.Namespace) -> int:
     path = Path(args.csv)
     names, data = read_numeric_table(path)
@@ -500,9 +718,15 @@ def cmd_decay(args: argparse.Namespace) -> int:
     tau, se, n = decay_tau(t, v, args.hi, args.lo)
     print(synthetic_banner(path) + f"Decay {path.name}: tau = {tau:.6g} s (fit standard error {se:.3g} s,"
           f" {n} samples between {args.lo*100:g} % and {args.hi*100:g} % of the peak)")
-    print("Model: single exponential v = V0 exp(-t/tau) towards 0 V. A non-zero asymptote or a non-linear"
-          " discharge path (supply internals) biases tau; inspect the residual shape before relying on it.")
-    return 0
+    tu, tl, ratio = decay_model_check(t, v, args.hi, args.lo)
+    ok = abs(ratio - 1.0) <= args.model_tol
+    print(f"Model check: tau(upper half of the window) = {tu:.6g} s, tau(lower half) = {tl:.6g} s,"
+          f" ratio {ratio:.3f}; tolerance +-{args.model_tol*100:g} % [PE].")
+    print("Single-exponential model: SUPPORTED within the tolerance." if ok else
+          "Single-exponential model: NOT SUPPORTED. A capacitance computed from this record is INCONCLUSIVE.")
+    print("Model: v = V0 exp(-t/tau) towards 0 V. The inferred capacitance is model-dependent; the model check"
+          " does not prove the model, it only detects a clear departure from it.")
+    return 0 if ok else 3
 
 
 def capacitance_from_taus(tau_open: float, tau_bleed: float, bleed_ohms: float) -> float:
@@ -514,12 +738,35 @@ def capacitance_from_taus(tau_open: float, tau_bleed: float, bleed_ohms: float) 
     return 1.0 / (bleed_ohms * d)
 
 
+def capacitance_uncertainty(tau_open: float, tau_bleed: float, r: float, u_open: float, u_bleed: float,
+                            u_r: float) -> float:
+    """Standard uncertainty of C = 1/(R d), d = 1/tau_bleed - 1/tau_open, inputs independent:
+    dC/dR = -C/R, dC/dtau_bleed = C/(d tau_bleed^2), dC/dtau_open = -C/(d tau_open^2)."""
+    c = capacitance_from_taus(tau_open, tau_bleed, r)
+    d = 1.0 / tau_bleed - 1.0 / tau_open
+    return math.sqrt((c * u_r / r) ** 2 + (c * u_bleed / (d * tau_bleed ** 2)) ** 2
+                     + (c * u_open / (d * tau_open ** 2)) ** 2)
+
+
 def cmd_capacitance(args: argparse.Namespace) -> int:
     c = capacitance_from_taus(args.tau_open, args.tau_bleed, args.bleed_ohms)
     print(f"C = {c:.6g} F ({c*1e6:.4g} uF)")
+    need = {"--tau-open-u": args.tau_open_u, "--tau-bleed-u": args.tau_bleed_u, "--bleed-ohms-u": args.bleed_ohms_u}
+    miss = [k for k, v in need.items() if v is None]
+    if miss:
+        uc = None
+        print("Uncertainty: NOT EVALUATED - missing " + ", ".join(miss) + " (standard uncertainties; 0 only if"
+              " known to be zero).")
+    else:
+        uc = capacitance_uncertainty(args.tau_open, args.tau_bleed, args.bleed_ohms,
+                                     args.tau_open_u, args.tau_bleed_u, args.bleed_ohms_u)
+        print(f"u(C) = {uc*1e6:.4g} uF (inputs independent); U(C), k = 2: {2*uc*1e6:.4g} uF")
     if args.volts:
-        print(f"Stored energy at {args.volts} V: {0.5*c*args.volts**2:.4g} J")
-    print("Assumes one lumped capacitance and linear discharge paths; a provisional engineering estimate.")
+        e = 0.5 * c * args.volts ** 2
+        print(f"Stored energy at {args.volts} V: {e:.4g} J" +
+              (f" (u = {e*uc/c:.2g} J from u(C) only)" if uc is not None else ""))
+    print("Assumes one lumped capacitance and linear discharge paths, confirmed only as far as the decay model"
+          " check (decay subcommand) supports it; otherwise the value is inconclusive.")
     return 0
 
 
@@ -644,6 +891,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     s = sub.add_parser("compare"); s.add_argument("csv"); s.set_defaults(fn=cmd_compare)
     s = sub.add_parser("acs724"); s.add_argument("csv")
     s.add_argument("--nominal-sens", type=float, help="nominal sensitivity in V/A (0.200 for +-10 A, 0.100 for +-20 A)")
+    s.add_argument("--use-vout-u", type=float,
+                   help="standard uncertainty (V) of the VOUT measurement in the later use; enables the current table")
     s.set_defaults(fn=cmd_acs724)
     s = sub.add_parser("waveform"); s.add_argument("csv")
     s.add_argument("--value-col", default="1"); s.add_argument("--time-col")
@@ -657,10 +906,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     s = sub.add_parser("decay"); s.add_argument("csv")
     s.add_argument("--value-col", default="1"); s.add_argument("--time-col"); s.add_argument("--dt", type=float)
     s.add_argument("--hi", type=float, default=0.9); s.add_argument("--lo", type=float, default=0.1)
+    s.add_argument("--model-tol", type=float, default=0.1,
+                   help="allowed relative difference of the two half-window time constants (default 0.1, [PE])")
     s.set_defaults(fn=cmd_decay)
     s = sub.add_parser("capacitance")
     s.add_argument("--tau-open", type=float, required=True); s.add_argument("--tau-bleed", type=float, required=True)
     s.add_argument("--bleed-ohms", type=float, required=True); s.add_argument("--volts", type=float)
+    s.add_argument("--tau-open-u", type=float); s.add_argument("--tau-bleed-u", type=float)
+    s.add_argument("--bleed-ohms-u", type=float)
     s.set_defaults(fn=cmd_capacitance)
     s = sub.add_parser("vcd"); s.add_argument("file"); s.add_argument("--ref", help="reference channel name")
     s.set_defaults(fn=cmd_vcd)

@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Procedure | PROC-CA-2-distribution-inspection |
-| Revision | A, draft prepared in PREP-A for owner review; not yet accepted |
+| Revision | B: PREP-A draft (revision A) corrected in PREP-A1B; accepted for use by the owner through PREP-A1B. Execution needs a separate AAR |
 | Activity | CA-2 (ICP §12.4), session S-1 (ICP §11.4) |
 | Governing issues | #53 (VO-05, VO-14, VO-15); #67 (VO-13 documentation); #68 (VO-17, VO-18 documentation) |
 | Baseline | `main` at `ec27150`; HW design Revision 2 §6 (distribution, Figure E1 `docs/design/figures/hardware_v2/power_distribution_as_built.svg`), §8.2, §18, §19.4; ICP Revision 2 §10.4, §10.6, §12.2 |
@@ -59,9 +59,10 @@ Nano USB cables at the Jetson, if the AAR permits it; documentation research.
 ### 5.1 Hardware configuration
 
 PC-0 as established and verified by **PROC-CA-1 §6.1** (shared S-1 step): master switch OFF,
-battery disconnected at the XT60 and stored away from the robot, no laboratory supply, discharge
-verified (≤ 0.05 V [PE] at `#2.1`/`#2.2`, `#3.2`/`#3.1` and the robot-side XT60). If CA-2 runs in a
-separate sitting, repeat PROC-CA-1 §6.1 first.
+battery disconnected at the XT60 and stored away from the robot, no laboratory supply, all energy
+sources listed there addressed, and discharge verified by the §6.1 method (|V| + U ≤ 0.05 V,
+owner decision OD-PREP-02) at `#2.1`/`#2.2`, `#3.2`/`#3.1` and the robot-side XT60. If CA-2 runs in
+a separate sitting, repeat PROC-CA-1 §6.1 first.
 
 **Ground-path isolation.** The Motor Nano and Sensor Nano USB cables join the PCB ground and the
 Sensor Nano ground to the Jetson ground. The Jetson DC plug joins the Jetson ground to `#3.3`. These
@@ -69,7 +70,9 @@ are parallel paths around the Block #3 ground jumpers (HW §6.11). A broken jump
 continuous through them. Before the ground-path tests of §6.6:
 
 1. the Jetson USB port map is recorded (**PROC-CA-3 §6.4**, which must come first);
-2. both Nano USB cables are unplugged at the Jetson end, and the Jetson DC plug is unplugged.
+2. both Nano USB cables are unplugged at the Jetson end, and the Jetson DC plug and the GeeekPi
+   plug are unplugged. The GeeekPi plug is unplugged so that row I2 of §6.6 sees only the
+   documented `VBAT_SW` network.
 
 They are restored in §6.10. This is de-energized harness isolation, not rework.
 
@@ -96,29 +99,25 @@ are satisfied only by owner acceptance at **H-1**.
 | Screwdriver to open the fuse-holder cap only if it needs one | Reading the fuse | — |
 | Internet access on the workstation | Manufacturer documentation | — |
 
-Measurement conventions, including the **[PE] C/H decision rule** (C: R_corr ≤ 1.0 Ω), are those
-of **PROC-CA-1 §5.5**. A DMM shows connectivity, not milliohm contact quality. Contact, terminal,
+Measurement conventions and the classification rules are those of **PROC-CA-1 §5.5**: C
+(conductor, R_corr + U ≤ 1.0 Ω, owner decision OD-PREP-01), O (open) and N:m (component-mediated),
+with the mapping rule. A DMM shows connectivity, not milliohm contact quality. Contact, terminal,
 fuse and switch resistances are characterized as voltage drops under load in CB-4 (VO-16).
 
 ### 5.4 Activity authorization record (AAR) — template
 
-Use the S-1 AAR of PROC-CA-1 §5.4 when it names CA-2. Otherwise post this on #53:
+Use the **common S-1 AAR template** in the [procedures README](README.md#common-s-1-activity-authorization-record-template).
+It is pre-populated for CA-1, CA-2 and CA-3. If CA-2 is authorized alone, post it on #53 with the
+other procedures' rows struck. The handling CA-2 needs, each to be permitted there:
 
-```markdown
-**Activity authorization record — CA-2 (session S-1)**
-
-| Field | Content |
+| Handling | Used in |
 |---|---|
-| Activity and procedure | CA-2; docs/procedures/PROC-CA-2-distribution-inspection.md, revision A at commit [sha] |
-| Hardware and software configuration | PC-0. Distribution as built (HW §6.3, Figure E1); no software; firmware identity: not established; calibration: none; PQR: none |
-| Devices and commands | None |
-| Preconditions | No ladder row gates PC-0 inspection. PC-0 established and verified per PROC-CA-1 §6.1. AstroAI readiness record [ref] covering continuity. CA-3 §6.4 USB port map recorded before any USB cable is unplugged |
-| Operating limits | No energization of any kind; no battery; no laboratory supply |
-| Physical restrictions | Permitted: opening the fuse-holder cap to read the fuse and re-inserting the same fuse [yes/no]; toggling the master switch in PC-0 [yes/no]; unplugging and re-plugging the Jetson DC plug and the GeeekPi plug [yes/no]; unplugging and re-plugging the Motor Nano and Sensor Nano USB cables at the Jetson [yes/no]. No re-tightening, re-termination, replacement or labelling |
-| Validity | [date / session S-1]; ends on completion, on any abort, or on any configuration change |
-| Owner approval | [name, date] |
-| Evidence required | CA-2 data sheets §6.2–§6.10, component suitability worksheet §7, documentation worksheets §6.9, photo log §12, raw-data manifest SHA-256; evidence record per ICP §18.3 |
-```
+| Opening the fuse-holder cap, removing the fuse to read its markings, re-inserting the **same** fuse in the same orientation | §6.2 item 3; P4 |
+| Operating the master switch ON and back OFF with the robot in PC-0 (unpowered) | §6.5 P9, L3, L4 |
+| Unplugging and re-plugging the Jetson DC plug and the GeeekPi plug | §5.1, §6.6, §6.7 |
+| Unplugging and re-plugging both Nano USB cables at the Jetson, after the CA-3 port map | §5.1, §6.6 |
+| Unmating and re-mating H-J5 at the PCB J5, for localization only (shared with CA-1) | §6.6 row I2 |
+| No re-tightening, re-termination, replacement or labelling | Throughout |
 
 ## 6. Method
 
@@ -213,7 +212,7 @@ measures one segment, so a fault is located, not only detected.
 | P5 | Fuse-holder output end | `#2.1A` | OFF | C | | | |
 | P6 | `#2.1A` | `#2.1B` | OFF | C | | | |
 | P7 | `#2.1B` | Switch input terminal | OFF | C | | | |
-| P8 | Switch input terminal | Switch output terminal | OFF | **H** | | | |
+| P8 | Switch input terminal | Switch output terminal | OFF | **Not C**: N:x (lamp circuit, see L1–L4) | | | |
 | P9 | Switch input terminal | Switch output terminal | **ON** (PC-0; return to OFF after the row) | C | | | |
 | P10 | Switch output terminal | `#2.3B` | OFF | C | | | |
 | P11 | `#2.3B` | `#2.3A` | OFF | C | | | |
@@ -238,6 +237,12 @@ polarities, switch OFF and ON:
 
 Return the switch to **OFF** and photograph it (P07).
 
+P8 and I3 (§6.6) are classified under PROC-CA-1 §5.5. A settled reading > 1 kΩ passes. A reading
+≤ 1 kΩ is compared with L1–L4. If it is consistent with a path through the lamp, the result is
+**inconclusive**, because the lamp topology is unverified (HW §6.3) and lifting the lamp lead is
+rework; the owner decides. If it is not consistent with a lamp path, the switch does not open:
+**fail**, safety finding.
+
 ### 6.6 Ground-path continuity (VO-05)
 
 Ground-path isolation of §5.1 applied: port map recorded, both Nano USB cables unplugged at the
@@ -260,18 +265,30 @@ Jetson, Jetson DC plug unplugged. Record that this was done: ____.
 | G13 | `#3.9B` | `#3.11B` | C | | | |
 | G14 | `#3.1A` | `#3.11A` (end to end) | C | | | |
 
-Isolation between the two supply nets (switch OFF; informative values, capacitive drift expected,
-read after settling):
+Isolation between the supply nets and ground (switch OFF; isolation of §5.1 applied, GeeekPi plug
+included). Classified under PROC-CA-1 §5.5; read after settling.
 
-| # | Between | Expected | R [ACT] | Trend | Class |
-|---|---|---|---|---|---|
-| I1 | `#2.1` (`VBAT_UNSW`) – `#2.2` (`GND`) | H (lamp circuit only) | | | |
-| I2 | `#3.2` (`VBAT_SW`) – `#3.1` (`GND`) | H (loads: divider 56.7 kΩ in parallel with converter inputs, PCB, module) | | | |
-| I3 | `#2.1` – `#3.2` (across the open switch) | H (lamp circuit may give a path; compare with L1–L4) | | | |
-| I4 | XT60 + – XT60 − (robot side) | H | | | |
+| # | Between | Expected (mechanism) | R [ACT] | Reversed [ACT] | Trend | Result |
+|---|---|---|---|---|---|---|
+| I1 | `#2.1` (`VBAT_UNSW`) – `#2.2` (`GND`) | N:x: the switch-lamp circuit only; compare with L1 | | | | |
+| I2 | `#3.2` (`VBAT_SW`) – `#3.1` (`GND`) | N:c,r: battery divider R_div = 46.73 kΩ + 9.94 kΩ = 56.67 kΩ [AD], in parallel with the motor PCB and module (C5, C6, module C1; L298 supply structures, N:j). Wait ≥ 5 min [PE: 5 τ, τ ≈ 56.7 kΩ × 690 µF ≈ 39 s] | | | | |
+| I3 | `#2.1` – `#3.2` (across the open switch) | Not C: N:x (lamp circuit); compare with P8 | | | | |
+| I4 | XT60 + – XT60 − (robot side) | As I1 (the same network through the fuse) | | | | |
 
-A C in I1–I4 is a **fail** and a safety finding (short between supply and ground, or a closed
-switch path).
+**I2 value check.** With the computers unplugged, the only documented resistive path is the
+divider. The settled reading is expected between 0.9 × R_div and R_div + U [PE: the 10 % allows for
+the divider resistors' tolerance and the leakage of the junction paths in parallel].
+
+- Lower: an unexplained parallel path. Localize by unmating H-J5 at the PCB (if the AAR permits)
+  and reading again: the motor PCB and module are then removed from the network. If the path is
+  still unexplained: **fail** when ≤ 1 kΩ in both polarities, otherwise **inconclusive**, with a
+  finding.
+- Higher than R_div + U, or OL: the divider path is open or high. Inconclusive, with a finding
+  for VO-22/VO-23 (CB-3); B-04a/b locate the leads.
+
+A C in I1–I4, or a settled reading ≤ 1 kΩ in both polarities that no documented component
+explains, is a **fail** and a safety finding: a short between a supply net and ground, or a closed
+switch path. I1 and I4 ≤ 1 kΩ that agree with L1 follow the P8 rule (lamp path: inconclusive).
 
 ### 6.7 Branch continuity and polarity (VO-05)
 
@@ -279,10 +296,10 @@ switch path).
 |---|---|---|---|---|---|---|---|
 | B-02a | Jetson (plug unplugged) | `#3.4A` | Plug **centre** contact | C [EXP: centre = `VBAT_SW`] | | | |
 | B-02b | Jetson | `#3.3A` | Plug **sleeve** | C | | | |
-| B-02c | Jetson | `#3.4A` | Plug sleeve | H | | | |
+| B-02c | Jetson | `#3.4A` | Plug sleeve | N (the `VBAT_SW`–`GND` network, as I2) | | | |
 | B-03a | GeeekPi (plug unplugged) | `#3.6A` | Plug centre | C [EXP: centre = `VBAT_SW`] | | | |
 | B-03b | GeeekPi | `#3.5A` | Plug sleeve | C | | | |
-| B-03c | GeeekPi | `#3.6A` | Plug sleeve | H | | | |
+| B-03c | GeeekPi | `#3.6A` | Plug sleeve | N (as I2) | | | |
 | B-04a | Divider | `#3.8A` | Perfboard TB-IN + (row 1) | C | | | |
 | B-04b | Divider | `#3.7A` | Perfboard TB-IN − (row 2) | C | | | |
 | B-05 | Motor (H-J5) | — | — | Recorded in **PROC-CA-1 §6.6** (shared step); cite it | | | |
@@ -369,7 +386,8 @@ rating if marked. This collects the data in one place; it changes no HW value.
 
 ### 6.10 Restoration and as-left verification
 
-1. Re-plug the Jetson DC plug and the GeeekPi plug, fully seated.
+1. Re-plug the Jetson DC plug and the GeeekPi plug, fully seated. Re-mate H-J5 at the PCB if it
+   was unmated for localization.
 2. Re-plug the Nano USB cables into **the same Jetson ports** recorded in PROC-CA-3 §6.4.
    Photograph them (P18).
 3. Confirm the fuse is back in its holder with the cap secured, and the master switch is OFF
@@ -392,7 +410,7 @@ evidence record:
 | Document reference | Title, number, revision, page, URL, retrieval date |
 | Ratings [MS] | DC voltage; continuous current (with conditions: ambient, wire size, derating); DC interrupting or breaking capability; time-current characteristic (fuse); torque and wire range (terminals); temperature rating (insulation) |
 | Load scenarios | HW Table 6-3 S4 and S7 currents for that component's position [PE: planning estimates, not measured] |
-| Fault scenarios | On the battery: prospective fault current, **not established** unless an owner-accepted source exists (§7.3). On the laboratory supply: bounded by the set current limit plus the output-capacitance transient (PROC-CA-5 S0-B7, S0-B9) |
+| Fault scenarios | On the battery: prospective fault current, **not established** unless an owner-accepted source exists (§7.3). On the laboratory supply: **not bounded by the set current limit**. The output capacitance and the current-limit response let a transient exceed it (ICP §10.6). PROC-CA-5 B8 and B10 characterize them into resistive test loads only, which says nothing about a lower-impedance fault, a capacitive load or a motor. The activity-specific protection assessment establishes the fault scenario before reliance |
 | Estimated versus measured | All currents here are estimates. Measured values come from CB-4, CB-5 and CB-6 (VO-09, VO-16, VO-20) |
 | Evidence | What was observed (§6) and documented |
 | Missing information | Each item not documented |
@@ -461,9 +479,16 @@ Rules for the conclusions (ICP §12.4 CA-2, HW §6.8, §19.4):
   fuse whose documented DC interrupting rating bounds any credible value. CA-2 records what
   exists; it selects nothing.
 - An L-4a or L-5 conclusion **for the laboratory supply only** may differ from the battery
-  conclusion. On the supply, the fault current is bounded by the current limit and the output
-  transient characterized in CA-5. Write such a conclusion with its scope, for example "suitable
-  for PC-2 at a current limit ≤ x A". Its use still needs the owner's H-1 acceptance.
+  conclusion. With the battery disconnected its fault energy is absent, so L-4b is not relied on
+  (ICP §10.6). The supply's fault current is **not** bounded by its set current limit: the output
+  capacitance (PROC-CA-5 B8) and the current-limit response (B10) let a transient exceed it, and
+  CA-5 shows that response only into resistive test loads. A supply-only conclusion therefore
+  states its scope and its dependency, for example "suitable for PC-2 at a current limit ≤ x A,
+  subject to the activity-specific protection assessment (output-capacitance discharge,
+  current-limit transient, fuse time-current behaviour and semiconductor transient limits for that
+  configuration, ICP §10.6, DD-01 stage 1)". That assessment is completed **before** the activity
+  relies on the configuration, never during it. The conclusion's use still needs the owner's H-1
+  acceptance.
 - Margins and derating follow the manufacturer's documentation. Where it gives none, state the
   comparison without a margin and leave the judgement to the owner. CA-2 invents no margin.
 
@@ -474,27 +499,30 @@ The output feeds **H-1** (any replacement need, before any activity relying on t
 
 | Identifier | Criterion | Basis |
 |---|---|---|
-| VO-05 | §6.5–§6.7 continuity equals HW §6.3 (each expected pair C, each isolation pair H); §6.4 every terminal secure; §6.3 routing recorded with no unaddressed damage | ICP §12.4; HW §6.3, Figure E1 |
+| VO-05 | §6.5–§6.7 continuity equals HW §6.3 under the PROC-CA-1 §5.5 rules: each expected pair C, each O and N pair passes (no unexplained path, I2 value check included); §6.4 every terminal secure; §6.3 routing recorded with no unaddressed damage | ICP §12.4; HW §6.3, Figure E1 |
 | VO-14 | §7.3 L-4a and L-4b conclusions recorded with documents and missing information | ICP §12.4 CA-2; HW §19.4 |
 | VO-15 | §7.3 L-5 conclusions recorded per component | Same |
 | VO-13, VO-17, VO-18 (documentation) | W-1, W-2, W-3 complete, each value with its source and status | HW Appendix A |
 
 VO-14 and VO-15 **pass** as inspection and documentation obligations when the conclusions are
 recorded. Whether the components are suitable is the owner's H-1 decision on those conclusions. A
+completed inspection record does not accept any component for use: an undocumented or unsuitable
+component stays "not established" or "unsuitable" until the owner decides at H-1. A
 continuity deviation or damage is a finding (fail of VO-05 for that segment). Dispositions: pass /
 fail / inconclusive per identifier (ICP §12.3).
 
 ## 9. Expected observations
 
-All supply points at ≈ 0 V; every path segment C; supply nets H to ground; switch open when OFF and
+All supply points at ≈ 0 V; every path segment C; supply nets above 1 kΩ to ground, I2 near the
+divider value; switch open when OFF and
 closed when ON; plug centres on `VBAT_SW`; markings largely incomplete for the fuse, holder,
 switch and blocks (HW §6.3 records them unknown). Any observation not predicted is recorded. If it
 suggests stored energy or damage, it is an abort (§10).
 
 ## 10. Abort conditions and operator response
 
-Abort when: a discharge-check reading stays above 0.05 V and is not falling, or a source is found
-connected; smoke,
+Abort when: a discharge-check point does not meet |V| + U ≤ 0.05 V and is not falling, or a source
+is found connected; smoke,
 smell, heat, battery swelling; a damaged conductor, melted insulation or heat-discolored terminal
 (do not pull-test it; photograph it); a part that will not separate or re-seat with normal force;
 an action outside the AAR would be needed; an instrument misbehaves. Response as PROC-CA-1 §9:
