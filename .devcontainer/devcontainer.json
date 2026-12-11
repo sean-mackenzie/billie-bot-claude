@@ -3,6 +3,10 @@
   "build": { "dockerfile": "../docker/Dockerfile" },
   "workspaceMount": "source=${localWorkspaceFolder}/billiebot_ws,target=/ws,type=bind",
   "workspaceFolder": "/ws",
+  "mounts": [
+    "source=${localWorkspaceFolder},target=/repo,type=bind,readonly"
+  ],
+  "containerEnv": { "BILLIEBOT_CONFIG_ROOT": "/repo" },
   "forwardPorts": [8765, 8080],
   "customizations": {
     "vscode": { "extensions": ["ms-python.python", "ms-iot.vscode-ros"] }

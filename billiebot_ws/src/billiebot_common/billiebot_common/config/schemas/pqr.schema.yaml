@@ -1,0 +1,126 @@
+# Schema of the physical qualification record (PQR; SW §23.9; V2-SAF-022; IF-FILE-04).
+# The record is written and accepted by the owner. Software loads, validates and matches it; it
+# never creates, sets or upgrades a field. Proposed path: hardware/calibration/physical_qualification.yaml.
+schema_id: billiebot.pqr/1
+definitions:
+  evidence: {type: string, nullable: true, doc: repository path or issue/PR reference}
+  sha256: {type: string, pattern: "[0-9a-f]{64}"}
+  prerequisite:
+    type: map
+    required: [satisfied, evidence]
+    fields:
+      satisfied: {type: bool}
+      evidence: {type: ref, name: evidence}
+  firmware:
+    type: map
+    nullable: true
+    required: [source_commit, build]
+    fields:
+      source_commit: {type: string, pattern: "[0-9a-f]{7,40}"}
+      build: {type: string, non_empty: true}
+  wheel_sign:
+    type: map
+    required: [qualified]
+    fields:
+      qualified: {type: bool}
+  speed:
+    type: map
+    nullable: true
+    required: [linear, angular]
+    fields:
+      linear: {type: quantity, unit: m/s, min: 0}
+      angular: {type: quantity, unit: rad/s, min: 0}
+  accel:
+    type: map
+    nullable: true
+    required: [linear, angular]
+    fields:
+      linear: {type: quantity, unit: m/s^2, min: 0}
+      angular: {type: quantity, unit: rad/s^2, min: 0}
+root:
+  type: map
+  required: [schema_version, illustrative, identity, firmware_applicability, motor_direction_encoder_sign,
+             calibration_status, startup_reset_behaviour, electrical_safety_prerequisites,
+             power_system_qualification, qualified_operating_envelope, environmental_restrictions,
+             configuration_identity, authorized_modes, authorized_commissioning_activities]
+  fields:
+    schema_version: {type: integer, min: 1, max: 1}
+    illustrative: {type: bool}
+    identity:
+      type: map
+      required: [record_version, date, accepted_by, supersedes, change_summary]
+      fields:
+        record_version: {type: integer, min: 0}
+        date: {type: timestamp}
+        accepted_by: {type: string, non_empty: true}
+        supersedes: {type: integer, min: 0, nullable: true}
+        change_summary: {type: string, non_empty: true}
+    firmware_applicability:
+      type: map
+      required: [motor_nano, sensor_nano, match_basis]
+      fields:
+        motor_nano: {type: ref, name: firmware}
+        sensor_nano: {type: ref, name: firmware}
+        match_basis: {type: string, enum: [deployment_record], doc: RevB has no identity command; the match is administrative}
+    motor_direction_encoder_sign:
+      type: map
+      required: [left, right, harness_identity, evidence]
+      fields:
+        left: {type: ref, name: wheel_sign}
+        right: {type: ref, name: wheel_sign}
+        harness_identity: {type: string, nullable: true}
+        evidence: {type: ref, name: evidence}
+    calibration_status:
+      type: map
+      required: [accepted_calibration_sha256, override_permitted]
+      fields:
+        accepted_calibration_sha256: {type: ref, name: sha256, nullable: true}
+        override_permitted:
+          type: map
+          key_pattern: "[a-z_]+(\\.[a-z_]+)+"
+          values: {type: bool}
+    startup_reset_behaviour:
+      type: map
+      required: [established, evidence]
+      fields:
+        established: {type: bool}
+        evidence: {type: ref, name: evidence}
+    electrical_safety_prerequisites:
+      type: map
+      required: [isolation_method, defined_startup_states, independent_stop]
+      fields:
+        isolation_method: {type: ref, name: prerequisite}
+        defined_startup_states: {type: ref, name: prerequisite}
+        independent_stop: {type: ref, name: prerequisite}
+    power_system_qualification:
+      type: map
+      required: [battery_calibration_accepted, policy_thresholds_accepted, evidence]
+      fields:
+        battery_calibration_accepted: {type: bool}
+        policy_thresholds_accepted: {type: bool}
+        evidence: {type: ref, name: evidence}
+    qualified_operating_envelope:
+      type: map
+      required: [speed, acceleration]
+      fields:
+        speed: {type: ref, name: speed}
+        acceleration: {type: ref, name: accel}
+    environmental_restrictions:
+      type: map
+      required: [map_ids, floor_types, billie_free_in_area]
+      fields:
+        map_ids: {type: list, items: {type: string, non_empty: true}}
+        floor_types: {type: list, items: {type: string, non_empty: true}}
+        billie_free_in_area: {type: bool}
+    configuration_identity:
+      type: map
+      required: [motion_relevant_sha256]
+      fields:
+        motion_relevant_sha256: {type: ref, name: sha256, nullable: true}
+    authorized_modes:
+      type: map
+      required: [manual, mission]
+      fields:
+        manual: {type: bool}
+        mission: {type: bool}
+    authorized_commissioning_activities: {type: list, items: {type: string, pattern: "[A-Z][A-Z0-9-]*"}}

@@ -75,8 +75,10 @@ jobs:
             colcon build --event-handlers console_cohesion+ status-'
 
       - name: Run the E1 unit and interface tests
+        # BILLIEBOT_CONFIG_ROOT: the configuration root (repository checkout) read by the
+        # billiebot_common resolver and its tests (SW §26.4); the checkout is mounted at /repo.
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo/billiebot_ws billiebot-dev:ci bash -c '
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -e BILLIEBOT_CONFIG_ROOT=/repo -w /repo/billiebot_ws billiebot-dev:ci bash -c '
             set -o pipefail
             source /opt/ros/humble/setup.bash
             source install/setup.bash
@@ -84,6 +86,15 @@ jobs:
             rc=$?
             colcon test-result --verbose || rc=1
             exit $rc'
+
+      - name: Resolve the repository configuration (identity for the evidence)
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -e BILLIEBOT_CONFIG_ROOT=/repo -w /repo/billiebot_ws billiebot-dev:ci bash -c '
+            set -eo pipefail
+            source /opt/ros/humble/setup.bash
+            source install/setup.bash
+            ros2 run billiebot_common resolve_config --output-dir /tmp/billiebot-config
+            cp /tmp/billiebot-config/effective/identity.json /repo/configuration-identity.json'
 
       - name: Working tree unchanged by the build
         if: ${{ !cancelled() }}
@@ -96,6 +107,7 @@ jobs:
         run: |
           rc=0
           python tools/ci/ros_test_report.py --workspace billiebot_ws --identity image-identity.json \
+            --configuration-identity configuration-identity.json \
             --json ros-test-summary.json --markdown ros-test-summary.md || rc=$?
           cat ros-test-summary.md >> "$GITHUB_STEP_SUMMARY"
           exit $rc
@@ -109,6 +121,7 @@ jobs:
             ros-test-summary.json
             ros-test-summary.md
             image-identity.json
+            configuration-identity.json
             billiebot_ws/build/*/test_results/
             billiebot_ws/build/*/pytest.xml
             billiebot_ws/log/build_*/
