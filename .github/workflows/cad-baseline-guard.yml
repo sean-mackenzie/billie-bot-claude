@@ -29,12 +29,37 @@ jobs:
       - name: Ensure the baseline tag is present (fail, never skip)
         run: git rev-parse --verify "refs/tags/$(python -c "import yaml;print(yaml.safe_load(open('tools/validation/cad_baseline_policy.yaml'))['anchor']['tag'])")"
       - name: CAD baseline guard (enforced mode from the policy)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          GIT_REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          BASE_ARG=""
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE_ARG="--base-ref origin/${{ github.base_ref }}"
+          set -euo pipefail
+          # Base for GOV-01 (policy compared with the base branch). Pull requests: their base
+          # branch. Pushes (main only) and manual runs on the default branch: none, as before.
+          # Manual runs on any other ref: the default branch, so that a dispatched branch run never
+          # passes without GOV-01 (ICP §9.7, OD-06). If the base cannot be resolved the step fails;
+          # it never falls back to a run without the comparison.
+          case "$EVENT_NAME" in
+            pull_request) BASE="origin/${BASE_REF}" ;;
+            push) BASE="" ;;
+            workflow_dispatch)
+              if [ -z "$DEFAULT_BRANCH" ]; then
+                echo "::error::default branch unknown: GOV-01 base cannot be established"; exit 1
+              fi
+              if [ "$GIT_REF" = "refs/heads/${DEFAULT_BRANCH}" ]; then BASE=""; else BASE="origin/${DEFAULT_BRANCH}"; fi ;;
+            *) echo "::error::event '${EVENT_NAME}' is not handled by the guard step"; exit 1 ;;
+          esac
+          ARGS=()
+          if [ -n "$BASE" ]; then
+            if ! git rev-parse --verify --quiet "${BASE}^{commit}" > /dev/null; then
+              echo "::error::base ${BASE} cannot be resolved: GOV-01 cannot be evaluated"; exit 1
+            fi
+            ARGS=(--base-ref "$BASE")
           fi
-          python tools/validation/cad_baseline_guard.py $BASE_ARG --json guard-result.json
+          echo "guard base: ${BASE:-none (${EVENT_NAME} on ${GIT_REF})}"
+          python tools/validation/cad_baseline_guard.py ${ARGS[@]+"${ARGS[@]}"} --json guard-result.json
       - name: Guard mutation tests
         run: python -m pytest -q -p no:cacheprovider tools/validation/tests
       - name: Calibration layer groundwork checks

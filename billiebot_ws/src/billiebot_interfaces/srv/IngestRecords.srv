@@ -1,0 +1,9 @@
+# IF-ROS-39 /records/ingest: one batch of structured records (SW §24.6, §24.7). The response is
+# sent only after the batch is committed.
+string producer_boot_id
+string forwarder
+billiebot_interfaces/StructuredRecord[] records
+---
+string[] accepted_ids
+string[] duplicate_ids
+billiebot_interfaces/ItemRefusal[] rejected     # item = record identifier

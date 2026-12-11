@@ -1,0 +1,10 @@
+# IF-ROS-19 /safety/clear_fault: clear named latches (SW §23.7). Accepted only from the gateway
+# with the active session identifier, per fault code, and only when the cause is gone.
+string caller
+string session_id
+string[] fault_codes
+---
+bool accepted                         # every requested code was cleared
+string[] cleared_codes
+billiebot_interfaces/ItemRefusal[] refused     # item = fault code
+string[] reasons

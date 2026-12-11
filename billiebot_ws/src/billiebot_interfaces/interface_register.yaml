@@ -1,0 +1,96 @@
+# billiebot_interfaces: authoritative mapping of definition files to the V2 interface register
+# (SW §11.4 Table 11-1, Appendix A) and to the legacy disposition (SW §11.5, §11.6; ICP §6.5).
+#
+# Every file under msg/, srv/ and action/ appears exactly once, either under `v2` or under
+# `legacy` (checked by test/test_v2_interfaces.py). V2 definitions never use a legacy type.
+#
+# Naming: Appendix A names are kept, except where a legacy file of the same name still has
+# consumers. Those two get a `V2` suffix (DogStateV2, MissionStatusV2). The suffix is permanent:
+# deleting the legacy file later does not rename the V2 type (no second incompatible rename).
+#
+# Version: interface_version must equal InterfaceVersion.VERSION, and version_history must map
+# that version to InterfaceVersion.DEFINITIONS_SHA256. Any change to a V2 definition changes the
+# digest and therefore needs a new version entry here (an interface version change, ICP §6.5).
+# Recompute with: python3 scripts/interface_digest.py
+
+interface_version: 2.0.0
+version_history:
+  2.0.0: 56466a243c08333239e5d380a858834d4caf26129308bc072d92d8f0a11e88c1
+
+v2:
+  # ---- Motion chain and safety (SW §13, §23) ----
+  msg/MotionCommand.msg: {register: IF-ROS-03, appendix_a: MotionCommand}
+  msg/MotionAuthorization.msg: {register: IF-ROS-04, appendix_a: MotionAuthorization}
+  msg/MotionSource.msg: {supporting: [MotionCommand, MotionAuthorization, SafetyStatus, RequestMotion, ReleaseMotion]}
+  msg/MotionEnvelope.msg: {supporting: [MotionCommand, MotionAuthorization, SafetyStatus]}
+  msg/BaseStatus.msg: {register: IF-ROS-05, appendix_a: BaseStatus}
+  msg/RoleVerification.msg: {supporting: [BaseStatus, SensorNanoStatus]}
+  msg/SafetyStatus.msg: {register: IF-ROS-17, appendix_a: SafetyStatus}
+  msg/LatchedFault.msg: {supporting: [SafetyStatus]}
+  msg/AuthorizationCondition.msg: {supporting: [SafetyStatus]}
+  msg/MotionChainStatus.msg: {supporting: [SafetyStatus]}
+  msg/QualificationStatus.msg: {supporting: [SafetyStatus, RuntimeIdentity]}
+  srv/RequestStop.srv: {register: IF-ROS-18, appendix_a: RequestStop}
+  srv/ClearFault.srv: {register: IF-ROS-19, appendix_a: ClearFault}
+  srv/RequestMotion.srv: {register: IF-ROS-20, appendix_a: RequestMotion}
+  srv/ReleaseMotion.srv: {register: IF-ROS-20, appendix_a: ReleaseMotion}
+  msg/ItemRefusal.msg: {supporting: [ClearFault, IngestRecords]}
+  # ---- Sensor Nano and power (SW §14, §15) ----
+  msg/BatteryRaw.msg: {register: IF-ROS-11, appendix_a: BatteryRaw}
+  msg/SensorNanoStatus.msg: {register: IF-ROS-12, appendix_a: SensorNanoStatus}
+  msg/SensorRecordStatus.msg: {supporting: [SensorNanoStatus]}
+  msg/PowerStatus.msg: {register: IF-ROS-16, appendix_a: PowerStatus}
+  # ---- Operator session (SW §25) ----
+  msg/OperatorHeartbeat.msg: {register: IF-ROS-21, appendix_a: OperatorHeartbeat}
+  srv/OpenSession.srv: {register: IF-ROS-22, appendix_a: OpenSession}
+  srv/CloseSession.srv: {register: IF-ROS-22, appendix_a: CloseSession}
+  # ---- System status, readiness and identity (SW §29, §30.5) ----
+  msg/NodeStatus.msg: {register: IF-ROS-23, appendix_a: NodeStatus}
+  msg/DataSource.msg: {supporting: [NodeStatus, RuntimeIdentity, StructuredRecord]}
+  msg/Readiness.msg: {register: IF-ROS-25, appendix_a: Readiness}
+  msg/CapabilityReadiness.msg: {supporting: [Readiness]}
+  msg/RuntimeIdentity.msg: {register: IF-ROS-26, appendix_a: RuntimeIdentity}
+  msg/IdentityElement.msg: {supporting: [RuntimeIdentity]}
+  msg/InterfaceVersion.msg: {supporting: [RuntimeIdentity], note: version constant (V2-IF-005)}
+  msg/HostStatus.msg: {register: IF-ROS-41, appendix_a: HostStatus}
+  msg/CycleJitter.msg: {supporting: [HostStatus]}
+  # ---- Perception (SW §18-§20) ----
+  msg/DogDetection.msg: {register: IF-ROS-31, appendix_a: DogDetection}
+  msg/DogDetectionArray.msg: {register: IF-ROS-31, appendix_a: DogDetectionArray}
+  msg/ThermalCandidate.msg: {register: IF-ROS-32, appendix_a: ThermalCandidate}
+  msg/ThermalCandidateArray.msg: {register: IF-ROS-32, appendix_a: ThermalCandidateArray}
+  msg/AcousticEvent.msg: {register: IF-ROS-33, appendix_a: AcousticEvent}
+  msg/AcousticActivity.msg: {register: IF-ROS-34, appendix_a: AcousticActivity}
+  # ---- Dog state (SW §21) ----
+  msg/DogStateV2.msg: {register: IF-ROS-35, appendix_a: DogState, renamed: collides with legacy msg/DogState.msg}
+  msg/SourceAvailability.msg: {supporting: [DogStateV2]}
+  msg/EvidenceTime.msg: {supporting: [DogStateV2, SourceAvailability]}
+  msg/DogEvent.msg: {register: IF-ROS-36, appendix_a: DogEvent}
+  # ---- Mission (SW §22) ----
+  action/ExecuteMission.action: {register: IF-ROS-37, appendix_a: ExecuteMission}
+  msg/MissionStatusV2.msg: {register: IF-ROS-38, appendix_a: MissionStatus, renamed: collides with legacy msg/MissionStatus.msg}
+  msg/MissionType.msg: {supporting: [ExecuteMission, MissionStatusV2]}
+  msg/MissionOutcome.msg: {supporting: [ExecuteMission, MissionStatusV2]}
+  msg/BudgetValue.msg: {supporting: [ExecuteMission, MissionStatusV2]}
+  # ---- Records (SW §24) ----
+  srv/IngestRecords.srv: {register: IF-ROS-39, appendix_a: IngestRecords}
+  msg/StructuredRecord.msg: {register: IF-FILE-03, appendix_a: Record envelope}
+  msg/StoreStatus.msg: {register: IF-ROS-40, appendix_a: StoreStatus}
+
+# Legacy definitions: kept unchanged while consumers exist (ICP §6.5). Each is deleted in the
+# increment that removes or migrates its last consumer; #94 stays open until the last deletion.
+legacy:
+  msg/DogDetection3D.msg: {disposition: replaced by IF-ROS-31, expected_retirement: INC-8}
+  msg/DogState.msg: {disposition: replaced by IF-ROS-35 (DogStateV2), expected_retirement: INC-9}
+  msg/AudioEvent.msg: {disposition: replaced by IF-ROS-33 and IF-ROS-34, expected_retirement: INC-8}
+  msg/ThermalBlob.msg: {disposition: replaced by IF-ROS-32, expected_retirement: INC-8}
+  msg/BatteryStatus.msg: {disposition: excluded (SW §10.4); never published, expected_retirement: INC-3}
+  msg/MissionStatus.msg: {disposition: replaced by IF-ROS-38 (MissionStatusV2), expected_retirement: INC-12}
+  srv/EStop.srv: {disposition: excluded; replaced by IF-ROS-18 and IF-ROS-19, expected_retirement: INC-3}
+  srv/SetMode.srv: {disposition: excluded; replaced by IF-ROS-37, expected_retirement: INC-12}
+  srv/GetDogState.srv: {disposition: excluded; unused, expected_retirement: INC-9}
+  action/ApproachDog.action: {disposition: excluded (SW §10.4), expected_retirement: INC-12}
+  action/Retreat.action: {disposition: excluded (SW §10.4), expected_retirement: INC-12}
+  action/Speak.action: {disposition: excluded (SW §10.4), expected_retirement: INC-12}
+  action/DispenseTreat.action: {disposition: excluded (SW §10.4), expected_retirement: INC-12}
+  action/PatrolWaypoints.action: {disposition: superseded by IF-ROS-37, expected_retirement: INC-12}

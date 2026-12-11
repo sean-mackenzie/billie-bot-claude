@@ -3,7 +3,7 @@
 <package format="3">
   <name>billiebot_interfaces</name>
   <version>0.1.0</version>
-  <description>Custom message, service, and action definitions for BillieBot</description>
+  <description>BillieBot message, service and action definitions: the V2 interfaces of SW Appendix A with the interface version constant (InterfaceVersion), beside the legacy definitions until their consumers are retired. See interface_register.yaml.</description>
   <maintainer email="billie@todo.todo">billie</maintainer>
   <license>MIT</license>
 
@@ -16,6 +16,10 @@
   <depend>builtin_interfaces</depend>
 
   <exec_depend>rosidl_default_runtime</exec_depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>python3-yaml</test_depend>
 
   <member_of_group>rosidl_interface_packages</member_of_group>
 

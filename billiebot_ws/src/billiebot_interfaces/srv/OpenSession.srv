@@ -1,0 +1,8 @@
+# IF-ROS-22 /operator/open_session: explicit start of supervision (SW §25.4). Only the gateway
+# opens a session, on an operator action at the console.
+string caller
+string operator_action_evidence       # gateway evidence of the console action
+---
+bool accepted
+string session_id                     # empty when refused
+string[] reasons
