@@ -1,19 +1,30 @@
 """Launch-time configuration resolver (SW §26.4; V2-CFG-001…-010; IF-FILE-01).
 
-Inputs, all read-only, under one explicit configuration root (the repository checkout, given by
---config-root or $BILLIEBOT_CONFIG_ROOT; the development container mounts it at /repo):
+Inputs, all read-only, under one explicit configuration root (the repository checkout; the
+development container mounts it at /repo). The command line (`resolve_config`) and the launch helper
+(`launch_support.resolve_for_launch`) select them through the same function, `select_inputs`:
 
-  parameter registry       billiebot_ws/src/billiebot_common/config/parameter_registry.yaml
-  nominal owners           geometry.yaml and base_driver.yaml (protected, read only), firmware
-                           source constants, registry values, V2 parameter files when they exist
-  accepted calibration     hardware/calibration/accepted_calibration.yaml if present (none exists)
-  temporary override       --override or $BILLIEBOT_CALIBRATION_OVERRIDE; local and untracked
-  site configuration       --site or $BILLIEBOT_SITE_CONFIG
-  PQR                      hardware/calibration/physical_qualification.yaml if present (none exists)
+  input                 option / launch argument  environment default               otherwise
+  configuration root    config_root               $BILLIEBOT_CONFIG_ROOT            error
+  output directory      output_dir                $BILLIEBOT_RUNTIME_DIR            $XDG_RUNTIME_DIR/billiebot/config,
+                                                                                    else a per-user temporary directory
+  host role             host_role                 $BILLIEBOT_HOST_ROLE              development
+  accepted calibration  accepted                  -                                 hardware/calibration/accepted_calibration.yaml
+                                                                                    if present (none exists)
+  temporary override    override                  $BILLIEBOT_CALIBRATION_OVERRIDE   none; local and untracked
+  site configuration    site                      $BILLIEBOT_SITE_CONFIG            none
+  PQR                   pqr                       -                                 hardware/calibration/physical_qualification.yaml
+                                                                                    if present (none exists)
+  firmware identity     firmware_identity         -                                 not established
 
-Precedence: temporary_override > accepted_calibration > nominal. Any error fails resolution as a
-whole (exit status 2): nothing is written and earlier outputs are removed, so that dependent nodes
-cannot start on stale or partial configuration. A missing accepted calibration is not an error
+An explicit, non-empty value wins over the environment default. The value `none` states that an
+optional input is absent, even if an environment default or a default file exists.
+
+Precedence: temporary_override > accepted_calibration > nominal. Any error, including an invalid
+input found before resolution starts, fails resolution as a whole (exit status 2): nothing is written
+and earlier generated outputs are removed, so that dependent nodes cannot start on stale or partial
+configuration. Removal is limited to the `effective` directory that the resolver itself generated
+(it carries a marker file), never inside the configuration root and never one holding an input. A missing accepted calibration is not an error
 (the function that needs it is inhibited; see `calibration_gates`), and a PQR problem is not an
 error (only operational authorization is affected; see `qualification`).
 
@@ -40,12 +51,12 @@ import tempfile
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 import yaml
 
 from . import calibration_layers as cl
-from . import constraints, identity, pqr, strict_yaml
+from . import constraints, identity, local_files, pqr, strict_yaml
 from .schema import parse_timestamp
 from .site import SCHEMA_PATH as SITE_SCHEMA, SiteError, load_site
 
@@ -54,6 +65,14 @@ OUTPUT_SUBDIR = "effective"
 HOST_ROLES = ("jetson", "pi", "development")
 OVERRIDE_SUFFIX = ".calibration-override.yaml"
 V2_FILE_KEYS = {"schema_version", "owner", "parameters"}
+GENERATED_MARKER = ".billiebot-generated"
+ABSENT = "none"  # explicit absence of an optional input
+INPUT_OPTIONS = ("config_root", "output_dir", "host_role", "accepted", "override", "site", "pqr", "firmware_identity")
+ENVIRONMENT = {"config_root": "BILLIEBOT_CONFIG_ROOT", "output_dir": "BILLIEBOT_RUNTIME_DIR",
+               "host_role": "BILLIEBOT_HOST_ROLE", "override": "BILLIEBOT_CALIBRATION_OVERRIDE",
+               "site": "BILLIEBOT_SITE_CONFIG"}
+# Battery policy parameters named by the PQR power-system qualification (SW §23.9; V2-PWR-013).
+POLICY_REGISTERS = ("P-PWR-05", "P-PWR-06", "P-PWR-07", "P-PWR-08")
 
 
 class ResolutionError(ValueError):
@@ -87,8 +106,9 @@ class Resolution:
 
 
 # -------------------------------------------------------------------------------- utilities
-def find_config_root(explicit: str | Path | None = None) -> Path:
-    root = explicit or os.environ.get("BILLIEBOT_CONFIG_ROOT")
+def find_config_root(explicit: str | Path | None = None, env: Mapping[str, str] | None = None) -> Path:
+    env = os.environ if env is None else env
+    root = explicit or env.get("BILLIEBOT_CONFIG_ROOT")
     if not root:
         raise ResolutionError(["configuration root not given: pass --config-root or set BILLIEBOT_CONFIG_ROOT "
                                "to the repository checkout"])
@@ -98,11 +118,12 @@ def find_config_root(explicit: str | Path | None = None) -> Path:
     return p
 
 
-def default_output_dir() -> Path:
-    if os.environ.get("BILLIEBOT_RUNTIME_DIR"):
-        return Path(os.environ["BILLIEBOT_RUNTIME_DIR"])
-    if os.environ.get("XDG_RUNTIME_DIR"):
-        return Path(os.environ["XDG_RUNTIME_DIR"]) / "billiebot" / "config"
+def default_output_dir(env: Mapping[str, str] | None = None) -> Path:
+    env = os.environ if env is None else env
+    if env.get("BILLIEBOT_RUNTIME_DIR"):
+        return Path(env["BILLIEBOT_RUNTIME_DIR"])
+    if env.get("XDG_RUNTIME_DIR"):
+        return Path(env["XDG_RUNTIME_DIR"]) / "billiebot" / "config"
     return Path(tempfile.gettempdir()) / f"billiebot-config-{os.getuid()}"
 
 
@@ -219,9 +240,10 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
     accepted = _load_layer(accepted_path, "accepted_calibration", root, errors) if accepted_path else None
     override = None
     if inp.override:
-        if _is_within(inp.override, root) and not Path(inp.override).name.endswith(OVERRIDE_SUFFIX):
-            errors.append(f"temporary_override: {_label(inp.override, root, 'override')} lies in the repository and is not "
-                          f"named *{OVERRIDE_SUFFIX}; overrides must be local and untracked (V2-CFG-006)")
+        local = local_files.check_local_file(Path(inp.override), suffix=OVERRIDE_SUFFIX, what="temporary_override",
+                                             label=_label(inp.override, root, "override"), config_root=root)
+        if local:
+            errors += local
         else:
             override = _load_layer(inp.override, "temporary_override", root, errors)
     for layer in (accepted, override):
@@ -378,6 +400,9 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
         "pqr_record": None,
         "values": {pid: {"status": r["status"], "value": r["base_value"], "layer": r["base_layer"], "accepted": r["accepted"]}
                    for pid, r in effective.items()},
+        # Effective values after the active (unexpired) overrides: every registry parameter is a
+        # robot-wide physical or engineering parameter, so hosts must agree on these (V2-CFG-004).
+        "effective_values": {pid: r["value"] for pid, r in effective.items()},
     }
     pqr_path = inp.pqr
     if pqr_path is None and inp.use_default_paths and (root / pqr.DEFAULT_REL).exists():
@@ -398,7 +423,9 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
     ident = identity.build(shared, host, motion)
     motion_overrides = sorted(p for p, o in active_overrides.items() if o["motion_relevant"])
     qualification = pqr.evaluate(Path(pqr_path) if pqr_path else None, ident["motion_relevant_sha256"],
-                                 motion_overrides, inp.firmware_identity)
+                                 motion_overrides, inp.firmware_identity,
+                                 accepted_calibration_sha256=None if accepted is None else _sha256_file(accepted_path),
+                                 calibration_gates=gates, policy_parameters=_policy_status(params, effective))
     nav_status = "GENERATED" if nav is not None else "NOT_GENERATED: envelope not established"
     frames = {pid: r["value"] for pid, r in effective.items()
               if pid.startswith("frames.") and r["owner"] == "geometry" and r["layer"] != "nominal"}
@@ -430,12 +457,34 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
     return Resolution(effective, ident, overlays, nav, frames, warnings, root)
 
 
+def _policy_status(params: dict[str, Any], effective: dict[str, dict[str, Any]]) -> tuple[str, str]:
+    """Battery policy thresholds (P-PWR-05 to -08) in the effective configuration, for the PQR."""
+    pids = [pid for pid, s in params.items() if s.get("register") in POLICY_REGISTERS]
+    missing = sorted(set(POLICY_REGISTERS) - {params[p]["register"] for p in pids})
+    if missing:
+        return pqr.NOT_EVALUATED, (f"battery policy parameters {missing} are not registry parameters yet "
+                                   "(battery_monitor, later increment); their acceptance cannot be corroborated")
+    unset = sorted(p for p in pids if effective[p]["status"] != "ESTABLISHED")
+    if unset:
+        return pqr.NOT_ESTABLISHED, f"battery policy parameters not established: {unset}"
+    return pqr.SATISFIED, ""
+
+
 # ---------------------------------------------------------------------------------- outputs
-def clear_outputs(output_dir: Path) -> None:
-    """Remove previous outputs so that nothing stale survives a failed resolution."""
+def clear_outputs(output_dir: Path, config_root: Path | None = None, keep: tuple[Path | None, ...] = ()) -> None:
+    """Remove previous generated outputs so that nothing stale survives a failed resolution.
+
+    Only `<output_dir>/effective` is removed, and only when the resolver generated it (marker file),
+    it is a real directory, it lies outside the configuration root and it holds none of the `keep`
+    paths (the inputs)."""
     final = Path(output_dir) / OUTPUT_SUBDIR
-    if final.exists():
-        shutil.rmtree(final)
+    if final.is_symlink() or not final.is_dir() or not (final / GENERATED_MARKER).is_file():
+        return
+    if config_root is not None and _is_within(final, Path(config_root)):
+        return
+    if any(k is not None and _is_within(Path(k), final) for k in keep):
+        return
+    shutil.rmtree(final)
 
 
 def _dump_yaml(path: Path, doc: Any) -> None:
@@ -452,6 +501,8 @@ def write_outputs(res: Resolution, output_dir: Path) -> Path:
     final = out / OUTPUT_SUBDIR
     tmp = Path(tempfile.mkdtemp(prefix=".effective-", dir=out))
     try:
+        (tmp / GENERATED_MARKER).write_text("generated by billiebot_common.config.resolver; removed on a failed "
+                                            "resolution\n", encoding="utf-8")
         _dump_yaml(tmp / "effective_config.yaml", {
             "format": "billiebot.effective_configuration/1",
             "configuration_sha256": res.identity["configuration_sha256"],
@@ -486,38 +537,113 @@ def write_outputs(res: Resolution, output_dir: Path) -> Path:
     return final
 
 
+def _input_paths(inp: ResolverInputs) -> tuple[Path | None, ...]:
+    return tuple(Path(p) if p else None for p in (inp.accepted, inp.override, inp.site, inp.pqr))
+
+
 def resolve_and_write(inp: ResolverInputs, output_dir: Path) -> tuple[Resolution, Path]:
     try:
         res = resolve_configuration(inp)
         return res, write_outputs(res, output_dir)
     except BaseException:
-        clear_outputs(output_dir)
+        clear_outputs(output_dir, inp.config_root, _input_paths(inp))
+        raise
+
+
+# ---------------------------------------------------------------- input selection (CLI and launch)
+def _option(options: Mapping[str, Any], env: Mapping[str, str], name: str) -> str | None:
+    """Explicit non-empty value, else the documented environment default, else None."""
+    v = options.get(name)
+    if v is not None and str(v) != "":
+        return str(v)
+    var = ENVIRONMENT.get(name)
+    if var and env.get(var):
+        return env[var]
+    return None
+
+
+def select_output_dir(options: Mapping[str, Any], env: Mapping[str, str] | None = None) -> Path:
+    env = os.environ if env is None else env
+    v = options.get("output_dir")
+    return Path(str(v)) if v is not None and str(v) != "" else default_output_dir(env)
+
+
+def select_inputs(options: Mapping[str, Any], env: Mapping[str, str] | None = None,
+                  now: dt.datetime | None = None) -> ResolverInputs:
+    """The one input contract of the command line and the launch helper (see the module docstring)."""
+    env = os.environ if env is None else env
+    unknown = sorted(set(options) - set(INPUT_OPTIONS))
+    if unknown:
+        raise ResolutionError([f"unknown resolver inputs {unknown}"])
+    root = find_config_root(_option(options, env, "config_root"), env)
+    errors: list[str] = []
+    role = _option(options, env, "host_role") or "development"
+    if role not in HOST_ROLES:
+        errors.append(f"host role {role!r} is not one of {HOST_ROLES}")
+
+    def optional(name: str, default_rel: str | None = None) -> Path | None:
+        v = _option(options, env, name)
+        if v == ABSENT:
+            return None
+        if v is not None:
+            return Path(v)
+        if default_rel is not None and (root / default_rel).exists():
+            return root / default_rel
+        return None
+
+    accepted = optional("accepted", DEFAULT_ACCEPTED_REL)
+    override = optional("override")
+    site = optional("site")
+    pqr_path = optional("pqr", pqr.DEFAULT_REL)
+    for name, p in (("accepted calibration", accepted), ("temporary override", override), ("site configuration", site)):
+        if p is not None and not p.is_file():
+            errors.append(f"{name}: {_label(p, root, name)} not found")
+    firmware = None
+    fw_path = optional("firmware_identity")
+    if fw_path is not None:
+        try:
+            firmware = pqr.load_firmware_identity(fw_path)
+        except (OSError, ValueError) as exc:
+            errors.append(f"firmware identity: {str(exc).replace(str(fw_path), 'firmware identity')}")
+    if errors:
+        raise ResolutionError(errors)
+    return ResolverInputs(root, role, accepted, override, site, pqr_path, firmware, now, use_default_paths=False)
+
+
+def run(options: Mapping[str, Any], env: Mapping[str, str] | None = None,
+        now: dt.datetime | None = None) -> tuple[Resolution, Path]:
+    """Select the inputs, resolve and write. Any failure, including one in the input selection,
+    removes the generated outputs before it is raised."""
+    env = os.environ if env is None else env
+    out = select_output_dir(options, env)
+    inp = None
+    try:
+        inp = select_inputs(options, env, now)
+        return resolve_and_write(inp, out)
+    except BaseException:
+        if inp is None:
+            clear_outputs(out)
         raise
 
 
 # -------------------------------------------------------------------------------------- CLI
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="resolve_config", description="BillieBot launch-time configuration resolver (SW §26.4).")
+    ap = argparse.ArgumentParser(
+        prog="resolve_config", description="BillieBot launch-time configuration resolver (SW §26.4). An explicit "
+        f"value wins over its environment default; {ABSENT!r} states that an optional input is absent.")
     ap.add_argument("--config-root", help="repository checkout (default: $BILLIEBOT_CONFIG_ROOT)")
-    ap.add_argument("--output-dir", type=Path, help="untracked runtime directory (default: $BILLIEBOT_RUNTIME_DIR, "
-                                                    "$XDG_RUNTIME_DIR/billiebot/config or a per-user temporary directory)")
-    ap.add_argument("--host-role", default=os.environ.get("BILLIEBOT_HOST_ROLE", "development"), choices=HOST_ROLES)
-    ap.add_argument("--accepted", type=Path, help=f"accepted calibration (default: {DEFAULT_ACCEPTED_REL} if present)")
-    ap.add_argument("--override", type=Path, default=os.environ.get("BILLIEBOT_CALIBRATION_OVERRIDE") or None,
-                    help="local temporary override (default: $BILLIEBOT_CALIBRATION_OVERRIDE)")
-    ap.add_argument("--site", type=Path, default=os.environ.get("BILLIEBOT_SITE_CONFIG") or None,
-                    help="site configuration (default: $BILLIEBOT_SITE_CONFIG)")
-    ap.add_argument("--pqr", type=Path, help=f"physical qualification record (default: {pqr.DEFAULT_REL} if present)")
-    ap.add_argument("--firmware-identity", type=Path, help="deployment record of the flashed firmware (YAML); "
-                                                           "absent = not established")
+    ap.add_argument("--output-dir", help="untracked runtime directory (default: $BILLIEBOT_RUNTIME_DIR, "
+                                         "$XDG_RUNTIME_DIR/billiebot/config or a per-user temporary directory)")
+    ap.add_argument("--host-role", help=f"one of {', '.join(HOST_ROLES)} (default: $BILLIEBOT_HOST_ROLE, else development)")
+    ap.add_argument("--accepted", help=f"accepted calibration (default: {DEFAULT_ACCEPTED_REL} if present)")
+    ap.add_argument("--override", help="local temporary override (default: $BILLIEBOT_CALIBRATION_OVERRIDE)")
+    ap.add_argument("--site", help="site configuration (default: $BILLIEBOT_SITE_CONFIG)")
+    ap.add_argument("--pqr", help=f"physical qualification record (default: {pqr.DEFAULT_REL} if present)")
+    ap.add_argument("--firmware-identity", help="deployment record of the flashed firmware (YAML); absent = not established")
     a = ap.parse_args(argv)
-    out = a.output_dir or default_output_dir()
     try:
-        root = find_config_root(a.config_root)
-        fw = strict_yaml.load(a.firmware_identity) if a.firmware_identity else None
-        res, final = resolve_and_write(ResolverInputs(root, a.host_role, a.accepted, a.override, a.site, a.pqr, fw), out)
+        res, final = run({k: getattr(a, k) for k in INPUT_OPTIONS})
     except ResolutionError as exc:
-        clear_outputs(out)
         print(f"FLT-CFG {exc}", file=sys.stderr)
         return 2
     st = res.identity["status"]
@@ -528,8 +654,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"host_sha256            {res.identity['host_sha256']}")
     print(f"motion_relevant_sha256 {res.identity['motion_relevant_sha256']}")
     print(f"override_active        {st['override_active']} (motion-relevant: {st['motion_relevant_override_active']})")
-    print(f"qualification          {st['qualification']['record_status']}; manual {st['qualification']['manual_authorized']}, "
-          f"mission {st['qualification']['mission_authorized']}")
+    q = st["qualification"]
+    print(f"qualification          {q['record_status']}; record-level C6 only: manual {q['manual_authorized']}, "
+          f"mission {q['mission_authorized']}")
     for fid, g in st["calibration_gates"].items():
         print(f"gate {fid:32} {'SATISFIED' if g['satisfied'] else 'INHIBITED (no accepted ' + ', '.join(g['missing_accepted']) + ')'}")
     print(f"outputs                {final}")

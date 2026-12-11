@@ -45,6 +45,11 @@ def _check(cid: str, requirement: str, needs: list[str], values: dict[str, Any],
     return ConstraintResult(cid, SATISFIED if ok else VIOLATED, detail, requirement)
 
 
+def _at_most(a: float, b: float) -> bool:
+    """a <= b, with equality decided to floating-point tolerance (0.10 <= 0.30 / 3 holds)."""
+    return a <= b or math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-12)
+
+
 def min_target_speed(min_counts_per_frame: float, wheel_radius: float, counts_per_rev: float, frame_period: float) -> float:
     """Wheel rim speed [m/s] of the firmware's minimum effective target (P-MOB-16)."""
     return min_counts_per_frame * 2.0 * math.pi * wheel_radius / (counts_per_rev * frame_period)
@@ -60,7 +65,15 @@ def evaluate(values: dict[str, Any]) -> list[ConstraintResult]:
     out.append(_check(
         "timing.lease_renewal", "AN-08; V2-SAF-004",
         ["safety.lease_renewal_period", "safety.lease_validity"],
-        values, lambda r, l: (r < l, f"lease renewal period {r} s < lease validity {l} s")))
+        values, lambda r, l: (_at_most(r, l / 3.0), f"lease renewal period {r} s <= lease validity / 3 = {l / 3.0:.6g} s")))
+    # AN-08 also states "driver command period << firmware auto-stop". The driver period is not a
+    # registry parameter yet (motor_nano_driver, later increment) and AN-08 gives the relation only
+    # qualitatively, with no numeric criterion. It is reported as not evaluated, never as satisfied.
+    out.append(ConstraintResult(
+        "timing.driver_period_autostop", NOT_EVALUATED,
+        "qualitative relation (driver command period << firmware auto-stop); the driver command period is not "
+        "a registry parameter yet and AN-08 defines no numeric criterion", "AN-08",
+        ["driver.command_period"]))
     for env in ENVELOPES:
         out.append(_check(
             f"envelope.{env}.wheel_limit", "AN-03; V2-MOB-019",

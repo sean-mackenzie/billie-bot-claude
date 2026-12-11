@@ -6,6 +6,7 @@ All inputs are synthetic (see conftest.py); results establish software behaviour
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 
@@ -13,13 +14,16 @@ import pytest
 import yaml
 
 from billiebot_common.config import calibration_layers as cl
-from billiebot_common.config import constraints
+from billiebot_common.config import constraints, identity
 from billiebot_common.config.overrides import OverrideExpiryMonitor
 from billiebot_common.config.resolver import (ResolutionError, ResolverInputs, clear_outputs, resolve_and_write,
                                               resolve_configuration, write_outputs)
 
 from conftest import (BASE, ENVELOPE_VALUES, ENVELOPES, GEOM, NOW, SAFETY, SAFETY_VALUES, acc_rec, accepted_file, dump,
                       ovr_rec, override_file, v2_file)
+
+
+PINNED_DIGEST = "863a8873ff5867d86422e0d291fd481773e1c17dac8d55817449a4e4205371c3"
 
 
 def resolve(root, **kw):
@@ -131,21 +135,64 @@ def test_identity_is_sensitive_to_each_input(full_root, tmp_path, change):
         p.write_text(p.read_text() + "\n# comment-only change of a nominal owner file\n")
     new = resolve(full_root, **kw).identity
     assert new["configuration_sha256"] != base["configuration_sha256"]
-    shared_changes = {"accepted", "envelope", "nominal_source"}
+    shared_changes = {"accepted", "envelope", "nominal_source", "override"}  # an override changes effective values
     assert (new["shared_sha256"] != base["shared_sha256"]) == (change in shared_changes)
     assert (new["host_sha256"] != base["host_sha256"]) == (change in {"override", "host_role"})
     motion_changes = {"accepted", "envelope"}
     assert (new["motion_relevant_sha256"] != base["motion_relevant_sha256"]) == (change in motion_changes)
 
 
-def test_two_hosts_share_the_shared_identity(full_root, tmp_path):
+# ---------------------------------------------- INC1-F02 shared (effective) compatibility identity
+def test_identical_effective_configuration_has_one_shared_identity(full_root):
+    jetson, pi = resolve(full_root, host_role="jetson").identity, resolve(full_root, host_role="pi").identity
+    assert jetson["shared_sha256"] == pi["shared_sha256"], "legitimate host differences are not incompatibilities"
+    assert jetson["host_sha256"] != pi["host_sha256"]
+
+
+def test_override_on_one_host_only_is_detected(full_root, tmp_path):
+    """Regression of INC1-F02: a wheel-radius override on the Jetson only gave equal shared identities."""
     ovr = override_file(tmp_path, {"drive.wheel_radius": ovr_rec(0.035)})
     jetson = resolve(full_root, host_role="jetson", override=ovr).identity
     pi = resolve(full_root, host_role="pi").identity
+    assert jetson["shared_sha256"] != pi["shared_sha256"], "divergent effective wheel geometry must be detectable"
+    assert jetson["shared"]["effective_values"]["drive.wheel_radius"] == 0.035
+    assert pi["shared"]["effective_values"]["drive.wheel_radius"] == 0.034
+    assert jetson["motion_relevant_sha256"] == pi["motion_relevant_sha256"], "qualification identity is pre-override"
+
+
+def test_divergent_shared_calibration_values_are_detected(full_root, tmp_path):
+    a = override_file(tmp_path / "a", {"frames.thermal_link.rpy": ovr_rec([0.0, 0.0, 0.01], unit="rad")})
+    b = override_file(tmp_path / "b", {"frames.thermal_link.rpy": ovr_rec([0.0, 0.0, 0.02], unit="rad")})
+    assert resolve(full_root, host_role="jetson", override=a).identity["shared_sha256"] != \
+        resolve(full_root, host_role="pi", override=b).identity["shared_sha256"]
+
+
+def test_equivalent_overrides_on_both_hosts_are_compatible(full_root, tmp_path):
+    a = override_file(tmp_path / "a", {"drive.wheel_radius": ovr_rec(0.035, author="jetson-operator")})
+    b = override_file(tmp_path / "b", {"drive.wheel_radius": ovr_rec(0.035, reason="same value, other record",
+                                                                         expires="2027-01-10T17:00:00Z")})
+    jetson = resolve(full_root, host_role="jetson", override=a).identity
+    pi = resolve(full_root, host_role="pi", override=b).identity
     assert jetson["shared_sha256"] == pi["shared_sha256"]
-    assert jetson["host_sha256"] != pi["host_sha256"]
-    assert jetson["motion_relevant_sha256"] == pi["motion_relevant_sha256"]
-    assert jetson["status"]["motion_relevant_override_active"] and not pi["status"]["override_active"]
+    assert jetson["host_sha256"] != pi["host_sha256"], "override provenance is host-local"
+
+
+def test_expired_override_is_excluded_from_the_shared_identity(full_root, tmp_path):
+    ovr = override_file(tmp_path, {"drive.wheel_radius": ovr_rec(0.035, expires="2027-01-10T11:00:00Z")})
+    jetson = resolve(full_root, host_role="jetson", override=ovr).identity
+    pi = resolve(full_root, host_role="pi").identity
+    assert jetson["shared_sha256"] == pi["shared_sha256"]
+    assert jetson["host"]["override"]["expired_at_launch"] == ["drive.wheel_radius"]
+
+
+def test_identity_digest_is_platform_independent():
+    """Pinned digest of a canonical document with floats, nesting and non-ASCII text: equal on the
+    arm64 development host and the amd64 CI runner (the same test runs in both)."""
+    doc = {"b": [0.1, 1e-7, 2.5, -0.0034], "a": {"z": "Ünïcode", "n": None, "t": True, "i": 3}, "c": 0.30 / 3}
+    assert identity.canonical(doc) == ('{"a":{"i":3,"n":null,"t":true,"z":"Ünïcode"},"b":[0.1,1e-07,2.5,-0.0034],'
+                                       '"c":0.09999999999999999}').encode("utf-8")
+    assert identity.digest(doc) == hashlib.sha256(identity.canonical(doc)).hexdigest()
+    assert identity.digest(doc) == PINNED_DIGEST
 
 
 def test_non_motion_relevant_change_keeps_motion_identity(full_root, tmp_path):
@@ -205,10 +252,14 @@ def test_stale_accepted_calibration_fails_resolution(full_root, tmp_path):
     assert "stale" in errors_of(full_root, accepted=acc)
 
 
-def test_illustrative_records_are_refused(full_root, repo_root):
+def test_illustrative_records_are_refused(full_root, repo_root, tmp_path):
     ex = repo_root / "tools/calibration/examples"
     assert "illustrative" in errors_of(full_root, accepted=ex / "accepted_calibration.example.yaml")
-    assert "illustrative" in errors_of(full_root, override=ex / "temporary_override.example.yaml")
+    local = tmp_path / "example.calibration-override.yaml"
+    local.write_bytes((ex / "temporary_override.example.yaml").read_bytes())
+    assert "illustrative" in errors_of(full_root, override=local)
+    # the tracked example itself is refused before its content is read: it is not a local file
+    assert "illustrative" not in errors_of(full_root, override=ex / "temporary_override.example.yaml")
 
 
 # ------------------------------------------------------------------ 11 missing calibration
@@ -327,6 +378,34 @@ def test_constraint_violations_fail_resolution(full_root, owner, change, fragmen
     assert fragment in errors_of(full_root)
 
 
+@pytest.mark.parametrize("renewal, ok", [(0.05, True), (0.10, True), (0.11, False), (0.20, False), (0.30, False)])
+def test_lease_renewal_is_at_most_a_third_of_validity(full_root, renewal, ok):
+    """Regression of INC1-F03: AN-08 requires renewal <= validity / 3; 0.11, 0.20 s with 0.30 s were accepted."""
+    dump(full_root / SAFETY, v2_file("safety_timing", SAFETY_VALUES,
+                                     safety__lease_renewal_period={"value": renewal, "unit": "s"}))
+    if ok:
+        assert resolve(full_root).identity["status"]["constraints"]["timing.lease_renewal"]["status"] == "SATISFIED"
+    else:
+        assert "constraint timing.lease_renewal" in errors_of(full_root)
+
+
+def test_lease_renewal_constraint_direct():
+    for r, ok in ((0.05, True), (0.10, True), (0.11, False), (0.20, False), (0.30, False)):
+        res = {c.cid: c for c in constraints.evaluate({"safety.lease_renewal_period": r, "safety.lease_validity": 0.30})}
+        assert res["timing.lease_renewal"].status == ("SATISFIED" if ok else "VIOLATED"), r
+
+
+def test_driver_period_relation_is_not_evaluated(full_root):
+    st = resolve(full_root).identity["status"]["constraints"]["timing.driver_period_autostop"]
+    assert st["status"] == "NOT_EVALUATED" and st["missing"] == ["driver.command_period"]
+
+
+@pytest.mark.parametrize("value", [0.0, -0.1, float("nan"), float("inf")])
+def test_timing_parameters_must_be_positive_and_finite(full_root, value):
+    dump(full_root / SAFETY, v2_file("safety_timing", SAFETY_VALUES, safety__lease_validity={"value": value, "unit": "s"}))
+    assert "safety.lease_validity" in errors_of(full_root)
+
+
 def test_wheel_limit_is_independent_of_corner_scaling(full_root):
     """The normal envelope corner (0.20 m/s, 0.8 rad/s) needs 0.324 m/s at the outer wheel, above
     v_w,max = 0.25 m/s: that is resolved by curvature-preserving scaling (V2-MOB-004), not rejected."""
@@ -357,7 +436,7 @@ def test_outputs_and_overlays(full_root, tmp_path):
     res = resolve(full_root, accepted=acc)
     out = write_outputs(res, tmp_path / "rt")
     names = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
-    assert names == ["description/geometry.effective.yaml", "description_args.yaml", "effective_config.yaml",
+    assert names == [".billiebot-generated", "description/geometry.effective.yaml", "description_args.yaml", "effective_config.yaml",
                      "identity.json", "nav2_overlay.yaml", "ros/all_nodes.yaml", "ros/base_bridge.yaml",
                      "ros/config_probe.yaml"]
     bb = yaml.safe_load((out / "ros/base_bridge.yaml").read_text())["base_bridge"]["ros__parameters"]

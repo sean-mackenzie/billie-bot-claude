@@ -199,3 +199,56 @@ def pqr_doc(**changes) -> dict:
 
 FIRMWARE_RUNNING = {"motor_nano": {"source_commit": "abc1234", "build": "test-build"},
                     "sensor_nano": {"source_commit": "def5678", "build": "test-build"}}
+
+
+# ---------------------------------------------------------------- fully consistent qualification
+# Synthetic stand-ins for the battery policy thresholds P-PWR-05 to -08, which belong to a later
+# increment (battery_monitor) and are absent from the real registry. Added only to the COPIED
+# registry of a synthetic root, so that a fully consistent record can be exercised.
+POLICY_FILE = "billiebot_ws/src/billiebot_power/config/battery_policy.yaml"
+POLICY_PARAMS = {"power.policy.warning_threshold": ("P-PWR-05", "V", 10.5),
+                 "power.policy.critical_threshold": ("P-PWR-06", "V", 9.9),
+                 "power.policy.shutdown_threshold": ("P-PWR-07", "V", 9.5),
+                 "power.policy.filter_window": ("P-PWR-08", "s", 5.0)}
+QUALIFIED_ACCEPTED = {
+    "power.battery_divider_ratio": acc_rec(6.1, unit="ratio", procedure="CAL-BATT-01"),
+    "power.adc_reference_voltage": acc_rec(5.02, unit="V", procedure="CAL-BATT-01"),
+    "drive.motor_signs": acc_rec([1, -1], unit="1", procedure="VO-06"),
+    "drive.encoder_signs": acc_rec([1, 1], unit="1", procedure="VO-06"),
+}
+
+
+def add_policy_owner(root: Path) -> None:
+    reg_path = root / REGISTRY
+    reg = yaml.safe_load(reg_path.read_text())
+    reg["owners"]["battery_policy"] = {"file": POLICY_FILE, "format": "v2_parameter_file", "status": "planned",
+                                       "description": MARK}
+    for pid, (register, unit, _) in POLICY_PARAMS.items():
+        reg["parameters"][pid] = {"register": register, "kind": "scalar", "unit": unit, "constraint": "positive",
+                                  "required": True, "change_class": "EA", "motion_relevant": False,
+                                  "calibration_eligible": False, "override_eligible": False,
+                                  "nominal": {"owner": "battery_policy"}}
+    reg_path.write_text(yaml.safe_dump(reg, sort_keys=False))
+    dump(root / POLICY_FILE, v2_file("battery_policy", {pid: (v, u) for pid, (_, u, v) in POLICY_PARAMS.items()}))
+
+
+def qualified_changes(motion_sha: str, accepted_sha: str, **changes) -> dict:
+    """pqr_doc changes for a record in which every prerequisite is stated with evidence."""
+    ev = "synthetic-evidence"
+    base = {
+        "configuration_identity__motion_relevant_sha256": motion_sha,
+        "calibration_status__accepted_calibration_sha256": accepted_sha,
+        "startup_reset_behaviour": {"established": True, "evidence": ev},
+        "electrical_safety_prerequisites": {k: {"satisfied": True, "evidence": ev}
+                                            for k in ("isolation_method", "defined_startup_states", "independent_stop")},
+        "power_system_qualification": {"battery_calibration_accepted": True, "policy_thresholds_accepted": True,
+                                       "evidence": ev},
+        "qualified_operating_envelope": {"speed": {"linear": {"value": 0.15, "unit": "m/s"},
+                                                   "angular": {"value": 0.6, "unit": "rad/s"}},
+                                         "acceleration": {"linear": {"value": 0.5, "unit": "m/s^2"},
+                                                          "angular": {"value": 1.5, "unit": "rad/s^2"}}},
+        "environmental_restrictions": {"map_ids": ["test_map"], "floor_types": ["hard"], "billie_free_in_area": False},
+        "authorized_modes": {"manual": True, "mission": True},
+    }
+    base.update(changes)
+    return base

@@ -1,9 +1,10 @@
 """Site configuration layer (SW §26.6; V2-CFG-010, V2-DAT-020, V2-OPS-010).
 
 The site file may be tracked (OQ-04). It names a separate secrets file (`<name>.secrets.yaml`,
-ignored by Git, beside the site file) that this module checks for shape only. No secret value is
-ever returned, logged, written to an output or included in an identity; error messages name keys,
-never values.
+beside the site file) that must be local: ignored by Git and neither tracked nor staged, checked
+against the real Git index (`local_files`), not only by its name. Its content is checked for shape
+only. No secret value is ever returned, logged, written to an output or included in an identity
+(nor a hash of one); error messages name keys, never values.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from . import strict_yaml
+from . import local_files, strict_yaml
 from .schema import Schema
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "site.schema.yaml"
@@ -71,7 +72,14 @@ def check_change_classes(schema: Schema) -> list[str]:
 
 def _check_secrets(site_dir: Path, spec: dict[str, Any], errors: list[str]) -> str:
     path = site_dir / spec["file"]
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
+        return SECRETS_ABSENT
+    local = local_files.check_local_file(path, suffix=".secrets.yaml", label=spec["file"], what="secrets file")
+    if local:
+        errors.extend(local)
+        return SECRETS_ABSENT
+    if not path.is_file():
+        errors.append(f"secrets file {spec['file']}: not a readable file")
         return SECRETS_ABSENT
     try:
         doc = strict_yaml.load(path, spec["file"])

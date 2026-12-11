@@ -15,7 +15,7 @@ import pytest
 
 from billiebot_common.config.resolver import ResolverInputs, resolve_and_write
 
-from conftest import NOW, acc_rec, accepted_file
+from conftest import FIRMWARE_RUNNING, NOW, acc_rec, accepted_file, dump, pqr_doc
 
 PKG = Path(__file__).resolve().parents[1]
 
@@ -55,7 +55,7 @@ def test_overlay_is_applied_after_the_nominal_file(full_root, tmp_path):
 
 
 # ------------------------------------------------------------------ 22 launch-time resolution
-def _launch(tmp_path: Path, config_root: Path, out: Path, report: Path) -> int:
+def _launch(tmp_path: Path, config_root: Path, out: Path, report: Path, **extra: str) -> int:
     from launch import LaunchDescription, LaunchService
     from launch.actions import IncludeLaunchDescription
     from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -64,7 +64,8 @@ def _launch(tmp_path: Path, config_root: Path, out: Path, report: Path) -> int:
     assert share.is_file(), share
     ld = LaunchDescription([IncludeLaunchDescription(
         PythonLaunchDescriptionSource(str(share)),
-        launch_arguments={"config_root": str(config_root), "output_dir": str(out), "report_file": str(report)}.items())])
+        launch_arguments={"config_root": str(config_root), "output_dir": str(out), "report_file": str(report),
+                          **extra}.items())])
     ls = LaunchService(argv=[])
     ls.include_launch_description(ld)
     return ls.run()
@@ -81,14 +82,54 @@ def test_launch_resolves_before_the_node_starts(full_root, tmp_path):
 
 def test_failed_resolution_starts_no_node(full_root, tmp_path):
     out, report = tmp_path / "rt", tmp_path / "report.json"
-    (out / "effective").mkdir(parents=True)
-    (out / "effective" / "identity.json").write_text("{\"stale\": true}")
+    resolve_and_write(ResolverInputs(full_root, now=NOW), out)  # earlier, now stale, generated outputs
+    assert (out / "effective" / "identity.json").exists()
     (full_root / "hardware/calibration").mkdir(parents=True)
     accepted_file(full_root / "hardware/calibration", {"drive.wheel_separation": acc_rec(float("nan"))}).rename(
         full_root / "hardware/calibration/accepted_calibration.yaml")
     assert _launch(tmp_path, full_root, out, report) != 0
     assert not report.exists(), "the probe node must not have started"
     assert not (out / "effective").exists(), "stale outputs are removed on failure"
+
+
+def test_invalid_firmware_identity_starts_no_node(full_root, tmp_path):
+    """A failure in input selection, before the resolver runs, still blocks the node and clears outputs."""
+    out, report = tmp_path / "rt", tmp_path / "report.json"
+    assert _launch(tmp_path, full_root, out, report) == 0 and report.exists()
+    report.unlink()
+    bad = dump(tmp_path / "fw.yaml", {"motor_nano": {"source_commit": "not-hex", "build": "b"}, "sensor_nano": None})
+    assert _launch(tmp_path, full_root, out, report, firmware_identity=str(bad)) != 0
+    assert not report.exists(), "the probe node must not have started"
+    assert not (out / "effective").exists(), "stale outputs are removed on an input failure"
+
+
+def test_launch_and_cli_resolve_equivalent_inputs_identically(full_root, tmp_path):
+    record = dump(tmp_path / "pqr.yaml", pqr_doc())
+    fw = dump(tmp_path / "fw.yaml", FIRMWARE_RUNNING)
+    acc = accepted_file(tmp_path, {"drive.wheel_separation": acc_rec(0.321, measured_utc="2026-01-05T10:00:00Z",
+                                                                     accepted_utc="2026-01-06T10:00:00Z")})
+    args = {"host_role": "jetson", "accepted": str(acc), "pqr": str(record), "firmware_identity": str(fw)}
+    out, report = tmp_path / "launch", tmp_path / "report.json"
+    assert _launch(tmp_path, full_root, out, report, **args) == 0
+    exe = _prefix() / "lib" / "billiebot_common" / "resolve_config"
+    cli = subprocess.run([str(exe), "--config-root", str(full_root), "--output-dir", str(tmp_path / "cli")]
+                         + [x for k, v in args.items() for x in (f"--{k.replace('_', '-')}", v)],
+                         capture_output=True, text=True, timeout=120)
+    assert cli.returncode == 0, cli.stderr
+    a, b = out / "effective", tmp_path / "cli" / "effective"
+    for name in ("identity.json", "effective_config.yaml", "ros/config_probe.yaml"):
+        assert a.joinpath(name).read_bytes() == b.joinpath(name).read_bytes(), name
+    assert json.loads(report.read_text())["configuration_identity"] == json.loads(a.joinpath("identity.json").read_text())[
+        "configuration_sha256"]
+
+
+def test_launch_applies_environment_defaults_and_explicit_precedence(full_root, tmp_path, monkeypatch):
+    monkeypatch.setenv("BILLIEBOT_HOST_ROLE", "jetson")
+    for name, extra in (("env", {}), ("arg", {"host_role": "pi"})):
+        out = tmp_path / name
+        assert _launch(tmp_path, full_root, out, tmp_path / f"{name}.json", **extra) == 0
+        role = json.loads((out / "effective" / "identity.json").read_text())["host"]["host_role"]
+        assert role == ("jetson" if name == "env" else "pi")
 
 
 # ------------------------------------------------------------------ 24 installed entry points
@@ -108,6 +149,14 @@ def test_installed_entry_points(full_root, tmp_path):
     missing = subprocess.run([str(lib / "resolve_config"), "--output-dir", str(tmp_path / "rt")], capture_output=True, text=True,
                              timeout=120, env={k: v for k, v in os.environ.items() if k != "BILLIEBOT_CONFIG_ROOT"})
     assert missing.returncode == 2 and "configuration root not given" in missing.stderr
+    ok = subprocess.run([str(lib / "resolve_config"), "--config-root", str(full_root), "--output-dir", str(tmp_path / "rt")],
+                        capture_output=True, text=True, timeout=120)
+    assert ok.returncode == 0 and (tmp_path / "rt" / "effective").exists()
+    badfw = subprocess.run([str(lib / "resolve_config"), "--config-root", str(full_root), "--output-dir",
+                            str(tmp_path / "rt"), "--firmware-identity", str(tmp_path / "missing.yaml")],
+                           capture_output=True, text=True, timeout=120)
+    assert badfw.returncode == 2 and "firmware identity" in badfw.stderr
+    assert not (tmp_path / "rt" / "effective").exists()
 
 
 # ------------------------------------------------------------------ 25 compatibility

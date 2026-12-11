@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import types
 from pathlib import Path
 
 import pytest
@@ -15,8 +16,8 @@ from billiebot_common.config.resolver import ResolutionError, ResolverInputs, re
 from billiebot_common.config.schema import Schema
 from billiebot_common.config.site import SCHEMA_PATH as SITE_SCHEMA, SiteError, check_change_classes, load_site
 
-from conftest import (FIRMWARE_RUNNING, NOW, REGISTRY, acc_rec, accepted_file, dump, ovr_rec, override_file,
-                      pqr_doc, site_doc, site_file)
+from conftest import (FIRMWARE_RUNNING, NOW, QUALIFIED_ACCEPTED, REGISTRY, acc_rec, accepted_file, add_policy_owner,
+                      dump, ovr_rec, override_file, pqr_doc, qualified_changes, sha256, site_doc, site_file)
 
 PKG = Path(__file__).resolve().parents[1]
 
@@ -216,15 +217,44 @@ def test_secret_files_are_ignored_by_git(repo_root):
     assert not (PKG / "examples" / "site.secrets.example.yaml").name.endswith(".secrets.yaml"), "the template stays tracked"
 
 
-# ------------------------------------------------------------------ 23 PQR status
-def _pqr(tmp_path, doc) -> Path:
-    return dump(tmp_path / "pqr.yaml", doc)
+# ------------------------------------------------------------------ 23 PQR status (INC1-F01)
+def _pqr(tmp_path, doc, name="pqr.yaml") -> Path:
+    return dump(tmp_path / name, doc)
+
+
+def _q(root, **kw) -> dict:
+    kw.setdefault("now", NOW)
+    return resolve_configuration(ResolverInputs(root, **kw)).identity["status"]["qualification"]
+
+
+@pytest.fixture
+def qualified(full_root, tmp_path):
+    """A fully consistent SYNTHETIC qualification: accepted calibration of the battery path and signs,
+    synthetic battery policy parameters, and a record that states every prerequisite with evidence."""
+    add_policy_owner(full_root)
+    acc = accepted_file(tmp_path, QUALIFIED_ACCEPTED)
+    msha = resolve_configuration(ResolverInputs(full_root, accepted=acc, now=NOW)).identity["motion_relevant_sha256"]
+
+    def doc(**changes):
+        return pqr_doc(**qualified_changes(msha, sha256(acc), **changes))
+
+    def q(record=None, **kw):
+        kw.setdefault("accepted", acc)
+        kw.setdefault("firmware_identity", FIRMWARE_RUNNING)
+        return _q(full_root, pqr=_pqr(tmp_path, record if record is not None else doc()), **kw)
+    return types.SimpleNamespace(root=full_root, accepted=acc, motion_sha=msha, doc=doc, q=q)
 
 
 def test_pqr_not_established_by_default(full_root):
-    q = resolve_configuration(ResolverInputs(full_root, now=NOW)).identity["status"]["qualification"]
+    q = _q(full_root)
     assert q["record_status"] == pqr.RECORD_NOT_ESTABLISHED
     assert not q["manual_authorized"] and not q["mission_authorized"]
+    assert q["modes"]["manual"] == {"declared": None, "qualified": False, "unmet": ["record"]}
+
+
+def test_named_but_missing_pqr_is_not_established_and_resolution_succeeds(full_root, tmp_path):
+    q = _q(full_root, pqr=tmp_path / "absent.yaml")
+    assert q["record_status"] == pqr.RECORD_NOT_ESTABLISHED and not q["manual_authorized"]
 
 
 @pytest.mark.parametrize("changes, fragment", [
@@ -233,50 +263,196 @@ def test_pqr_not_established_by_default(full_root):
     ({"authorized_modes__manual": "yes"}, "expected true or false"),
     ({"identity__supersedes": 5}, "supersedes"),
     ({"extra": 1}, "unknown key 'extra'"),
+    # internally inconsistent: a claim without the basis it needs
+    ({"motor_direction_encoder_sign__evidence": None}, "needs the VO-06 evidence"),
+    ({"motor_direction_encoder_sign__harness_identity": None}, "needs the harness identity"),
+    ({"startup_reset_behaviour": {"established": True, "evidence": None}}, "established without an evidence"),
+    ({"electrical_safety_prerequisites__independent_stop": {"satisfied": True, "evidence": None}}, "independent_stop: satisfied without"),
+    ({"power_system_qualification__evidence": None}, "accepted without an evidence"),
+    ({"authorized_commissioning_activities": ["CB-2", "CB-2"]}, "listed twice"),
 ])
-def test_invalid_pqr_is_reported_not_raised(full_root, tmp_path, changes, fragment):
-    doc = pqr_doc(**changes)
-    res = resolve_configuration(ResolverInputs(full_root, pqr=_pqr(tmp_path, doc), now=NOW))
-    q = res.identity["status"]["qualification"]
-    assert q["record_status"] == pqr.RECORD_INVALID and not q["manual_authorized"]
+def test_invalid_or_inconsistent_pqr_is_reported_not_raised(full_root, tmp_path, changes, fragment):
+    q = _q(full_root, pqr=_pqr(tmp_path, pqr_doc(**changes)), firmware_identity=FIRMWARE_RUNNING)
+    assert q["record_status"] == pqr.RECORD_INVALID and not q["manual_authorized"] and not q["mission_authorized"]
+    assert q["authorized_activities"] == [], "an invalid record authorizes nothing, commissioning included"
     assert any(fragment in r for r in q["reasons"]), q["reasons"]
 
 
-def test_pqr_match_states(full_root, tmp_path):
-    first = resolve_configuration(ResolverInputs(full_root, now=NOW)).identity
-    msha = first["motion_relevant_sha256"]
-    path = _pqr(tmp_path, pqr_doc(configuration_identity__motion_relevant_sha256=msha))
-    # firmware identity not established: valid record, no authorization
-    q = resolve_configuration(ResolverInputs(full_root, pqr=path, now=NOW)).identity["status"]["qualification"]
-    assert (q["record_status"], q["firmware_match"], q["configuration_match"]) == (pqr.RECORD_VALID, pqr.MATCH_NOT_ESTABLISHED, pqr.MATCH_MATCHED)
-    assert not q["manual_authorized"] and q["authorized_activities"] == ["CA-1"]
-    # firmware matches: manual authorized, mission not (record does not authorize it)
-    q = resolve_configuration(ResolverInputs(full_root, pqr=path, firmware_identity=FIRMWARE_RUNNING, now=NOW)).identity["status"]["qualification"]
-    assert q["manual_authorized"] and not q["mission_authorized"]
-    # a motion-relevant configuration change makes it mismatched (but resolution still succeeds)
-    acc = accepted_file(tmp_path, {"drive.wheel_separation": acc_rec(0.321)})
-    q = resolve_configuration(ResolverInputs(full_root, pqr=path, accepted=acc, firmware_identity=FIRMWARE_RUNNING,
-                                             now=NOW)).identity["status"]["qualification"]
-    assert q["configuration_match"] == pqr.MATCH_MISMATCHED and not q["manual_authorized"]
-    # an override not permitted by the record breaks the match; a permitted one does not
-    ovr = override_file(tmp_path, {"drive.wheel_radius": ovr_rec(0.035)})
-    q = resolve_configuration(ResolverInputs(full_root, pqr=path, override=ovr, firmware_identity=FIRMWARE_RUNNING,
-                                             now=NOW)).identity["status"]["qualification"]
-    assert q["configuration_match"] == pqr.MATCH_MISMATCHED
-    permitted = _pqr(tmp_path, pqr_doc(configuration_identity__motion_relevant_sha256=msha,
-                                       calibration_status__override_permitted={"drive.wheel_radius": True}))
-    q = resolve_configuration(ResolverInputs(full_root, pqr=permitted, override=ovr, firmware_identity=FIRMWARE_RUNNING,
-                                             now=NOW)).identity["status"]["qualification"]
-    assert q["configuration_match"] == pqr.MATCH_MATCHED and q["manual_authorized"]
-    # other firmware: mismatched
+def test_malformed_pqr_yaml_is_invalid(full_root, tmp_path):
+    bad = tmp_path / "pqr.yaml"
+    bad.write_text("identity: [unclosed\n")
+    assert _q(full_root, pqr=bad)["record_status"] == pqr.RECORD_INVALID
+
+
+def test_incomplete_record_declaring_manual_is_not_qualified(full_root, tmp_path):
+    """Regression of INC1-F01: the default synthetic record declares MANUAL, matches firmware and
+    configuration, but names no accepted calibration, has unestablished start-up behaviour,
+    unsatisfied electrical prerequisites, unaccepted policy thresholds and no envelope. The previous
+    evaluator reported manual_authorized for it."""
+    msha = resolve_configuration(ResolverInputs(full_root, now=NOW)).identity["motion_relevant_sha256"]
+    q = _q(full_root, pqr=_pqr(tmp_path, pqr_doc(configuration_identity__motion_relevant_sha256=msha)),
+           firmware_identity=FIRMWARE_RUNNING)
+    assert (q["record_status"], q["firmware_match"], q["configuration_match"]) == (
+        pqr.RECORD_VALID, pqr.MATCH_MATCHED, pqr.MATCH_MATCHED)
+    assert not q["manual_authorized"], "an incomplete record must not be reported as qualifying MANUAL"
+    assert q["declared_modes"] == {"manual": True, "mission": False} and not q["modes"]["manual"]["qualified"]
+    unmet = set(q["modes"]["manual"]["unmet"])
+    assert {"accepted_calibration_record", "startup_reset_behaviour", "electrical.isolation_method",
+            "electrical.defined_startup_states", "electrical.independent_stop", "power.policy_thresholds",
+            "power.battery_calibration", "motor_direction_encoder_sign", "qualified_operating_envelope"} <= unmet
+    assert q["prerequisites"]["firmware_applicability"]["status"] == pqr.SATISFIED
+    assert "record-level" in q["scope"] and q["authorized_activities"] == ["CA-1"]
+
+
+def test_fully_consistent_synthetic_record_is_qualified(qualified):
+    q = qualified.q()
+    assert q["record_status"] == pqr.RECORD_VALID
+    assert all(p["status"] == pqr.SATISFIED for p in q["prerequisites"].values()), q["prerequisites"]
+    assert q["manual_authorized"] and q["mission_authorized"]
+    assert q["modes"]["manual"] == {"declared": True, "qualified": True, "unmet": []}
+    assert q["accepted_calibration_match"] == pqr.MATCH_MATCHED
+    assert any("unrestricted autonomous operation is not qualified" in r for r in q["restrictions"])
+    assert q["reasons"] == []
+
+
+def test_policy_thresholds_are_not_evaluated_without_their_parameters(full_root, tmp_path):
+    """With the real registry (no P-PWR-05 to -08 yet) the policy prerequisite cannot be corroborated:
+    it is NOT_EVALUATED and blocks every operational mode, even if the record states acceptance."""
+    acc = accepted_file(tmp_path, QUALIFIED_ACCEPTED)
+    msha = resolve_configuration(ResolverInputs(full_root, accepted=acc, now=NOW)).identity["motion_relevant_sha256"]
+    doc = pqr_doc(**qualified_changes(msha, sha256(acc)))
+    q = _q(full_root, pqr=_pqr(tmp_path, doc), accepted=acc, firmware_identity=FIRMWARE_RUNNING)
+    assert q["prerequisites"]["power.policy_thresholds"]["status"] == pqr.NOT_EVALUATED
+    assert not q["manual_authorized"] and not q["mission_authorized"]
+    assert q["modes"]["manual"]["unmet"] == ["power.policy_thresholds"]
+
+
+@pytest.mark.parametrize("label, changes, prerequisite, status", [
+    ("calibration identity missing", {"calibration_status__accepted_calibration_sha256": None},
+     "accepted_calibration_record", pqr.NOT_ESTABLISHED),
+    ("calibration identity mismatched", {"calibration_status__accepted_calibration_sha256": "e" * 64},
+     "accepted_calibration_record", pqr.MISMATCHED),
+    ("start-up and reset not established", {"startup_reset_behaviour": {"established": False, "evidence": None}},
+     "startup_reset_behaviour", pqr.NOT_SATISFIED),
+    ("isolation not satisfied", {"electrical_safety_prerequisites__isolation_method": {"satisfied": False, "evidence": None}},
+     "electrical.isolation_method", pqr.NOT_SATISFIED),
+    ("start-up states not satisfied",
+     {"electrical_safety_prerequisites__defined_startup_states": {"satisfied": False, "evidence": None}},
+     "electrical.defined_startup_states", pqr.NOT_SATISFIED),
+    ("independent stop not satisfied",
+     {"electrical_safety_prerequisites__independent_stop": {"satisfied": False, "evidence": None}},
+     "electrical.independent_stop", pqr.NOT_SATISFIED),
+    ("policy thresholds not accepted", {"power_system_qualification__policy_thresholds_accepted": False},
+     "power.policy_thresholds", pqr.NOT_SATISFIED),
+    ("battery calibration not accepted", {"power_system_qualification__battery_calibration_accepted": False},
+     "power.battery_calibration", pqr.NOT_SATISFIED),
+    ("signs not qualified", {"motor_direction_encoder_sign__left": {"qualified": False}},
+     "motor_direction_encoder_sign", pqr.NOT_SATISFIED),
+    ("envelope missing", {"qualified_operating_envelope": {"speed": None, "acceleration": None}},
+     "qualified_operating_envelope", pqr.NOT_ESTABLISHED),
+    ("envelope zero", {"qualified_operating_envelope__speed": {"linear": {"value": 0.0, "unit": "m/s"},
+                                                                "angular": {"value": 0.6, "unit": "rad/s"}}},
+     "qualified_operating_envelope", pqr.NOT_SATISFIED),
+    ("configuration identity missing", {"configuration_identity__motion_relevant_sha256": None},
+     "configuration_identity", pqr.NOT_ESTABLISHED),
+    ("configuration identity mismatched", {"configuration_identity__motion_relevant_sha256": "f" * 64},
+     "configuration_identity", pqr.MISMATCHED),
+    ("record names no firmware", {"firmware_applicability__sensor_nano": None},
+     "firmware_applicability", pqr.MISMATCHED),
+])
+def test_each_unsatisfied_prerequisite_fails_closed(qualified, label, changes, prerequisite, status):
+    q = qualified.q(qualified.doc(**changes))
+    assert q["record_status"] == pqr.RECORD_VALID, label
+    assert q["prerequisites"][prerequisite]["status"] == status, (label, q["prerequisites"][prerequisite])
+    assert not q["manual_authorized"] and not q["mission_authorized"], label
+    for mode in ("manual", "mission"):
+        assert prerequisite in q["modes"][mode]["unmet"], (label, mode)
+    assert any(r.startswith(prerequisite) for r in q["reasons"]), (label, q["reasons"])
+
+
+def test_firmware_identity_not_established_or_mismatched(qualified):
+    q = qualified.q(firmware_identity=None)
+    assert q["firmware_match"] == pqr.MATCH_NOT_ESTABLISHED and not q["manual_authorized"]
+    partial = {**FIRMWARE_RUNNING, "sensor_nano": None}
+    q = qualified.q(firmware_identity=partial)
+    assert q["firmware_match"] == pqr.MATCH_NOT_ESTABLISHED and not q["manual_authorized"]
     other = {**FIRMWARE_RUNNING, "motor_nano": {"source_commit": "0000000", "build": "x"}}
-    q = resolve_configuration(ResolverInputs(full_root, pqr=path, firmware_identity=other, now=NOW)).identity["status"]["qualification"]
+    q = qualified.q(firmware_identity=other)
     assert q["firmware_match"] == pqr.MATCH_MISMATCHED and not q["manual_authorized"]
 
 
+def test_declared_calibration_never_substitutes_for_the_record(qualified, tmp_path):
+    """The record states battery calibration and sign qualification, and names the accepted record,
+    but the accepted record in effect lacks those entries: no qualification."""
+    partial = accepted_file(tmp_path / "partial", {"drive.wheel_separation": acc_rec(0.31)})
+    msha = resolve_configuration(ResolverInputs(qualified.root, accepted=partial, now=NOW)).identity["motion_relevant_sha256"]
+    doc = pqr_doc(**qualified_changes(msha, sha256(partial)))
+    q = qualified.q(doc, accepted=partial)
+    assert q["accepted_calibration_match"] == pqr.MATCH_MATCHED
+    assert q["prerequisites"]["power.battery_calibration"]["status"] == pqr.NOT_SATISFIED
+    assert q["prerequisites"]["motor_direction_encoder_sign"]["status"] == pqr.NOT_SATISFIED
+    assert not q["manual_authorized"]
+    # no accepted calibration at all, although the record names one
+    q = _q(qualified.root, pqr=_pqr(tmp_path, qualified.doc()), firmware_identity=FIRMWARE_RUNNING)
+    assert q["prerequisites"]["accepted_calibration_record"]["status"] == pqr.NOT_SATISFIED
+    assert not q["manual_authorized"]
+
+
+def test_mode_specific_qualification(qualified):
+    q = qualified.q(qualified.doc(authorized_modes={"manual": True, "mission": False}))
+    assert q["manual_authorized"] and not q["mission_authorized"]
+    assert q["modes"]["mission"]["unmet"] == ["declared_mode"]
+    q = qualified.q(qualified.doc(environmental_restrictions={"map_ids": [], "floor_types": [], "billie_free_in_area": False}))
+    assert q["manual_authorized"] and not q["mission_authorized"]
+    assert q["modes"]["mission"]["unmet"] == ["environment.mission_area"]
+    assert q["prerequisites"]["environment.mission_area"]["applies_to"] == ["mission"]
+
+
+def test_unrestricted_autonomy_is_never_qualified(qualified):
+    """independent_stop covers the restricted, supervised envelope (ICP OD-03); no record field
+    qualifies unrestricted autonomous operation, and the restriction is always reported."""
+    for q in (qualified.q(), _q(qualified.root)):
+        assert any("unrestricted autonomous operation is not qualified" in r for r in q["restrictions"])
+
+
+def test_version_zero_authorizes_commissioning_without_circular_prerequisites(full_root, tmp_path):
+    """A version-0 record (no mode, nothing qualified, no firmware or configuration identity yet)
+    is valid and lists its commissioning activities; they do not require the qualification they
+    establish (SW §23.9, §23.10; V2-SAF-023)."""
+    doc = pqr_doc(identity={"record_version": 0, "date": "2027-01-08T00:00:00Z", "accepted_by": "test",
+                            "supersedes": None, "change_summary": "synthetic v0"},
+                  firmware_applicability={"motor_nano": None, "sensor_nano": None, "match_basis": "deployment_record"},
+                  motor_direction_encoder_sign={"left": {"qualified": False}, "right": {"qualified": False},
+                                                "harness_identity": None, "evidence": None},
+                  power_system_qualification={"battery_calibration_accepted": False, "policy_thresholds_accepted": False,
+                                              "evidence": None},
+                  authorized_modes={"manual": False, "mission": False},
+                  authorized_commissioning_activities=["CB-2", "CB-3"])
+    q = _q(full_root, pqr=_pqr(tmp_path, doc))
+    assert q["record_status"] == pqr.RECORD_VALID and q["record_version"] == 0
+    assert q["authorized_activities"] == ["CB-2", "CB-3"]
+    assert q["activity_checks"].startswith("NOT_EVALUATED")
+    assert not q["manual_authorized"] and not q["mission_authorized"]
+    assert q["modes"]["manual"]["unmet"][:2] == ["record_version", "declared_mode"]
+    assert not any(r.split(":")[0] in q["prerequisites"] for r in q["reasons"]), \
+        "no mode is declared, so no operational prerequisite is raised as a reason"
+
+
+def test_permitted_override_keeps_association_unpermitted_breaks_it(qualified, tmp_path):
+    ovr = override_file(tmp_path, {"drive.wheel_radius": ovr_rec(0.035)})
+    q = qualified.q(override=ovr)
+    assert q["configuration_match"] == pqr.MATCH_MISMATCHED and not q["manual_authorized"]
+    q = qualified.q(qualified.doc(calibration_status__override_permitted={"drive.wheel_radius": True}), override=ovr)
+    assert q["configuration_match"] == pqr.MATCH_MATCHED and q["manual_authorized"]
+    acc2 = accepted_file(tmp_path / "other", {**QUALIFIED_ACCEPTED, "drive.wheel_separation": acc_rec(0.321)})
+    q = qualified.q(qualified.doc(calibration_status__accepted_calibration_sha256=sha256(acc2)), accepted=acc2)
+    assert q["configuration_match"] == pqr.MATCH_MISMATCHED and not q["manual_authorized"], \
+        "a motion-relevant change that the record does not name breaks the association"
+
+
 def test_three_failure_classes_stay_distinct(full_root, tmp_path):
-    """Resolution failure blocks start-up; missing calibration inhibits a function; a PQR mismatch
-    only blocks operational authorization."""
+    """Resolution failure blocks start-up; missing calibration inhibits a function; a PQR problem
+    only removes the record-level qualification, and monitoring-only start-up still resolves."""
     bad = accepted_file(tmp_path, {"drive.wheel_separation": acc_rec(-1.0)})
     with pytest.raises(ResolutionError):
         resolve_configuration(ResolverInputs(full_root, accepted=bad, now=NOW))

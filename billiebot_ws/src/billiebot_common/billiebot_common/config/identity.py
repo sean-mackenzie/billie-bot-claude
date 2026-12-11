@@ -1,17 +1,36 @@
 """Configuration identity (SW §26.4, §30.5; V2-CFG-004, V2-DEP-004, V2-SAF-022; IF-FILE-01).
 
 Deterministic canonical serialization (JSON, sorted keys, no whitespace, UTF-8, finite numbers
-only) hashed with SHA-256. Three identities:
+only) hashed with SHA-256. The identities and what they are for:
 
-  shared           what both hosts must agree on: registry and schemas, CAD baseline, nominal
-                   sources, accepted calibration, site configuration (without host sections), PQR
-                   record, and the effective values before host-local overrides
-  host             host role, this host's site section and the local temporary-override layer
-  motion_relevant  the motion-relevant values (calibration, geometry, envelopes, timing,
-                   firmware-bound constants) before overrides; this is what the PQR names
+  shared_sha256    COMPATIBILITY between hosts. Everything both hosts must agree on: registry and
+                   schemas, CAD baseline, nominal sources, accepted calibration, site configuration
+                   (without host sections), PQR record, the base values (before overrides) and the
+                   EFFECTIVE values after the active, unexpired temporary overrides. Every registry
+                   parameter is robot-wide, so an override changes the shared identity even though
+                   the override file is local: a parameter is not host-local because its override
+                   is. Two hosts whose effective values differ (an override on one host only, or
+                   different override values) therefore have different shared identities; equal
+                   overrides on both hosts give equal shared identities.
+  host_sha256      LEGITIMATE host differences: host role, this host's site section and the
+                   provenance of the local override layer (record digest, author, reason, times,
+                   overrides that had expired at launch). These may differ without incompatibility.
+  motion_relevant_sha256
+                   QUALIFICATION association: the motion-relevant values (calibration, geometry,
+                   envelopes, timing, firmware-bound constants) BEFORE overrides. This is what the
+                   PQR names (SW §23.9). An active override is checked against the PQR separately:
+                   one the record permits keeps the association, any other breaks it. The PQR file
+                   is not an input of this identity (ICP §17.8).
 
-configuration_sha256 combines shared and host. No timestamp of the resolution, machine path or
-secret (nor a hash of one) enters any identity.
+configuration_sha256 combines shared and host: it names exactly what one host loaded.
+
+Expected use by the supervisor (later increment; not implemented here): equal shared_sha256 on the
+Jetson and the Pi is the cross-host configuration-compatibility check (V2-CFG-004, alongside the
+condition C7 checks); a difference is an incompatibility whatever the hosts' host_sha256. host_sha256 is reported, never compared.
+motion_relevant_sha256 plus the active override list is matched against the PQR (C6). Override
+expiry during operation is a separate condition (V2-CFG-012; `overrides.OverrideExpiryMonitor`).
+
+No timestamp of the resolution, machine path or secret (nor a hash of one) enters any identity.
 
 Nodes read what they need with `load_runtime_identity(directory)`; every generated ROS overlay
 also carries `configuration_identity` so that a node can report the identity it loaded.

@@ -70,6 +70,8 @@ root:
         right: {type: ref, name: wheel_sign}
         harness_identity: {type: string, nullable: true}
         evidence: {type: ref, name: evidence}
+    # accepted_calibration_sha256: SHA-256 of the accepted-calibration record file the qualification
+    # relied on; it must equal the record in effect. A PQR statement is never a substitute for it.
     calibration_status:
       type: map
       required: [accepted_calibration_sha256, override_permitted]
@@ -85,6 +87,10 @@ root:
       fields:
         established: {type: bool}
         evidence: {type: ref, name: evidence}
+    # HW §19.2 functions, with the scope of ICP §17.2: isolation_method = F1, defined_startup_states
+    # = F2, independent_stop = F3 qualified for the restricted, supervised envelope (OD-03, L-17).
+    # Every operational mode needs all three. No field qualifies unrestricted autonomous operation.
+    # A satisfied entry needs its evidence reference (the record is invalid otherwise).
     electrical_safety_prerequisites:
       type: map
       required: [isolation_method, defined_startup_states, independent_stop]

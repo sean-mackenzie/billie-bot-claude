@@ -12,6 +12,19 @@ how measured values reach the robot **without editing the approved CAD-to-ROS ba
 > This directory keeps the original command (`calibration_layers.py`, now a thin wrapper), its
 > tests and the illustrative templates.
 >
+> **Compatibility mechanism.** The wrapper puts `billiebot_ws/src/billiebot_common` on
+> `sys.path`, re-exports the library (`from billiebot_common.config.calibration_layers import *`)
+> and runs its command with this checkout as the root. The original commands, import name and
+> tests work unchanged from a checkout, without ROS. There is no second copy of the registry.
+>
+> **Historical references.** Approved design documents and frozen AS-IMPLEMENTED evidence that
+> cite `tools/calibration/parameter_registry.yaml` describe the repository at their inspection
+> baseline. The authoritative registry is now the `billiebot_common` file above (owner decision
+> OD-INC1-03; the documents are not revised for the move).
+>
+> The wrapper's `resolve` command prints effective values for inspection only. Launch-time
+> resolution, with the Git tracking check of override files, is `resolve_config`.
+>
 > - No calibration has been accepted.
 > - The templates contain no measured values.
 > - No operational node or protected launch file uses the resolver yet.

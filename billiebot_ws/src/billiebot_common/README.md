@@ -10,7 +10,8 @@ utilities of §10.3 belong to later increments.
 | `calibration_layers` | Parameter registry, accepted-calibration and override layers (moved from `tools/calibration`, which keeps a compatible command) |
 | `constraints` | Cross-parameter constraints of §26.4 and the generated navigation limits |
 | `identity` | Canonical serialization, SHA-256 identities, `load_runtime_identity()` for nodes |
-| `site`, `pqr` | Site configuration (with secrets kept apart) and physical-qualification-record status |
+| `site`, `pqr` | Site configuration (with secrets kept apart) and record-level physical-qualification status |
+| `local_files` | Checks that overrides and secrets files are local: ignored and neither tracked nor staged in Git |
 | `overrides` | Detection of override expiry during operation (no enforcement) |
 | `launch_support` | `resolve_for_launch()` and `parameter_files()` for launch files |
 | `strict_yaml`, `schema`, `schemas/` | YAML without duplicate keys or aliases; closed-mapping schemas with units |
@@ -38,21 +39,69 @@ ros2 run billiebot_common resolve_config --output-dir /tmp/bb-config [--site SIT
 ros2 launch billiebot_common config_demo.launch.py   # resolves, then starts only the harmless config_probe node
 ```
 
+### Inputs: one contract for the command and the launch helper
+
+`resolve_config` and `launch_support.resolve_for_launch()` (and so every launch file using it)
+select their inputs through the same function, `resolver.select_inputs()`. The launch arguments
+have the option names; an empty launch argument means "not given".
+
+| Input | Option / launch argument | Environment default | Otherwise |
+|---|---|---|---|
+| Configuration root | `--config-root` / `config_root` | `BILLIEBOT_CONFIG_ROOT` | Error |
+| Output directory | `--output-dir` / `output_dir` | `BILLIEBOT_RUNTIME_DIR` | `$XDG_RUNTIME_DIR/billiebot/config`, else a per-user temporary directory |
+| Host role | `--host-role` / `host_role` | `BILLIEBOT_HOST_ROLE` | `development` |
+| Accepted calibration | `--accepted` / `accepted` | — | `hardware/calibration/accepted_calibration.yaml` if present |
+| Temporary override | `--override` / `override` | `BILLIEBOT_CALIBRATION_OVERRIDE` | None |
+| Site configuration | `--site` / `site` | `BILLIEBOT_SITE_CONFIG` | None |
+| PQR | `--pqr` / `pqr` | — | `hardware/calibration/physical_qualification.yaml` if present |
+| Firmware identity | `--firmware-identity` / `firmware_identity` | — | Not established |
+
+- An explicit value wins over the environment default.
+- The value `none` states that an optional input is absent, even when an environment default or a default file exists.
+- The firmware identity is the deployment record of the flashed firmware ([`schemas/firmware_identity.schema.yaml`](billiebot_common/config/schemas/firmware_identity.schema.yaml)): `motor_nano` and `sensor_nano`, each `{source_commit, build}` or null. A missing or invalid file fails resolution.
+
 - **Precedence:** `temporary_override > accepted_calibration > nominal`.
-- **Output directory:** outputs go to `<output-dir>/effective/`, which is written atomically and is never inside the configuration root. The default directory is `$BILLIEBOT_RUNTIME_DIR`, then `$XDG_RUNTIME_DIR/billiebot/config`, then a per-user temporary directory.
+- **Output directory:** outputs go to `<output-dir>/effective/`, which is written atomically and is never inside the configuration root. It carries a marker file, `.billiebot-generated`. On a failure only a marked `effective/` directory is removed, never one inside the configuration root or one holding an input.
 - **Parameter order:** in a launch file, pass each node its nominal parameter file first, then `parameter_files(effective, node)`.
 
 There are three failure classes, and they stay distinct:
 
 | Situation | Effect |
 |---|---|
-| Any invalid input: unknown key, duplicate key or owner, wrong type, unit or range, non-finite value, stale or invalid calibration, ineligible or invalid override, violated constraint, invalid site configuration | **Resolution fails** (exit 2, `FLT-CFG`). Earlier outputs are removed and no dependent node starts |
+| Any invalid input: unknown key, duplicate key or owner, wrong type, unit or range, non-finite value, stale or invalid calibration, ineligible, invalid or tracked override, tracked secrets file, violated constraint, invalid site configuration, missing or invalid firmware identity, unknown host role | **Resolution fails** (exit 2, `FLT-CFG`), including failures found before resolution starts. Earlier outputs are removed and no dependent node starts |
 | No accepted calibration for a parameter | The nominal value is used and marked as nominal. `identity.json` → `status.calibration_gates` lists the functions that must refuse to run (closed-loop non-zero motor commands, operational motion, battery state as calibrated, IMU fusion) |
-| PQR absent, invalid or mismatched | Startup is not affected. `status.qualification` reports no operational authorization |
+| PQR absent, invalid, mismatched or incomplete | Startup is not affected. `status.qualification` reports no record-level qualification |
+
+### Configuration identity
+
+| Identity | Meaning | Use |
+|---|---|---|
+| `shared_sha256` | Everything both hosts must agree on, including the **effective** values after active overrides. Every registry parameter is robot-wide: an override on one host only changes its shared identity | Cross-host compatibility (V2-CFG-004): equal on the Jetson and the Pi, or incompatible |
+| `host_sha256` | Host role, the host's site section, provenance of the local override layer | Reported; legitimate differences |
+| `motion_relevant_sha256` | Motion-relevant values **before** overrides; the PQR is not an input | Named by the PQR (C6). An override the PQR permits keeps the match; any other breaks it |
+| `configuration_sha256` | Combines shared and host | What one host loaded |
+
+Equal overrides on both hosts give equal shared identities. The runtime comparison between the
+hosts belongs to the supervisor and host monitor in later increments.
+
+### Physical qualification record (record level only)
+
+`status.qualification` keeps five things apart: the modes the owner **declared**
+(`declared_modes`), the record's **validity** (schema, versioning, internal consistency: a claim
+of satisfaction needs its evidence), its **applicability** (firmware, motion-relevant
+configuration, accepted-calibration record identity), each **prerequisite** that applies to the
+mode (`prerequisites`, `modes.<mode>.unmet`) and, not decided here, the supervisor's
+**authorization** (all conditions of SW §23.4).
+
+- `manual_authorized` / `mission_authorized` are true only when the record is valid, declares the mode, applies to the running system and every applicable prerequisite is `SATISFIED`. That is condition C6 at the record level.
+- Prerequisites for both operational modes: firmware applicability, configuration identity, accepted-calibration record identity, VO-06 signs (corroborated by accepted sign calibration), start-up and reset behaviour, F1, F2, F3 for the restricted, supervised envelope (ICP OD-03), battery calibration (corroborated by the accepted calibration in effect), battery policy thresholds and the qualified envelope. `MISSION` also needs at least one permitted map.
+- A prerequisite whose authoritative input arrives later is `NOT_EVALUATED` and never counts as satisfied. Today this is the battery policy thresholds (P-PWR-05 to -08, `battery_monitor`), so no record can be qualified yet.
+- Unrestricted autonomous operation is never qualified by a record; this is always listed in `restrictions`.
+- Commissioning activities are listed for every valid record, version 0 included, without the operational prerequisites (V2-SAF-023). Their per-activity checks belong to the commissioning tooling (INC-5).
 
 ### Temporary overrides
 
-- An override file is local and untracked: it lives outside the repository or is named `*.calibration-override.yaml`.
+- An override file is local and untracked. Inside the configuration root it must be named `*.calibration-override.yaml`. Inside any Git work tree it must also be ignored by Git and be neither tracked nor staged; this is checked against the real Git index, read only. A file outside every Git work tree (for example `~/.config/billiebot/`) is accepted. If Git status applies but cannot be established, the file is refused.
 - Every entry is attributed and expiring.
 - Safety timing, authorization conditions, envelopes, firmware-bound and engineering-authorized parameters can never be overridden.
 - **Expired at launch:** the override is ignored with a warning, and the next layer is used.
@@ -61,7 +110,7 @@ There are three failure classes, and they stay distinct:
 ### Site configuration
 
 - The site file is given with `--site` or `$BILLIEBOT_SITE_CONFIG`. It may be tracked (OQ-04); see [`examples/site.example.yaml`](examples/site.example.yaml).
-- Secrets go in `<site_id>.secrets.yaml` beside the site file. Git ignores that name; the sanitized template is [`examples/site.secrets.example.yaml`](examples/site.secrets.example.yaml).
+- Secrets go in `<site_id>.secrets.yaml` beside the site file. Git ignores that name; the sanitized template is [`examples/site.secrets.example.yaml`](examples/site.secrets.example.yaml). A secrets file that is tracked or staged in Git, or not ignored, is refused, by the same check as overrides.
 - The resolver checks only the shape of the secrets file. Secrets never reach an output, log, identity or evidence.
 
 ### Not provided here

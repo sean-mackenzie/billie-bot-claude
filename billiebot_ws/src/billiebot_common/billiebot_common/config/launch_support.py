@@ -3,31 +3,37 @@
 Use inside an OpaqueFunction so that resolution completes before any dependent node is created:
 
     def _setup(context):
-        effective = resolve_for_launch(config_root=..., output_dir=..., host_role=...)
+        effective = resolve_for_launch(**{n: LaunchConfiguration(n).perform(context) for n in INPUT_OPTIONS})
         return [Node(..., parameters=parameter_files(effective, "my_node", [nominal_file]))]
 
-A failed resolution raises ResolutionError (after removing earlier outputs); the launch then fails
-and no node of that OpaqueFunction is started. Parameter files are ordered nominal first, then the
-generated overlays, so the effective values win.
+The inputs, their environment defaults, explicit precedence and the explicit-absence value `none`
+are those of the command line: both go through `resolver.select_inputs` (see the resolver's module
+docstring). An empty launch argument means "not given".
+
+A failed resolution, including an invalid input found before resolution starts, raises
+ResolutionError after removing earlier generated outputs; the launch then fails and no node of that
+OpaqueFunction is started. Parameter files are ordered nominal first, then the generated overlays,
+so the effective values win.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Mapping
 
-from .resolver import ResolverInputs, default_output_dir, find_config_root, resolve_and_write
+from .resolver import ABSENT, INPUT_OPTIONS, run
+
+__all__ = ["ABSENT", "INPUT_OPTIONS", "parameter_files", "resolve_for_launch"]
 
 
-def resolve_for_launch(*, config_root: str | Path | None = None, output_dir: str | Path | None = None,
-                       host_role: str = "development", site: str | Path | None = None,
-                       override: str | Path | None = None, now: dt.datetime | None = None) -> Path:
-    out = Path(output_dir) if output_dir else default_output_dir()
-    root = find_config_root(config_root)
-    inp = ResolverInputs(root, host_role, override=Path(override) if override else None,
-                         site=Path(site) if site else None, now=now)
-    _, final = resolve_and_write(inp, out)
+def resolve_for_launch(*, now: dt.datetime | None = None, env: Mapping[str, str] | None = None,
+                       **options: str | Path | None) -> Path:
+    """Resolve with the common input contract; returns the generated `effective` directory."""
+    unknown = sorted(set(options) - set(INPUT_OPTIONS))
+    if unknown:
+        raise TypeError(f"unknown resolver inputs {unknown}; expected a subset of {INPUT_OPTIONS}")
+    _, final = run(options, env, now)
     return final
 
 
