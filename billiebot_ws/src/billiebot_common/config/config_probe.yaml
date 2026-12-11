@@ -1,0 +1,7 @@
+# Nominal parameter file of the demonstration node config_probe (E1 only). It deliberately holds
+# no physical value: those come only from the resolver's overlay, which is passed after this file.
+# "unresolved" is replaced by the overlay; the probe fails if it still sees it.
+config_probe:
+  ros__parameters:
+    configuration_identity: unresolved
+    report_file: ""

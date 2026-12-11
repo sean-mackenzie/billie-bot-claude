@@ -1,0 +1,165 @@
+# Schema of the site configuration (SW §26.6; V2-CFG-010, V2-DAT-020, V2-OPS-010; IF-FILE-02 site data).
+# The site configuration may be tracked (owner decision OQ-04). Secrets never are: they live in a
+# separate, untracked `*.secrets.yaml` file named here and are never copied into any output.
+# Change classes (SW §26.3): network and console RS; time zone RT; maps, routes, scan patterns,
+# stops, zones, policy and per-unit assets RS (operator data, bound to a map identity); mission
+# budgets RQ, inside the bounds of the parameter registry. No other RQ or EA parameter is accepted.
+schema_id: billiebot.site/1
+change_classes:
+  network: RS
+  console: RS
+  time_zone: RT
+  maps: RS
+  scan_patterns: RS
+  routes: RS
+  report_zones: RS
+  degraded_monitoring: RS
+  mission_budgets: RQ
+  assets: RS
+  secrets: RS
+  hosts: RS
+definitions:
+  id: {type: string, pattern: "[a-z][a-z0-9_]{0,47}"}
+  sha256: {type: string, pattern: "[0-9a-f]{64}"}
+  repo_path: {type: string, pattern: "[A-Za-z0-9_./-]+", doc: path relative to the configuration root}
+  point:
+    type: list
+    min_items: 2
+    max_items: 2
+    items: {type: number, doc: "[m] map frame"}
+  waypoint:
+    type: map
+    required: [name, x, y, yaw]
+    fields:
+      name: {type: ref, name: id}
+      x: {type: quantity, unit: m}
+      y: {type: quantity, unit: m}
+      yaw: {type: quantity, unit: rad, min: -3.141592654, max: 3.141592654}
+      scan_pattern: {type: ref, name: id, nullable: true}
+      permitted_stop: {type: bool}
+  host:
+    type: map
+    fields:
+      console_enabled: {type: bool}
+      record_store: {type: bool}
+root:
+  type: map
+  required: [schema_version, site_id, illustrative, network, console, time_zone, maps, routes,
+             degraded_monitoring, mission_budgets, secrets]
+  fields:
+    schema_version: {type: integer, min: 1, max: 1}
+    site_id: {type: ref, name: id}
+    illustrative: {type: bool, doc: true for examples and templates; such a file is never used}
+    network:
+      type: map
+      required: [ros_domain_id, multicast, dds_peers]
+      fields:
+        ros_domain_id: {type: integer, min: 0, max: 101}
+        multicast: {type: bool, doc: must be false (V2-OPS-010)}
+        dds_peers:
+          type: list
+          min_items: 1
+          items:
+            type: map
+            required: [host, address]
+            fields:
+              host: {type: string, enum: [jetson, pi]}
+              address: {type: ipv4}
+    console:
+      type: map
+      required: [bind_address, port]
+      fields:
+        bind_address: {type: ipv4}
+        port: {type: integer, min: 1024, max: 65535}
+    time_zone: {type: string, non_empty: true, doc: IANA zone name}
+    maps:
+      type: map
+      key_pattern: "[a-z][a-z0-9_]{0,47}"
+      values:
+        type: map
+        required: [yaml, yaml_sha256, image_sha256]
+        fields:
+          yaml: {type: ref, name: repo_path}
+          yaml_sha256: {type: ref, name: sha256}
+          image_sha256: {type: ref, name: sha256}
+          placeholder: {type: bool}
+    scan_patterns:
+      type: map
+      key_pattern: "[a-z][a-z0-9_]{0,47}"
+      values:
+        type: map
+        required: [sectors]
+        fields:
+          sectors:
+            type: list
+            min_items: 1
+            items:
+              type: map
+              required: [from, to]
+              fields:
+                from: {type: quantity, unit: rad, min: -3.141592654, max: 3.141592654}
+                to: {type: quantity, unit: rad, min: -3.141592654, max: 3.141592654}
+    routes:
+      type: map
+      key_pattern: "[a-z][a-z0-9_]{0,47}"
+      values:
+        type: map
+        required: [map_id, waypoints]
+        fields:
+          map_id: {type: ref, name: id}
+          placeholder: {type: bool}
+          waypoints: {type: list, min_items: 1, items: {type: ref, name: waypoint}}
+    report_zones:
+      type: map
+      key_pattern: "[a-z][a-z0-9_]{0,47}"
+      values:
+        type: map
+        required: [map_id, label, polygon]
+        fields:
+          map_id: {type: ref, name: id}
+          label: {type: string, non_empty: true}
+          placeholder: {type: bool}
+          polygon: {type: list, min_items: 3, items: {type: ref, name: point}}
+    degraded_monitoring:
+      type: map
+      key_pattern: "[a-z][a-z0-9_]{0,47}"
+      doc: per map identity
+      values:
+        type: map
+        required: [policy]
+        fields:
+          policy: {type: string, enum: [END_MISSION, CONTINUE_DEGRADED]}
+    mission_budgets:
+      type: map
+      doc: values of the site-settable registry parameters (names without the `mission.` prefix)
+      required: [duration_budget, patrol_observation_budget, patrol_detection_cooldown,
+                 search_observation_budget, navigation_leg_budget]
+      fields:
+        duration_budget: {type: quantity, unit: s}
+        patrol_observation_budget: {type: quantity, unit: s}
+        patrol_detection_cooldown: {type: quantity, unit: s}
+        search_observation_budget: {type: quantity, unit: s}
+        navigation_leg_budget: {type: quantity, unit: s}
+    assets:
+      type: map
+      key_pattern: "[a-z][a-z0-9_]{0,47}"
+      doc: per-unit assets such as the thermal bad-pixel mask
+      values:
+        type: map
+        required: [file, sha256]
+        fields:
+          file: {type: ref, name: repo_path}
+          sha256: {type: ref, name: sha256}
+    secrets:
+      type: map
+      required: [file, keys]
+      fields:
+        file: {type: string, pattern: "[A-Za-z0-9_-]+\\.secrets\\.yaml", doc: name beside the site file; ignored by Git}
+        keys: {type: list, min_items: 1, items: {type: string, pattern: "[a-z][a-z0-9_]{0,47}"}}
+    hosts:
+      type: map
+      doc: host-specific settings; part of the host identity, not of the shared identity
+      fields:
+        jetson: {type: ref, name: host}
+        pi: {type: ref, name: host}
+        development: {type: ref, name: host}

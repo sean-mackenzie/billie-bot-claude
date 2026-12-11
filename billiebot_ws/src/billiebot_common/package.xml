@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>billiebot_common</name>
+  <version>0.1.0</version>
+  <description>
+    BillieBot common library (SW §10.3). INC-1 content: the Option C+ configuration resolver
+    (temporary override > accepted calibration > nominal), the parameter registry and schemas,
+    configuration identity, site configuration, accepted-calibration and override validation,
+    and PQR status (SW §26). Pure Python apart from the launch helper and a demonstration node.
+  </description>
+  <maintainer email="billie@todo.todo">billie</maintainer>
+  <license>MIT</license>
+
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -74,11 +74,17 @@ def evaluate(results: dict[str, dict], expected: list[str]) -> list[str]:
     return problems
 
 
+def _config_sha(header: dict) -> str:
+    ci = header.get('configuration_identity')
+    return ci.get('configuration_sha256', '?') if isinstance(ci, dict) else str(ci)
+
+
 def markdown(results: dict[str, dict], problems: list[str], header: dict) -> str:
     lines = ['### ROS workspace tests (E1)', '',
              f"Commit `{header.get('commit')}` · environment {header['environment']} · "
              f"image `{header.get('image', {}).get('id', 'not recorded')}` "
-             f"({header.get('image', {}).get('architecture', '?')})", '',
+             f"({header.get('image', {}).get('architecture', '?')}) · configuration "
+             f"`{_config_sha(header)}`", '',
              '| Package | Tests | Failures | Errors | Skipped |', '|---|---:|---:|---:|---:|']
     for name, r in sorted(results.items()):
         lines.append(f"| {name} | {r['tests']} | {r['failures']} | {r['errors']} | {r['skipped']} |")
@@ -95,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--workspace', type=Path, required=True)
     ap.add_argument('--identity', type=Path, help='JSON describing the image and environment')
+    ap.add_argument('--configuration-identity', type=Path,
+                    help='identity.json written by resolve_config for the repository configuration')
     ap.add_argument('--json', type=Path, required=True)
     ap.add_argument('--markdown', type=Path)
     a = ap.parse_args(argv)
@@ -110,11 +118,17 @@ def main(argv: list[str] | None = None) -> int:
         'run': (f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/"
                 f"{os.environ['GITHUB_RUN_ID']}" if os.environ.get('GITHUB_RUN_ID') else None),
         'generated_utc': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
-        'configuration_identity': 'not established (no configuration resolver at this commit)',
+        'configuration_identity': 'not established',
         'firmware_identity': 'not applicable (E1: no device)',
     }
     if a.identity and a.identity.exists():
         header.update(json.loads(a.identity.read_text(encoding='utf-8')))
+    if a.configuration_identity and a.configuration_identity.exists():
+        ident = json.loads(a.configuration_identity.read_text(encoding='utf-8'))
+        header['configuration_identity'] = {
+            k: ident[k] for k in ('configuration_sha256', 'shared_sha256', 'host_sha256', 'motion_relevant_sha256')}
+        header['configuration_identity']['calibration'] = ident['shared']['accepted_calibration']['status']
+        header['configuration_identity']['cad_baseline'] = ident['shared']['cad_baseline']['tag']
     summary = {**header, 'packages_with_test_directories': expected, 'packages': results,
                'totals': {k: sum(r[k] for r in results.values()) for k in ('tests', 'failures', 'errors', 'skipped')},
                'problems': problems, 'result': 'FAIL' if problems else 'PASS'}

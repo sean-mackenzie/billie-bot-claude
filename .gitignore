@@ -234,3 +234,7 @@ __marimo__/
 
 # Site-local calibration overrides (tools/calibration): never committed
 *.calibration-override.yaml
+
+# Site secrets (SW §26.6; V2-DAT-020): never committed. The sanitized template is
+# billiebot_ws/src/billiebot_common/examples/site.secrets.example.yaml
+*.secrets.yaml
