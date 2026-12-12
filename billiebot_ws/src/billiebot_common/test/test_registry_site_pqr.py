@@ -310,6 +310,8 @@ def test_fully_consistent_synthetic_record_is_qualified(qualified):
     assert all(p["status"] == pqr.SATISFIED for p in q["prerequisites"].values()), q["prerequisites"]
     assert q["manual_authorized"] and q["mission_authorized"]
     assert q["modes"]["manual"] == {"declared": True, "qualified": True, "unmet": []}
+    assert (q["qualification_stage"], q["record_version"]) == ("v3", 5)
+    assert q["mission_scope"] == pqr.MISSION_RESTRICTED_OPERATIONAL
     assert q["accepted_calibration_match"] == pqr.MATCH_MATCHED
     assert any("unrestricted autonomous operation is not qualified" in r for r in q["restrictions"])
     assert q["reasons"] == []
@@ -421,6 +423,7 @@ def test_version_zero_authorizes_commissioning_without_circular_prerequisites(fu
     establish (SW §23.9, §23.10; V2-SAF-023)."""
     doc = pqr_doc(identity={"record_version": 0, "date": "2027-01-08T00:00:00Z", "accepted_by": "test",
                             "supersedes": None, "change_summary": "synthetic v0"},
+                  qualification_stage="v0",
                   firmware_applicability={"motor_nano": None, "sensor_nano": None, "match_basis": "deployment_record"},
                   motor_direction_encoder_sign={"left": {"qualified": False}, "right": {"qualified": False},
                                                 "harness_identity": None, "evidence": None},
@@ -436,6 +439,127 @@ def test_version_zero_authorizes_commissioning_without_circular_prerequisites(fu
     assert q["modes"]["manual"]["unmet"][:2] == ["record_version", "declared_mode"]
     assert not any(r.split(":")[0] in q["prerequisites"] for r in q["reasons"]), \
         "no mode is declared, so no operational prerequisite is raised as a reason"
+
+
+# ------------------------------------------------------------------ PQR qualification stages (INC1B-F01)
+# ICP §17.2: v0 commissioning only, v1 MANUAL only, v2 MISSION for integrated verification only,
+# v3 MISSION restricted operational. The stage is its own field, not the record version.
+def _ident(version, supersedes):
+    return {"record_version": version, "date": "2027-01-08T00:00:00Z", "accepted_by": "test",
+            "supersedes": supersedes, "change_summary": "synthetic"}
+
+
+def test_stage_v0_lists_commissioning_entries_but_qualifies_no_mode(qualified):
+    """Every prerequisite stated, at a later record version: a v0 record still qualifies neither mode,
+    and its commissioning entries are listed without circular prerequisites (V2-SAF-023)."""
+    q = qualified.q(qualified.doc(qualification_stage="v0", identity=_ident(3, 2),
+                                  authorized_modes={"manual": False, "mission": False},
+                                  authorized_commissioning_activities=["CB-4", "CB-5"]))
+    assert (q["record_status"], q["qualification_stage"], q["record_version"]) == (pqr.RECORD_VALID, "v0", 3)
+    assert q["authorized_activities"] == ["CB-4", "CB-5"]
+    assert not q["manual_authorized"] and not q["mission_authorized"]
+    assert q["mission_scope"] == pqr.MISSION_NOT_PERMITTED
+    for m in ("manual", "mission"):
+        assert q["modes"][m]["unmet"] == ["declared_mode", "qualification_stage"], q["modes"][m]
+    assert all(p["status"] == pqr.SATISFIED for p in q["prerequisites"].values()), "the stage alone withholds the modes"
+
+
+def test_stage_v1_qualifies_manual_only(qualified):
+    q = qualified.q(qualified.doc(qualification_stage="v1", authorized_modes={"manual": True, "mission": False}))
+    assert q["record_status"] == pqr.RECORD_VALID and q["qualification_stage"] == "v1"
+    assert q["manual_authorized"] and not q["mission_authorized"]
+    assert q["modes"]["manual"] == {"declared": True, "qualified": True, "unmet": []}
+    assert q["modes"]["mission"]["unmet"] == ["declared_mode", "qualification_stage"]
+    assert q["mission_scope"] == pqr.MISSION_NOT_PERMITTED
+    # the v1 prerequisites still apply
+    q = qualified.q(qualified.doc(qualification_stage="v1", authorized_modes={"manual": True, "mission": False},
+                                  electrical_safety_prerequisites__independent_stop={"satisfied": False, "evidence": None}))
+    assert not q["manual_authorized"] and "electrical.independent_stop" in q["modes"]["manual"]["unmet"]
+
+
+def test_manual_only_record_declaring_mission_is_invalid(qualified):
+    """Regression of INC1B-F01: a record at the manual-only stage that declares MISSION, with every
+    prerequisite stated and a mission map, must not establish mission qualification."""
+    q = qualified.q(qualified.doc(qualification_stage="v1"))
+    assert q["record_status"] == pqr.RECORD_INVALID
+    assert not q["mission_authorized"] and not q["manual_authorized"], "an inconsistent record fails closed"
+    assert q["authorized_activities"] == []
+    assert any("stage v1 does not permit MISSION" in r for r in q["reasons"]), q["reasons"]
+
+
+@pytest.mark.parametrize("version, supersedes", [(1, 0), (2, 1), (7, 6), (40, 39)])
+def test_new_record_version_does_not_advance_the_stage(qualified, version, supersedes):
+    """A new version of a manual-only record stays manual-only, whatever its number."""
+    q = qualified.q(qualified.doc(qualification_stage="v1", identity=_ident(version, supersedes),
+                                  authorized_modes={"manual": True, "mission": False}))
+    assert (q["record_version"], q["qualification_stage"]) == (version, "v1")
+    assert q["manual_authorized"] and not q["mission_authorized"]
+    q = qualified.q(qualified.doc(qualification_stage="v1", identity=_ident(version, supersedes)))
+    assert q["record_status"] == pqr.RECORD_INVALID and not q["mission_authorized"]
+
+
+def test_integrated_verification_and_restricted_operational_mission_stay_distinct(qualified):
+    v2, v3 = qualified.q(qualified.doc(qualification_stage="v2")), qualified.q(qualified.doc(qualification_stage="v3"))
+    assert v2["mission_authorized"] and v3["mission_authorized"] and v2["manual_authorized"] and v3["manual_authorized"]
+    assert v2["mission_scope"] == pqr.MISSION_INTEGRATED_VERIFICATION == "INTEGRATED_VERIFICATION_ONLY"
+    assert v3["mission_scope"] == pqr.MISSION_RESTRICTED_OPERATIONAL == "RESTRICTED_OPERATIONAL"
+    assert any("integrated verification only" in r and "not restricted operational" in r for r in v2["restrictions"])
+    assert not any("restricted operational for MV-01" in r for r in v2["restrictions"])
+    assert any("restricted operational for MV-01" in r for r in v3["restrictions"])
+    for q in (v2, v3):
+        assert any("unrestricted autonomous operation is not qualified" in r for r in q["restrictions"])
+
+
+@pytest.mark.parametrize("stage", ["v2", "v3"])
+@pytest.mark.parametrize("label, changes, prerequisite", [
+    ("no mission map", {"environmental_restrictions": {"map_ids": [], "floor_types": ["hard"],
+                                                       "billie_free_in_area": False}}, "environment.mission_area"),
+    ("independent stop", {"electrical_safety_prerequisites__independent_stop": {"satisfied": False, "evidence": None}},
+     "electrical.independent_stop"),
+    ("configuration identity", {"configuration_identity__motion_relevant_sha256": "f" * 64}, "configuration_identity"),
+    ("policy thresholds", {"power_system_qualification__policy_thresholds_accepted": False}, "power.policy_thresholds"),
+])
+def test_mission_stages_keep_every_prerequisite(qualified, stage, label, changes, prerequisite):
+    q = qualified.q(qualified.doc(qualification_stage=stage, **changes))
+    assert q["record_status"] == pqr.RECORD_VALID, label
+    assert not q["mission_authorized"] and prerequisite in q["modes"]["mission"]["unmet"], (label, q["modes"]["mission"])
+    assert q["mission_scope"] == pqr.MISSION_SCOPE[stage], "the scope states what the stage permits, not that it is met"
+
+
+def test_restricted_operational_stage_reports_its_environmental_restrictions(qualified):
+    q = qualified.q(qualified.doc(environmental_restrictions={"map_ids": ["test_map"], "floor_types": ["hard"],
+                                                              "billie_free_in_area": False}))
+    assert q["qualification_stage"] == "v3" and q["mission_authorized"]
+    assert "maps: ['test_map']" in q["restrictions"] and "floor types: ['hard']" in q["restrictions"]
+    assert "Billie may not be free in the operating area (R-7)" in q["restrictions"]
+
+
+@pytest.mark.parametrize("changes, fragment", [
+    ({"qualification_stage": "v4"}, "is not one of"),
+    ({"qualification_stage": "V1"}, "is not one of"),
+    ({"qualification_stage": 1}, "qualification_stage"),
+    ({"qualification_stage": None}, "qualification_stage"),
+    ({"qualification_stage": "v0"}, "stage v0 does not permit MANUAL"),
+    ({"qualification_stage": "v0", "authorized_modes": {"manual": False, "mission": True}}, "stage v0 does not permit MISSION"),
+    ({"qualification_stage": "v1", "authorized_modes": {"manual": True, "mission": True}}, "stage v1 does not permit MISSION"),
+    ({"identity": _ident(0, None), "authorized_modes": {"manual": False, "mission": False}},
+     "must be qualification stage v0"),
+    ({"identity": _ident(0, None), "qualification_stage": "v3", "authorized_modes": {"manual": False, "mission": False}},
+     "must be qualification stage v0"),
+])
+def test_invalid_or_inconsistent_stage_fails_closed(full_root, tmp_path, changes, fragment):
+    q = _q(full_root, pqr=_pqr(tmp_path, pqr_doc(**changes)), firmware_identity=FIRMWARE_RUNNING)
+    assert q["record_status"] == pqr.RECORD_INVALID, q["reasons"]
+    assert not q["manual_authorized"] and not q["mission_authorized"] and q["authorized_activities"] == []
+    assert any(fragment in r for r in q["reasons"]), q["reasons"]
+
+
+def test_missing_stage_fails_closed(full_root, tmp_path):
+    doc = pqr_doc()
+    del doc["qualification_stage"]
+    q = _q(full_root, pqr=_pqr(tmp_path, doc), firmware_identity=FIRMWARE_RUNNING)
+    assert q["record_status"] == pqr.RECORD_INVALID and not q["manual_authorized"]
+    assert any("missing required key 'qualification_stage'" in r for r in q["reasons"]), q["reasons"]
 
 
 def test_permitted_override_keeps_association_unpermitted_breaks_it(qualified, tmp_path):

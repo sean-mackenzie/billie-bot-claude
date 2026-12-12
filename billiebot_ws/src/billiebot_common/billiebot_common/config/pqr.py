@@ -3,8 +3,9 @@
 What this module decides, and what it does not. Five things are kept apart:
 
   1. declared permissions   what the owner wrote in `authorized_modes` (`declared_modes`)
-  2. record validity        schema, illustrative flag, versioning and internal consistency
-                            (a claim of satisfaction needs its evidence; version 0 declares no mode)
+  2. record validity        schema, illustrative flag, versioning, qualification stage and internal
+                            consistency (a claim of satisfaction needs its evidence; a declared mode
+                            must be one the stage permits; version 0 is stage v0)
   3. applicability          firmware applicability and motion-relevant configuration identity
                             against the running system, and the accepted-calibration record identity
   4. prerequisites          each physical qualification prerequisite that applies to the mode
@@ -13,9 +14,16 @@ What this module decides, and what it does not. Five things are kept apart:
   5. authorization          the supervisor's complete decision (conditions C1 to C14 of SW §23.4):
                             NOT made here
 
+Qualification stage (ICP §17.2, OD-01) is a field of its own, `qualification_stage`, and is not
+derived from `identity.record_version`: versions increase monotonically with every accepted change
+and a stage may hold several versions, so a new version of a v1 record is still v1. The stage bounds
+the modes a record may declare (`STAGE_MODES`): v0 none (commissioning entries only), v1 MANUAL,
+v2 and v3 MANUAL and MISSION. MISSION at v2 is for integrated verification only and at v3 is
+restricted operational (`mission_scope`); the two are never reported as the same thing.
+
 `manual_authorized` / `mission_authorized` (the QualificationStatus fields) are true only when the
-record is valid, declares the mode, applies to the running system and every applicable prerequisite
-is SATISFIED. That is condition C6 at the record level, nothing more. A prerequisite whose
+record is valid, its stage permits the mode, it declares the mode, applies to the running system and
+every applicable prerequisite is SATISFIED. That is condition C6 at the record level, nothing more. A prerequisite whose
 authoritative input arrives in a later increment is NOT_EVALUATED, which never counts as satisfied.
 
 A PQR problem never fails resolution: monitoring-only start-up, sensing and commissioning remain
@@ -52,6 +60,18 @@ SCOPE = ("record-level physical qualification (condition C6, SW §23.9) only; no
          "which is the supervisor's decision under all conditions of SW §23.4")
 ACTIVITY_CHECKS = ("NOT_EVALUATED: per-activity command set, envelope, restrictions and identity are checked by "
                    "the commissioning tooling (SW §23.10; INC-5)")
+# Modes each qualification stage permits (ICP §17.2). v2 and v3 keep the MANUAL of v1, whose evidence
+# they include; neither stage nor any other qualifies unrestricted autonomous operation.
+STAGE_MODES = {"v0": (), "v1": ("manual",), "v2": ("manual", "mission"), "v3": ("manual", "mission")}
+MISSION_NOT_PERMITTED, MISSION_INTEGRATED_VERIFICATION, MISSION_RESTRICTED_OPERATIONAL = (
+    "NOT_PERMITTED", "INTEGRATED_VERIFICATION_ONLY", "RESTRICTED_OPERATIONAL")
+MISSION_SCOPE = {"v0": MISSION_NOT_PERMITTED, "v1": MISSION_NOT_PERMITTED,
+                 "v2": MISSION_INTEGRATED_VERIFICATION, "v3": MISSION_RESTRICTED_OPERATIONAL}
+STAGE_RESTRICTION = {
+    "v2": "PQR stage v2: MISSION for integrated verification only; not restricted operational release and not "
+          "MV-01 (ICP §17.2)",
+    "v3": "PQR stage v3: MISSION restricted operational for MV-01, within the recorded restrictions (ICP §17.2)",
+}
 UNRESTRICTED_AUTONOMY = ("unrestricted autonomous operation is not qualified by any record: `independent_stop` "
                          "covers the restricted, supervised envelope only (ICP OD-03, L-17; HW §19.4)")
 
@@ -86,6 +106,13 @@ def _consistency(doc: dict[str, Any]) -> list[str]:
         errs.append("identity.supersedes must be lower than record_version")
     if ident["record_version"] == 0 and (doc["authorized_modes"]["manual"] or doc["authorized_modes"]["mission"]):
         errs.append("record version 0 authorizes no operational mode (SW §23.9)")
+    stage = doc["qualification_stage"]
+    if ident["record_version"] == 0 and stage != "v0":
+        errs.append(f"record version 0 is the initial record and must be qualification stage v0, not {stage}")
+    for m in MODES:
+        if doc["authorized_modes"][m] and m not in STAGE_MODES[stage]:
+            errs.append(f"qualification stage {stage} does not permit {m.upper()} "
+                        f"(permits {[x.upper() for x in STAGE_MODES[stage]] or 'no operational mode'}; ICP §17.2)")
     signs = doc["motor_direction_encoder_sign"]
     if signs["left"]["qualified"] or signs["right"]["qualified"]:
         if signs["evidence"] is None:
@@ -134,7 +161,8 @@ def _envelope(env: dict[str, Any]) -> tuple[str, str]:
 def _status(record: str, **kw: Any) -> dict[str, Any]:
     out = {"scope": SCOPE, "record_status": record, "record_version": None, "record_sha256": None,
            "firmware_match": MATCH_NOT_EVALUATED, "configuration_match": MATCH_NOT_EVALUATED,
-           "accepted_calibration_match": MATCH_NOT_EVALUATED,
+           "accepted_calibration_match": MATCH_NOT_EVALUATED, "qualification_stage": None,
+           "mission_scope": MISSION_NOT_PERMITTED,
            "declared_modes": {m: None for m in MODES}, "prerequisites": {},
            "modes": {m: {"declared": None, "qualified": False, "unmet": ["record"]} for m in MODES},
            "manual_authorized": False, "mission_authorized": False, "restrictions": [UNRESTRICTED_AUTONOMY],
@@ -185,6 +213,7 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
         return _status(RECORD_INVALID, record_sha256=sha, reasons=errors)
 
     version = doc["identity"]["record_version"]
+    stage = doc["qualification_stage"]
     declared = {m: bool(doc["authorized_modes"][m]) for m in MODES}
     reasons: list[str] = []
 
@@ -265,6 +294,8 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
     modes: dict[str, dict[str, Any]] = {}
     for m in MODES:
         unmet = sorted(k for k, v in p.items() if m in v["applies_to"] and v["status"] != SATISFIED)
+        if m not in STAGE_MODES[stage]:  # also refused by _consistency; kept as an independent gate
+            unmet = ["qualification_stage"] + unmet
         if not declared[m]:
             unmet = ["declared_mode"] + unmet
         if version < 1:
@@ -275,13 +306,16 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
             reasons.append(f"{k}: {v['status']}" + (f" ({v['reason']})" if v.get("reason") else ""))
     env = doc["environmental_restrictions"]
     restrictions = [UNRESTRICTED_AUTONOMY]
+    if stage in STAGE_RESTRICTION:
+        restrictions.append(STAGE_RESTRICTION[stage])
     if not env["billie_free_in_area"]:
         restrictions.append("Billie may not be free in the operating area (R-7)")
     if env["map_ids"]:
         restrictions.append(f"maps: {sorted(env['map_ids'])}")
     if env["floor_types"]:
         restrictions.append(f"floor types: {sorted(env['floor_types'])}")
-    return _status(RECORD_VALID, record_version=version, record_sha256=sha, firmware_match=fw, configuration_match=cfg,
+    return _status(RECORD_VALID, record_version=version, record_sha256=sha, qualification_stage=stage,
+                   mission_scope=MISSION_SCOPE[stage], firmware_match=fw, configuration_match=cfg,
                    accepted_calibration_match=cal, declared_modes=declared, prerequisites=p, modes=modes,
                    manual_authorized=modes["manual"]["qualified"], mission_authorized=modes["mission"]["qualified"],
                    restrictions=restrictions, authorized_activities=list(doc["authorized_commissioning_activities"]),

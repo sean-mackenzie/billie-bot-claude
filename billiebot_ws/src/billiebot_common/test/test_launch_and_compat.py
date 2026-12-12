@@ -103,6 +103,23 @@ def test_invalid_firmware_identity_starts_no_node(full_root, tmp_path):
     assert not (out / "effective").exists(), "stale outputs are removed on an input failure"
 
 
+def test_unsafe_output_directory_starts_no_node_and_deletes_nothing(full_root, tmp_path):
+    """INC1B-F02: an unmarked `effective` directory, or a selected input inside the generated one,
+    fails the launch before the node starts; nothing is deleted, and no stale directory is used."""
+    out, report = tmp_path / "rt", tmp_path / "report.json"
+    (out / "effective").mkdir(parents=True)
+    (out / "effective" / "notes.txt").write_text("owner notes")
+    assert _launch(tmp_path, full_root, out, report) != 0
+    assert not report.exists() and (out / "effective" / "notes.txt").read_text() == "owner notes"
+    out2 = tmp_path / "rt2"
+    assert _launch(tmp_path, full_root, out2, report) == 0 and report.exists()
+    report.unlink()
+    fw = dump(out2 / "effective" / "fw.yaml", FIRMWARE_RUNNING)
+    assert _launch(tmp_path, full_root, out2, report, firmware_identity=str(fw)) != 0
+    assert not report.exists(), "the probe node must not have started"
+    assert fw.exists(), "the firmware identity input is preserved"
+
+
 def test_launch_and_cli_resolve_equivalent_inputs_identically(full_root, tmp_path):
     record = dump(tmp_path / "pqr.yaml", pqr_doc())
     fw = dump(tmp_path / "fw.yaml", FIRMWARE_RUNNING)

@@ -23,10 +23,19 @@ optional input is absent, even if an environment default or a default file exist
 Precedence: temporary_override > accepted_calibration > nominal. Any error, including an invalid
 input found before resolution starts, fails resolution as a whole (exit status 2): nothing is written
 and earlier generated outputs are removed, so that dependent nodes cannot start on stale or partial
-configuration. Removal is limited to the `effective` directory that the resolver itself generated
-(it carries a marker file), never inside the configuration root and never one holding an input. A missing accepted calibration is not an error
-(the function that needs it is inhibited; see `calibration_gates`), and a PQR problem is not an
-error (only operational authorization is affected; see `qualification`).
+configuration. A missing accepted calibration is not an error (the function that needs it is
+inhibited; see `calibration_gates`), and a PQR problem is not an error (only operational
+authorization is affected; see `qualification`).
+
+Output-directory safety (`check_output_dir`, one check for every replacement and every cleanup: a
+successful write, a failed resolution and a failed input selection, from the CLI or the launch
+helper). An existing `effective` directory is replaced or removed only when it is a real directory
+(not a symbolic link) outside the configuration root, carrying the resolver's marker whose manifest
+lists every file in it, holding no symbolic link and nothing that is, by file identity, the
+configuration root or a selected input (accepted calibration, temporary override, site file and the
+directory of its secrets, PQR, firmware identity). Otherwise the invocation fails and nothing is
+modified: an input or an unrelated directory is never deleted, moved or replaced to remove stale
+output. Dependent nodes start only from the directory a successful resolution returns.
 
 Outputs, written atomically to <output-dir>/effective/ (never inside the configuration root):
   effective_config.yaml        every parameter with value, layer and provenance
@@ -65,7 +74,8 @@ OUTPUT_SUBDIR = "effective"
 HOST_ROLES = ("jetson", "pi", "development")
 OVERRIDE_SUFFIX = ".calibration-override.yaml"
 V2_FILE_KEYS = {"schema_version", "owner", "parameters"}
-GENERATED_MARKER = ".billiebot-generated"
+GENERATED_MARKER = ".billiebot-generated"  # JSON manifest of the generated files
+GENERATOR = "billiebot_common.config.resolver"
 ABSENT = "none"  # explicit absence of an optional input
 INPUT_OPTIONS = ("config_root", "output_dir", "host_role", "accepted", "override", "site", "pqr", "firmware_identity")
 ENVIRONMENT = {"config_root": "BILLIEBOT_CONFIG_ROOT", "output_dir": "BILLIEBOT_RUNTIME_DIR",
@@ -92,6 +102,7 @@ class ResolverInputs:
     firmware_identity: dict[str, Any] | None = None
     now: dt.datetime | None = None
     use_default_paths: bool = True
+    protected: tuple[Path, ...] = ()  # further input files never touched by output handling (firmware identity)
 
 
 @dataclass
@@ -129,14 +140,6 @@ def default_output_dir(env: Mapping[str, str] | None = None) -> Path:
 
 def _sha256_file(p: Path) -> str:
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
-
-
-def _is_within(path: Path, root: Path) -> bool:
-    try:
-        Path(path).resolve().relative_to(root.resolve())
-        return True
-    except ValueError:
-        return False
 
 
 def _label(path: Path, root: Path, fallback: str) -> str:
@@ -471,20 +474,102 @@ def _policy_status(params: dict[str, Any], effective: dict[str, dict[str, Any]])
 
 
 # ---------------------------------------------------------------------------------- outputs
-def clear_outputs(output_dir: Path, config_root: Path | None = None, keep: tuple[Path | None, ...] = ()) -> None:
-    """Remove previous generated outputs so that nothing stale survives a failed resolution.
+def _file_id(p: Path) -> tuple[int, int] | None:
+    try:
+        st = os.stat(p)
+    except (OSError, ValueError):
+        return None
+    return st.st_dev, st.st_ino
 
-    Only `<output_dir>/effective` is removed, and only when the resolver generated it (marker file),
-    it is a real directory, it lies outside the configuration root and it holds none of the `keep`
-    paths (the inputs)."""
-    final = Path(output_dir) / OUTPUT_SUBDIR
-    if final.is_symlink() or not final.is_dir() or not (final / GENERATED_MARKER).is_file():
-        return
-    if config_root is not None and _is_within(final, Path(config_root)):
-        return
-    if any(k is not None and _is_within(Path(k), final) for k in keep):
-        return
-    shutil.rmtree(final)
+
+def _contains(container: Path, path: Path) -> bool:
+    """`path` is `container` or lies below it: lexically, after resolution, or by the file identity of
+    any existing ancestor, so that `..`, symbolic links and case-insensitive aliases do not hide it."""
+    c_abs, p_abs = Path(os.path.abspath(container)), Path(os.path.abspath(path))
+    if c_abs == p_abs or c_abs in p_abs.parents:
+        return True
+    c_res, p_res = container.resolve(), p_abs.resolve()
+    if c_res == p_res or c_res in p_res.parents:
+        return True
+    cid = _file_id(container)
+    return cid is not None and any(_file_id(q) == cid for q in (p_abs, *p_abs.parents, p_res, *p_res.parents))
+
+
+def _protection(config_root: Path | None, inputs: tuple[Path | None, ...]) -> tuple[Path, ...]:
+    """Paths that output handling must never touch: the root, each input and, for a site file, its
+    directory (the secrets file lies beside it)."""
+    out: list[Path] = [Path(config_root)] if config_root is not None else []
+    for p in inputs:
+        if p is not None:
+            out.append(Path(p))
+    return tuple(out)
+
+
+def _site_protection(site: Path | None) -> tuple[Path | None, ...]:
+    return (Path(site), Path(os.path.abspath(site)).parent) if site is not None else ()
+
+
+def check_output_dir(output_dir: Path, config_root: Path | None, protected: tuple[Path, ...] = ()) -> Path:
+    """The output-directory safety contract (module docstring). Returns <output_dir>/effective
+    (resolved) when it is absent or may be replaced or removed; raises ResolutionError otherwise.
+    Reads only; never modifies anything."""
+    out = Path(output_dir)
+    try:
+        out_res = out.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ResolutionError([f"output directory cannot be resolved ({type(exc).__name__})"]) from None
+    final, label = out_res / OUTPUT_SUBDIR, f"output {OUTPUT_SUBDIR}/"
+    if config_root is not None:
+        root = Path(config_root)
+        if _contains(root, out) or _contains(root, final):
+            raise ResolutionError(["the output directory must lie outside the configuration root (outputs are never tracked)"])
+        if _contains(out / OUTPUT_SUBDIR, root) or _contains(final, root):
+            raise ResolutionError([f"the configuration root lies inside the {label} directory"])
+    if out_res.exists() and not out_res.is_dir():
+        raise ResolutionError(["the output directory is not a directory"])
+    if not os.path.lexists(final):
+        return final
+    refuse = f"{label} not replaced or removed: "
+    if final.is_symlink() or not final.is_dir():
+        raise ResolutionError([refuse + "it is a symbolic link or not a directory"])
+    marker = final / GENERATED_MARKER
+    try:
+        manifest = json.loads(marker.read_text(encoding="utf-8")) if marker.is_file() and not marker.is_symlink() else None
+    except (OSError, ValueError):
+        manifest = None
+    if not (isinstance(manifest, dict) and manifest.get("generator") == GENERATOR and isinstance(manifest.get("files"), list)
+            and all(isinstance(f, str) for f in manifest["files"])):
+        raise ResolutionError([refuse + "it was not generated by the resolver (no valid marker); remove it by hand "
+                               "after checking its contents"])
+    listed = set(manifest["files"]) | {GENERATED_MARKER}
+    dirs = {q.as_posix() for f in listed for q in Path(f).parents}
+    ids = {i for i in (_file_id(p) for p in _protection(config_root, tuple(protected))) if i is not None}
+    if _file_id(final) in ids:
+        raise ResolutionError([refuse + "it is the configuration root or an input"])
+    stack = [final]
+    while stack:
+        d = stack.pop()
+        with os.scandir(d) as it:
+            for e in it:
+                rel = Path(e.path).relative_to(final).as_posix()
+                if e.is_symlink():
+                    raise ResolutionError([refuse + f"it contains a symbolic link ({rel})"])
+                st = e.stat(follow_symlinks=False)
+                if (st.st_dev, st.st_ino) in ids:
+                    raise ResolutionError([refuse + f"it contains a configuration input or the configuration root ({rel})"])
+                if e.is_dir(follow_symlinks=False) and rel in dirs:
+                    stack.append(Path(e.path))
+                elif not (e.is_file(follow_symlinks=False) and rel in listed):
+                    raise ResolutionError([refuse + f"it contains {rel}, which the resolver did not generate"])
+    return final
+
+
+def clear_outputs(output_dir: Path, config_root: Path | None = None, keep: tuple[Path | None, ...] = ()) -> None:
+    """Remove previous generated outputs so that nothing stale survives a failed resolution. Raises
+    ResolutionError, removing nothing, when `check_output_dir` refuses (`keep`: the inputs)."""
+    final = check_output_dir(output_dir, config_root, tuple(k for k in keep if k is not None))
+    if os.path.lexists(final):
+        shutil.rmtree(final)
 
 
 def _dump_yaml(path: Path, doc: Any) -> None:
@@ -492,17 +577,15 @@ def _dump_yaml(path: Path, doc: Any) -> None:
     path.write_text(yaml.safe_dump(doc, sort_keys=True, default_flow_style=False, allow_unicode=True), encoding="utf-8")
 
 
-def write_outputs(res: Resolution, output_dir: Path) -> Path:
-    """Write all outputs into a fresh directory and swap it in. Returns <output_dir>/effective."""
-    out = Path(output_dir).resolve()
-    if res.config_root is not None and _is_within(out, res.config_root):
-        raise ResolutionError(["the output directory must lie outside the configuration root (outputs are never tracked)"])
+def write_outputs(res: Resolution, output_dir: Path, protected: tuple[Path, ...] = ()) -> Path:
+    """Write all outputs into a fresh directory and swap it in. Returns <output_dir>/effective.
+    The existing directory is replaced only when `check_output_dir` allows it (`protected`: the inputs)."""
+    final = check_output_dir(output_dir, res.config_root, protected)
+    out = final.parent
     out.mkdir(parents=True, exist_ok=True)
-    final = out / OUTPUT_SUBDIR
     tmp = Path(tempfile.mkdtemp(prefix=".effective-", dir=out))
+    old = out / f".effective-old-{uuid.uuid4().hex}"
     try:
-        (tmp / GENERATED_MARKER).write_text("generated by billiebot_common.config.resolver; removed on a failed "
-                                            "resolution\n", encoding="utf-8")
         _dump_yaml(tmp / "effective_config.yaml", {
             "format": "billiebot.effective_configuration/1",
             "configuration_sha256": res.identity["configuration_sha256"],
@@ -525,28 +608,52 @@ def write_outputs(res: Resolution, output_dir: Path) -> Path:
             _dump_yaml(tmp / "description" / "geometry.effective.yaml", geom)
             args["geometry_file"] = str(final / "description" / "geometry.effective.yaml")
         _dump_yaml(tmp / "description_args.yaml", args)
-        old = out / f".effective-old-{uuid.uuid4().hex}"
-        if final.exists():
+        files = sorted(p.relative_to(tmp).as_posix() for p in tmp.rglob("*") if p.is_file())
+        (tmp / GENERATED_MARKER).write_text(json.dumps({
+            "generator": GENERATOR, "note": "generated outputs; removed or replaced only by the resolver",
+            "files": files}, indent=2) + "\n", encoding="utf-8")
+        check_output_dir(output_dir, res.config_root, protected)  # again, immediately before the swap
+        if os.path.lexists(final):
             final.rename(old)
         tmp.rename(final)
         if old.exists():
             shutil.rmtree(old)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
+        if old.exists() and not os.path.lexists(final):
+            try:  # restore the checked, previously generated directory; the caller then removes it
+                old.rename(final)
+            except OSError:
+                pass
         raise
     return final
 
 
-def _input_paths(inp: ResolverInputs) -> tuple[Path | None, ...]:
-    return tuple(Path(p) if p else None for p in (inp.accepted, inp.override, inp.site, inp.pqr))
+def _input_protection(inp: ResolverInputs) -> tuple[Path, ...]:
+    paths = (inp.accepted, inp.override, *_site_protection(inp.site), inp.pqr, *inp.protected)
+    return tuple(Path(p) for p in paths if p is not None)
+
+
+def _clear_after_failure(output_dir: Path, config_root: Path | None, protected: tuple[Path, ...],
+                         exc: BaseException) -> None:
+    """Remove stale outputs after a failure. When removal is refused, the failure is reported with the
+    reason; the preserved directory is not returned to anyone, so no node starts from it."""
+    try:
+        clear_outputs(output_dir, config_root, protected)
+    except ResolutionError as refusal:
+        extra = [f"stale outputs preserved, not removed: {e}" for e in refusal.errors
+                 if isinstance(exc, ResolutionError) and e not in exc.errors]
+        if extra:
+            raise ResolutionError(exc.errors + extra) from exc
 
 
 def resolve_and_write(inp: ResolverInputs, output_dir: Path) -> tuple[Resolution, Path]:
+    protected = _input_protection(inp)
     try:
         res = resolve_configuration(inp)
-        return res, write_outputs(res, output_dir)
-    except BaseException:
-        clear_outputs(output_dir, inp.config_root, _input_paths(inp))
+        return res, write_outputs(res, output_dir, protected)
+    except BaseException as exc:
+        _clear_after_failure(output_dir, inp.config_root, protected, exc)
         raise
 
 
@@ -607,23 +714,43 @@ def select_inputs(options: Mapping[str, Any], env: Mapping[str, str] | None = No
             errors.append(f"firmware identity: {str(exc).replace(str(fw_path), 'firmware identity')}")
     if errors:
         raise ResolutionError(errors)
-    return ResolverInputs(root, role, accepted, override, site, pqr_path, firmware, now, use_default_paths=False)
+    return ResolverInputs(root, role, accepted, override, site, pqr_path, firmware, now, use_default_paths=False,
+                          protected=(fw_path,) if fw_path is not None else ())
+
+
+def _selection_protection(options: Mapping[str, Any], env: Mapping[str, str]) -> tuple[Path | None, tuple[Path, ...]]:
+    """The configuration root and inputs as named by the options and environment, before (and
+    whether or not) their selection succeeds, so that a selection failure keeps their protection."""
+    def named(name: str) -> Path | None:
+        try:
+            v = _option(options, env, name)
+        except Exception:  # noqa: BLE001 - an unusable value names nothing to protect
+            return None
+        return Path(v) if v and v != ABSENT else None
+
+    root = named("config_root")
+    if root is not None and not (root / cl.REGISTRY_REL).is_file():
+        root = None  # not a configuration root (find_config_root's criterion): nothing of it to protect
+    inputs = (named("accepted"), named("override"), *_site_protection(named("site")), named("pqr"),
+              named("firmware_identity"))
+    return root, tuple(p for p in inputs if p is not None)
 
 
 def run(options: Mapping[str, Any], env: Mapping[str, str] | None = None,
         now: dt.datetime | None = None) -> tuple[Resolution, Path]:
     """Select the inputs, resolve and write. Any failure, including one in the input selection,
-    removes the generated outputs before it is raised."""
+    removes the generated outputs before it is raised, under the same output-directory safety
+    contract, with the root and inputs as named by the options and environment."""
     env = os.environ if env is None else env
     out = select_output_dir(options, env)
-    inp = None
+    root, named = _selection_protection(options, env)
     try:
         inp = select_inputs(options, env, now)
-        return resolve_and_write(inp, out)
-    except BaseException:
-        if inp is None:
-            clear_outputs(out)
+    except BaseException as exc:
+        _clear_after_failure(out, root, named, exc)
         raise
+    inp.protected = tuple(inp.protected) + named
+    return resolve_and_write(inp, out)
 
 
 # -------------------------------------------------------------------------------------- CLI

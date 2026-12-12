@@ -11,8 +11,10 @@ are those of the command line: both go through `resolver.select_inputs` (see the
 docstring). An empty launch argument means "not given".
 
 A failed resolution, including an invalid input found before resolution starts, raises
-ResolutionError after removing earlier generated outputs; the launch then fails and no node of that
-OpaqueFunction is started. Parameter files are ordered nominal first, then the generated overlays,
+ResolutionError after removing earlier generated outputs (where the resolver's output-directory
+safety contract refuses removal, nothing is touched and the error says so); the launch then fails and
+no node of that OpaqueFunction is started, and no node is ever given a directory that a successful
+resolution did not return. Parameter files are ordered nominal first, then the generated overlays,
 so the effective values win.
 """
 

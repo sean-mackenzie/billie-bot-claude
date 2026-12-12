@@ -167,10 +167,12 @@ def site_file(directory: Path, doc: dict) -> Path:
 
 
 def pqr_doc(**changes) -> dict:
+    """A synthetic stage-v1 (MANUAL only) record whose prerequisites are mostly not stated."""
     doc = {
         "schema_version": 1, "illustrative": False,
         "identity": {"record_version": 1, "date": "2027-01-08T00:00:00Z", "accepted_by": "test",
                      "supersedes": 0, "change_summary": MARK},
+        "qualification_stage": "v1",
         "firmware_applicability": {"motor_nano": {"source_commit": "abc1234", "build": "test-build"},
                                    "sensor_nano": {"source_commit": "def5678", "build": "test-build"},
                                    "match_basis": "deployment_record"},
@@ -233,9 +235,13 @@ def add_policy_owner(root: Path) -> None:
 
 
 def qualified_changes(motion_sha: str, accepted_sha: str, **changes) -> dict:
-    """pqr_doc changes for a record in which every prerequisite is stated with evidence."""
+    """pqr_doc changes for a record in which every prerequisite is stated with evidence: a synthetic
+    stage-v3 record (restricted operational MISSION, MANUAL kept) at a later record version."""
     ev = "synthetic-evidence"
     base = {
+        "identity": {"record_version": 5, "date": "2027-01-08T00:00:00Z", "accepted_by": "test",
+                     "supersedes": 4, "change_summary": MARK},
+        "qualification_stage": "v3",
         "configuration_identity__motion_relevant_sha256": motion_sha,
         "calibration_status__accepted_calibration_sha256": accepted_sha,
         "startup_reset_behaviour": {"established": True, "evidence": ev},
