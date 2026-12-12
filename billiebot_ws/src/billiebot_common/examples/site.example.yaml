@@ -1,0 +1,54 @@
+# ILLUSTRATIVE TEMPLATE of a site configuration (SW §26.6). It shows the format only and the
+# resolver refuses it (illustrative: true). A real site file may be tracked (OQ-04); it is passed
+# with --site or $BILLIEBOT_SITE_CONFIG. Secrets never go in this file: they go in the separate
+# file named under `secrets`, which is ignored by Git (*.secrets.yaml).
+# Values marked placeholder are not qualified for missions.
+schema_version: 1
+site_id: example_home
+illustrative: true
+network:
+  ros_domain_id: 0
+  multicast: false                      # static peers only (V2-OPS-010)
+  dds_peers:
+    - {host: jetson, address: 192.0.2.10}   # documentation addresses (RFC 5737), not a real network
+    - {host: pi, address: 192.0.2.11}
+console:
+  bind_address: 192.0.2.11
+  port: 8080
+time_zone: Europe/Zurich
+maps:
+  apartment_v1:
+    yaml: billiebot_ws/src/billiebot_navigation/maps/my_apartment_v1.yaml
+    yaml_sha256: 6fb8e6626119d5286e49283ae37e85ce30cacfde89b1c4b564ce163817094b36
+    image_sha256: 34f13f44359c035714bece9c68251a163ba5aaf71a31d58532900984e55f6f4d
+scan_patterns:
+  full_turn:
+    sectors:
+      - {from: {value: -3.14, unit: rad}, to: {value: 3.14, unit: rad}}
+routes:
+  patrol_example:
+    map_id: apartment_v1
+    placeholder: true                   # not surveyed: not qualified for missions
+    waypoints:
+      - {name: start, x: {value: 0.0, unit: m}, y: {value: 0.0, unit: m}, yaw: {value: 0.0, unit: rad}, permitted_stop: true}
+      - {name: living_room, x: {value: 1.0, unit: m}, y: {value: 0.5, unit: m}, yaw: {value: 1.57, unit: rad}, scan_pattern: full_turn}
+report_zones:
+  living_room:
+    map_id: apartment_v1
+    label: Living room
+    placeholder: true
+    polygon: [[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]]
+degraded_monitoring:
+  apartment_v1: {policy: END_MISSION}  # default; CONTINUE_DEGRADED only by explicit choice
+mission_budgets:                        # SW §26.7 proposed values, inside the registry bounds
+  duration_budget: {value: 1800, unit: s}
+  patrol_observation_budget: {value: 60, unit: s}
+  patrol_detection_cooldown: {value: 120, unit: s}
+  search_observation_budget: {value: 300, unit: s}
+  navigation_leg_budget: {value: 120, unit: s}
+secrets:
+  file: example_home.secrets.yaml       # beside this file; never tracked
+  keys: [console_passphrase]
+hosts:
+  pi: {console_enabled: true, record_store: true}
+  jetson: {console_enabled: false, record_store: false}

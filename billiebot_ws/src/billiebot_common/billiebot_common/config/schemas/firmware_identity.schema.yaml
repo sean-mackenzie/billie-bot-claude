@@ -1,0 +1,19 @@
+# Schema of the firmware identity given to the resolver (--firmware-identity; SW §23.9; VO-01).
+# It is the deployment record of what was flashed: the RevB firmware has no identity command
+# (SW §12.2), so the PQR firmware match is administrative. A unit whose identity is not yet
+# established is null. Without this input the running firmware identity is NOT_ESTABLISHED.
+schema_id: billiebot.firmware_identity/1
+definitions:
+  firmware:
+    type: map
+    nullable: true
+    required: [source_commit, build]
+    fields:
+      source_commit: {type: string, pattern: "[0-9a-f]{7,40}"}
+      build: {type: string, non_empty: true}
+root:
+  type: map
+  required: [motor_nano, sensor_nano]
+  fields:
+    motor_nano: {type: ref, name: firmware}
+    sensor_nano: {type: ref, name: firmware}

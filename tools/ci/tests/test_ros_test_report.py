@@ -55,3 +55,17 @@ def test_no_tests_at_all_fails(tmp_path):
     (tmp_path / 'src').mkdir()
     (tmp_path / 'build').mkdir()
     assert rtr.main(['--workspace', str(tmp_path), '--json', str(tmp_path / 's.json')]) == 1
+
+
+def test_configuration_identity_is_bound_when_given(ws, tmp_path):
+    (ws / 'build' / 'pkg_b').mkdir(parents=True)
+    (ws / 'build' / 'pkg_b' / 'pytest.xml').write_text(junit('<testcase classname="c" name="t"/>'))
+    ident = tmp_path / 'identity.json'
+    ident.write_text(json.dumps({'configuration_sha256': 'a' * 64, 'shared_sha256': 'b' * 64, 'host_sha256': 'c' * 64,
+                                 'motion_relevant_sha256': 'd' * 64,
+                                 'shared': {'accepted_calibration': {'status': 'ABSENT'},
+                                            'cad_baseline': {'tag': 'billiebot-cad-ros-baseline-v1.0.0'}}}))
+    out = tmp_path / 's.json'
+    assert rtr.main(['--workspace', str(ws), '--json', str(out), '--configuration-identity', str(ident)]) == 0
+    ci = json.loads(out.read_text())['configuration_identity']
+    assert ci['configuration_sha256'] == 'a' * 64 and ci['calibration'] == 'ABSENT'

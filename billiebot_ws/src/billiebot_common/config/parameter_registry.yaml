@@ -1,0 +1,469 @@
+# BillieBot parameter registry: the parameter schema of the configuration resolver.
+# (SW §26.3, §26.4; V2-CFG-001 … -009.) Single source: the resolver (billiebot_common.config) and
+# the compatibility command tools/calibration/calibration_layers.py both read this file.
+#
+# Each parameter has exactly ONE nominal owner. Effective value precedence:
+#
+#     temporary override  >  accepted calibration  >  nominal
+#
+# Fields of a parameter:
+#   register              label of the descriptive SW §26.7 row. The SW register itself is never read.
+#   kind / unit           scalar | integer | vector3 | sign_pair; SI unit ("1" for dimensionless)
+#   constraint / range    positive | angle | none; optional [min, max] (inclusive)
+#   required              a value must exist once its owner is implemented (no private defaults)
+#   change_class          RT runtime-adjustable | RS restart-required | RQ requalification-required |
+#                         EA engineering-authorized (SW §26.3)
+#   motion_relevant       part of the motion-relevant configuration identity (named by the PQR)
+#   calibration_eligible  may be set by an accepted calibration record
+#   override_eligible     may be set by a temporary override (never EA, envelopes or firmware-bound)
+#   site_settable         the value comes from the site configuration, inside `range`
+#   procedure             calibration procedure (calibration-eligible parameters only)
+#   nominal               the single nominal owner: owner id + file/key, keys, code constant,
+#                         registry value, or a V2 parameter file / site configuration
+#   consumers             copies that MUST equal the nominal (an error otherwise)
+#   legacy_copies         pre-V2 copies, NOT authoritative; divergence is reported as a warning
+#   ros_parameters        consumer mapping: node and parameter that receive the effective value
+#
+# Ranges marked `provisional` are INC-1 plausibility or budget bounds for validation; they are not
+# qualified limits and are subject to owner review. Nothing in this file is a measured value.
+
+schema_version: 2
+
+# Calibration records name the CAD-to-ROS baseline they were measured against. A record made
+# against another baseline is stale; the validator reports it.
+baseline_policy: tools/validation/cad_baseline_policy.yaml
+
+owners:
+  geometry:
+    file: billiebot_ws/src/billiebot_description/config/geometry.yaml
+    format: protected_file
+    status: implemented
+    description: CAD baseline geometry and frames (Tier 1, read only)
+  base_driver_legacy:
+    file: billiebot_ws/src/billiebot_base/config/base_driver.yaml
+    format: protected_file
+    status: implemented
+    description: Legacy Motor Nano node parameters (Tier 2, read only). Owner of N and the sign defaults until motor_nano_driver
+  motor_nano_firmware:
+    file: firmware/motor_nano/RevB/ROSArduinoBridge/ROSArduinoBridge.ino
+    format: firmware_source
+    status: implemented
+    description: RevB firmware constants, mirrored on the host and bound to a firmware identity (not yet established)
+  registry:
+    file: billiebot_ws/src/billiebot_common/config/parameter_registry.yaml
+    format: registry
+    status: implemented
+    description: Registry-held nominal values (SW §26.3, "registry nominal values, re-homed to their V2 owners")
+  safety_timing:
+    file: billiebot_ws/src/billiebot_safety/config/safety_timing.yaml
+    format: v2_parameter_file
+    status: planned
+    description: Safety parameter file of billiebot_safety (later increment). Absent until then; its parameters are not established
+  motion_envelopes:
+    file: billiebot_ws/src/billiebot_safety/config/motion_envelopes.yaml
+    format: v2_parameter_file
+    status: planned
+    description: Envelope file of billiebot_safety (later increment). Absent until then; its parameters are not established
+  site:
+    format: site_configuration
+    status: per_site
+    description: Site configuration (SW §26.6); values inside the bounds given here
+
+# Functions that must refuse to run without an accepted value (metadata contract, SW §26.5). The
+# resolver reports per function whether the requirement is met; the function owner enforces it.
+functions:
+  motor.closed_loop_nonzero:
+    requires_accepted: [drive.motor_signs, drive.encoder_signs]
+    requirements: [V2-MOB-016]
+    note: Also requires the PQR direction and encoder-sign qualification (§23.9)
+  power.battery_state_calibrated:
+    requires_accepted: [power.battery_divider_ratio, power.adc_reference_voltage]
+    requirements: [V2-PWR-003]
+  motion.operational:
+    requires_accepted: [power.battery_divider_ratio, power.adc_reference_voltage]
+    requirements: [V2-PWR-003, V2-PWR-013]
+    note: All operational motion, manual included
+  estimation.imu_fusion:
+    requires_accepted: [frames.imu_link.rpy]
+    requirements: [V2-NAV-007]
+
+parameters:
+  # ------------------------------------------------------------------ drive (calibration)
+  drive.wheel_radius:
+    register: P-MOB-01
+    kind: scalar
+    unit: m
+    constraint: positive
+    range: [0.024, 0.044]          # provisional plausibility bound (nominal ± ~30 %)
+    required: true
+    change_class: RQ
+    motion_relevant: true
+    calibration_eligible: true
+    override_eligible: true
+    procedure: CAL-ODOM-01
+    nominal:
+      owner: geometry
+      file: billiebot_ws/src/billiebot_description/config/geometry.yaml
+      key: drive_geometry.wheel_radius.value
+      provenance: nominal CAD (decision D-3)
+    consumers:
+      - {file: billiebot_ws/src/billiebot_base/config/base_driver.yaml, key: base_bridge.ros__parameters.wheel_radius}
+    ros_parameters:
+      - {node: base_bridge, name: wheel_radius}
+      - {node: config_probe, name: wheel_radius, role: demonstration}
+    notes: Effective radius under load differs from the CAD radius (tyre compression).
+
+  drive.wheel_separation:
+    register: P-MOB-02
+    kind: scalar
+    unit: m
+    constraint: positive
+    range: [0.22, 0.40]            # provisional plausibility bound (nominal ± ~30 %)
+    required: true
+    change_class: RQ
+    motion_relevant: true
+    calibration_eligible: true
+    override_eligible: true
+    procedure: CAL-ODOM-02
+    nominal:
+      owner: geometry
+      file: billiebot_ws/src/billiebot_description/config/geometry.yaml
+      key: drive_geometry.wheel_separation.value
+      provenance: nominal CAD, centre-to-centre of wheel mid-planes (decision D-3)
+    consumers:
+      - {file: billiebot_ws/src/billiebot_base/config/base_driver.yaml, key: base_bridge.ros__parameters.wheel_separation}
+    ros_parameters:
+      - {node: base_bridge, name: wheel_separation}
+      - {node: config_probe, name: wheel_separation, role: demonstration}
+    notes: Effective track width from a rotation test.
+
+  drive.encoder_counts_per_wheel_rev:
+    register: P-MOB-03
+    kind: scalar
+    unit: counts/rev
+    constraint: positive
+    range: [500, 8000]             # provisional plausibility bound
+    required: true
+    change_class: RQ
+    motion_relevant: true
+    calibration_eligible: true
+    override_eligible: true
+    procedure: CAL-ENC-01
+    nominal:
+      owner: base_driver_legacy
+      file: billiebot_ws/src/billiebot_base/config/base_driver.yaml
+      key: base_bridge.ros__parameters.encoder_ticks_per_rev
+      provenance: motor datasheet / owner configuration (not CAD)
+    consumers: []
+    ros_parameters:
+      - {node: base_bridge, name: encoder_ticks_per_rev}
+    notes: Quadrature counts per wheel revolution as counted by the firmware (x4 decoding).
+
+  drive.motor_signs:
+    register: P-MOB-04
+    kind: sign_pair
+    unit: "1"
+    constraint: none
+    required: true
+    change_class: EA
+    motion_relevant: true
+    calibration_eligible: true
+    override_eligible: false
+    procedure: VO-06
+    nominal:
+      owner: base_driver_legacy
+      file: billiebot_ws/src/billiebot_base/config/base_driver.yaml
+      keys: [base_bridge.ros__parameters.left_motor_sign, base_bridge.ros__parameters.right_motor_sign]
+      provenance: unverified defaults (all +1); qualification is recorded in the PQR
+    consumers: []
+    notes: "[left, right]. Accepted only with the VO-06 record; never overridable."
+
+  drive.encoder_signs:
+    register: P-MOB-04
+    kind: sign_pair
+    unit: "1"
+    constraint: none
+    required: true
+    change_class: EA
+    motion_relevant: true
+    calibration_eligible: true
+    override_eligible: false
+    procedure: VO-06
+    nominal:
+      owner: base_driver_legacy
+      file: billiebot_ws/src/billiebot_base/config/base_driver.yaml
+      keys: [base_bridge.ros__parameters.left_encoder_sign, base_bridge.ros__parameters.right_encoder_sign]
+      provenance: unverified defaults (all +1); qualification is recorded in the PQR
+    consumers: []
+    notes: "[left, right]. Accepted only with the VO-06 record; never overridable."
+
+  # ------------------------------------------------------------- power (Sensor Nano path)
+  power.battery_divider_ratio:
+    register: P-PWR-01
+    kind: scalar
+    unit: ratio
+    constraint: positive
+    range: [3.0, 10.0]             # provisional plausibility bound
+    required: true
+    change_class: RQ
+    motion_relevant: true
+    calibration_eligible: true
+    override_eligible: true
+    procedure: CAL-BATT-01 (proposed; VO-23)
+    nominal:
+      owner: registry
+      value: 6.0
+      provenance: >-
+        configured nominal value (not derived from the measured resistors). Authority: the Sensor
+        Nano battery path (A0) and its future consumer battery_monitor (SW §14, IG-025)
+    consumers: []
+    legacy_copies:
+      - {file: billiebot_ws/src/billiebot_base/config/base_driver.yaml, key: base_bridge.ros__parameters.battery_divider_ratio,
+         note: legacy Motor Nano path (protected); not a battery source in V2}
+      - {file: billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml, key: sensor_nano.battery.divider_ratio,
+         note: bench copy}
+    notes: Issue #44 reports measured resistors of ~46.73 kOhm / ~9.94 kOhm (k ≈ 5.70). Historical evidence only; no accepted record exists.
+
+  power.adc_reference_voltage:
+    register: P-PWR-02
+    kind: scalar
+    unit: V
+    constraint: positive
+    range: [3.0, 5.5]              # provisional plausibility bound
+    required: true
+    change_class: RQ
+    motion_relevant: true
+    calibration_eligible: true
+    override_eligible: true
+    procedure: CAL-BATT-01 (proposed; VO-22, VO-23)
+    nominal:
+      owner: registry
+      value: 5.0
+      provenance: >-
+        nominal Nano reference. Authority: the Sensor Nano battery path and its future consumer
+        battery_monitor (SW §14, IG-025); the Nano AVcc depends on the USB/regulator supply
+    consumers: []
+    legacy_copies:
+      - {file: billiebot_ws/src/billiebot_base/billiebot_base/base_bridge.py, code_constant: 5.0, pattern: "adc_val * 5.0 / 1023.0",
+         note: legacy Motor Nano path literal (protected); not a battery source in V2}
+      - {file: billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml, key: sensor_nano.battery.adc_reference_voltage,
+         note: bench copy}
+    notes: Historical 4.650 V rail measurement and ~4.573 V inferred reference are evidence only; no accepted record exists.
+
+  # ------------------------------------------------------------- frames (calibration)
+  frames.imu_link.rpy:
+    register: P-IMU (orientation record, VO-25)
+    kind: vector3
+    unit: rad
+    constraint: angle
+    required: true
+    change_class: RQ
+    motion_relevant: true
+    calibration_eligible: true
+    override_eligible: true
+    procedure: CAL-IMU-01
+    nominal:
+      owner: geometry
+      file: billiebot_ws/src/billiebot_description/config/geometry.yaml
+      key: frames.imu_link.rpy
+      provenance: nominal CAD mounting orientation (decision D-9)
+    consumers: []
+    notes: The IMU data-axis alignment.
+
+  frames.thermal_link.rpy:
+    register: P-THM-05
+    kind: vector3
+    unit: rad
+    constraint: angle
+    required: true
+    change_class: RQ
+    motion_relevant: false
+    calibration_eligible: true
+    override_eligible: true
+    procedure: CAL-THM-01 (boresight to the colour camera; proposed)
+    nominal:
+      owner: geometry
+      file: billiebot_ws/src/billiebot_description/config/geometry.yaml
+      key: frames.thermal_link.rpy
+      provenance: nominal CAD mounting orientation
+    consumers: []
+    notes: Thermal boresight.
+
+  frames.oakd_link.rpy:
+    register: P-THM-05 / P-PER (colour camera mounting)
+    kind: vector3
+    unit: rad
+    constraint: angle
+    required: true
+    change_class: RQ
+    motion_relevant: false
+    calibration_eligible: true
+    override_eligible: true
+    procedure: CAL-CAM-01 (camera boresight; proposed)
+    nominal:
+      owner: geometry
+      file: billiebot_ws/src/billiebot_description/config/geometry.yaml
+      key: frames.oakd_link.rpy
+      provenance: nominal CAD mounting orientation
+    consumers: []
+    notes: Colour/depth camera boresight.
+
+  # ----------------------------------------------------- firmware-bound constants (EA)
+  firmware.motor_nano.pid_interval:
+    register: P-MOB-05
+    kind: scalar
+    unit: s
+    constraint: positive
+    required: true
+    change_class: EA
+    motion_relevant: true
+    calibration_eligible: false
+    override_eligible: false
+    nominal:
+      owner: motor_nano_firmware
+      file: firmware/motor_nano/RevB/ROSArduinoBridge/ROSArduinoBridge.ino
+      code_constant: 0.033
+      pattern: "#define PID_RATE           30"
+      provenance: RevB PID_INTERVAL = 1000 / PID_RATE = 33 ms (integer division)
+
+  firmware.motor_nano.auto_stop_interval:
+    register: P-MOB-05
+    kind: scalar
+    unit: s
+    constraint: positive
+    required: true
+    change_class: EA
+    motion_relevant: true
+    calibration_eligible: false
+    override_eligible: false
+    nominal:
+      owner: motor_nano_firmware
+      file: firmware/motor_nano/RevB/ROSArduinoBridge/ROSArduinoBridge.ino
+      code_constant: 0.5
+      pattern: "#define AUTO_STOP_INTERVAL 500"
+      provenance: RevB AUTO_STOP_INTERVAL 500 ms
+
+  firmware.motor_nano.min_effective_target:
+    register: P-MOB-16
+    kind: scalar
+    unit: counts/frame
+    constraint: positive
+    required: true
+    change_class: EA
+    motion_relevant: true
+    calibration_eligible: false
+    override_eligible: false
+    nominal:
+      owner: registry
+      value: 3.0
+      provenance: derived from the RevB PID behaviour (SW P-MOB-16, [DER]); not measured
+
+  # ------------------------------------------------ safety timing (EA; billiebot_safety)
+  safety.command_freshness_limit:
+    register: P-MOB-07
+    kind: scalar
+    unit: s
+    constraint: positive
+    required: true
+    change_class: EA
+    motion_relevant: true
+    calibration_eligible: false
+    override_eligible: false
+    nominal: {owner: safety_timing}
+
+  safety.lease_renewal_period:
+    register: P-SAF-01
+    kind: scalar
+    unit: s
+    constraint: positive
+    required: true
+    change_class: EA
+    motion_relevant: true
+    calibration_eligible: false
+    override_eligible: false
+    nominal: {owner: safety_timing}
+
+  safety.lease_validity:
+    register: P-SAF-02
+    kind: scalar
+    unit: s
+    constraint: positive
+    required: true
+    change_class: EA
+    motion_relevant: true
+    calibration_eligible: false
+    override_eligible: false
+    nominal: {owner: safety_timing}
+
+  # ------------------------------------------------- motion envelopes (RQ; billiebot_safety)
+  motion.wheel_speed_limit:
+    register: P-MOB-10
+    kind: scalar
+    unit: m/s
+    constraint: positive
+    required: true
+    change_class: RQ
+    motion_relevant: true
+    calibration_eligible: false
+    override_eligible: false
+    nominal: {owner: motion_envelopes}
+    notes: Independent per-wheel limit. Body commands above it are scaled (V2-MOB-004), not rejected.
+
+  envelope.normal.linear:
+    {register: P-MOB-11, kind: scalar, unit: m/s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  envelope.normal.angular:
+    {register: P-MOB-11, kind: scalar, unit: rad/s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  envelope.near_dog.linear:
+    {register: P-MOB-12, kind: scalar, unit: m/s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  envelope.near_dog.angular:
+    {register: P-MOB-12, kind: scalar, unit: rad/s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  envelope.manual.linear:
+    {register: P-MOB-13, kind: scalar, unit: m/s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  envelope.manual.angular:
+    {register: P-MOB-13, kind: scalar, unit: rad/s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  envelope.acceleration.linear:
+    {register: P-MOB-14, kind: scalar, unit: m/s^2, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  envelope.acceleration.angular:
+    {register: P-MOB-14, kind: scalar, unit: rad/s^2, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  envelope.min_linear_speed:
+    register: P-MOB-16
+    kind: scalar
+    unit: m/s
+    constraint: positive
+    required: false
+    change_class: RQ
+    motion_relevant: true
+    calibration_eligible: false
+    override_eligible: false
+    nominal: {owner: motion_envelopes}
+    notes: Navigation minimum speed; must lie above the firmware's minimum effective wheel target.
+
+  # ------------------------------------------- mission budgets (RQ; site configuration)
+  mission.duration_budget:
+    {register: P-MSN-01, kind: scalar, unit: s, constraint: positive, range: [60, 7200], required: true,
+     change_class: RQ, motion_relevant: false, calibration_eligible: false, override_eligible: false,
+     site_settable: true, nominal: {owner: site}, notes: provisional bounds}
+  mission.patrol_observation_budget:
+    {register: P-MSN-02, kind: scalar, unit: s, constraint: positive, range: [5, 1800], required: true,
+     change_class: RQ, motion_relevant: false, calibration_eligible: false, override_eligible: false,
+     site_settable: true, nominal: {owner: site}, notes: provisional bounds}
+  mission.patrol_detection_cooldown:
+    {register: P-MSN-03, kind: scalar, unit: s, constraint: positive, range: [1, 3600], required: true,
+     change_class: RQ, motion_relevant: false, calibration_eligible: false, override_eligible: false,
+     site_settable: true, nominal: {owner: site}, notes: provisional bounds}
+  mission.search_observation_budget:
+    {register: P-MSN-04, kind: scalar, unit: s, constraint: positive, range: [10, 3600], required: true,
+     change_class: RQ, motion_relevant: false, calibration_eligible: false, override_eligible: false,
+     site_settable: true, nominal: {owner: site}, notes: provisional bounds}
+  mission.navigation_leg_budget:
+    {register: P-MSN-06, kind: scalar, unit: s, constraint: positive, range: [10, 1800], required: true,
+     change_class: RQ, motion_relevant: false, calibration_eligible: false, override_eligible: false,
+     site_settable: true, nominal: {owner: site}, notes: provisional bounds}
