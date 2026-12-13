@@ -258,3 +258,36 @@ def qualified_changes(motion_sha: str, accepted_sha: str, **changes) -> dict:
     }
     base.update(changes)
     return base
+
+
+# ------------------------------------------------------------- evidence identity (E1, INC-2B)
+NO_CONFIGURATION = "NOT_APPLICABLE: this test resolves no configuration"
+
+
+@pytest.fixture
+def configuration_evidence(record_property):
+    """Records, as the JUnit property `configuration_identity`, the configuration identity a test
+    actually resolved (`role=sha;...` when it resolved several, keyed by host role), or NOT_APPLICABLE
+    with the reason when it resolved none. Used by the runtime-identity test modules, whose results are
+    per-SVO evidence (tools/ci/svo_report.py checks the property)."""
+    found: list[tuple[str, str]] = []
+    yield found
+    if not found:
+        record_property("configuration_identity", NO_CONFIGURATION)
+        return
+    if len(found) == 1:
+        record_property("configuration_identity", found[0][1])
+        return
+    roles = [r for r, _ in found]
+    count: dict[str, int] = {}
+    labels = []
+    for role, sha in found:
+        count[role] = count.get(role, 0) + 1
+        labels.append(f"{role}#{count[role]}={sha}" if roles.count(role) > 1 else f"{role}={sha}")
+    record_property("configuration_identity", ";".join(labels))
+
+
+def resolved(configuration_evidence: list, identity: dict) -> dict:
+    """Note a resolution's identity for the test's evidence; returns it unchanged."""
+    configuration_evidence.append((identity["host"]["host_role"], identity["configuration_sha256"]))
+    return identity

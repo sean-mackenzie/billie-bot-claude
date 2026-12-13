@@ -129,9 +129,10 @@ Their parameters are reported as *not established*, and the constraints that dep
 
 | Module | Content |
 |---|---|
-| `build_info` | Build stamp: commit, tags at the commit, clean or modified tree, detached and shallow state, captured by `setup.py build_py` into the **built** package only. A symlink or develop install has no stamp, so its build identity is *not established*; a runtime checkout is never read instead |
-| `collector` | The start-up identity artifact: every SW §30.5 element as ESTABLISHED (with its source), NOT_ESTABLISHED (with the reason) or NOT_APPLICABLE, bound to the resolved snapshot of the launch (digests recomputed with `config.identity`, compared with the node's `configuration_identity`), and the INC-1C PQR evaluation carried whole |
-| `message`, `host_monitor` | `billiebot_interfaces/RuntimeIdentity` on `/system/runtime_identity`, Q-LATCHED (reliable, transient local, keep last 1); node `host_monitor` (identity publication only) |
+| `build_info` | Build stamp: commit, tags at the commit, clean or modified tree, detached and shallow state, captured by `setup.py build_py` into the **built** package only. A symlink or develop install has no stamp, so its build identity is *not established*; a runtime checkout is never read instead. A stamp is validated before use (`problems()`): a malformed stamp establishes no build element (NOT_ESTABLISHED, "build stamp malformed") |
+| `collector` | The start-up identity artifact: every SW §30.5 element as ESTABLISHED (with its source), NOT_ESTABLISHED (with the reason) or NOT_APPLICABLE, bound to the resolved snapshot of the launch, and the INC-1C PQR evaluation carried whole. Binding: the four configuration digests are recomputed with `config.identity` and compared with `configuration_identity`, **and** the snapshot digest of the complete snapshot (status section included) is recomputed and compared with `snapshot_identity` |
+| `qos` | IF-ROS-26 QoS (owner decision OD-INC2-01): publisher `Q_LATCHED` (reliable, transient local, keep last 1); subscribers `IF_ROS_26_SUBSCRIBER` (reliable, transient local, keep last 10) |
+| `message`, `host_monitor` | `billiebot_interfaces/RuntimeIdentity` on `/system/runtime_identity` (interface version 2.0.0, unchanged); node `host_monitor` (identity publication only) |
 
 ```bash
 ros2 launch billiebot_common runtime_identity.launch.py host_id:=<host> data_source:=<MOCK|SIMULATED|REPLAY|PHYSICAL> \
@@ -139,7 +140,14 @@ ros2 launch billiebot_common runtime_identity.launch.py host_id:=<host> data_sou
 ```
 
 `host_id` and `data_source` have no default. The launch resolves first and starts `host_monitor`
-on exactly that resolution; a failed resolution or an invalid argument starts nothing, and a node
+on exactly that resolution, passing two parameters computed in memory from that resolution:
+`configuration_identity` and `snapshot_identity` (`config.identity.snapshot_digest`, the SHA-256 of
+the canonical complete snapshot, which `resolve_config` also prints as `snapshot_sha256`). The
+snapshot digest is never stored beside the snapshot it covers, so a snapshot replaced or edited
+after resolution - including its status section (firmware record, qualification, authorization) -
+is refused. It is an integrity check against substitution and accidental change, **not** a
+signature: whoever can change both the files and the launch parameters is not detected. It contains
+no secret and no secret hash. A failed resolution or an invalid argument starts nothing, and a node
 whose snapshot fails its check publishes nothing. Rules applied:
 
 - Firmware identity is ESTABLISHED only from a firmware deployment record given to the resolver
@@ -151,15 +159,31 @@ whose snapshot fails its check publishes nothing. Rules applied:
 - The deployment profile is not established until profile manifests exist (#97); system time is not
   established until clock monitoring exists (INC-7); calibration is not established without an
   accepted-calibration record.
+- The status section is checked for consistency before publication: the firmware flag agrees with
+  a well-formed firmware record; a qualification without a valid record authorizes nothing (no
+  mode, no activity, no stage, scope `NOT_PERMITTED`); a valid record's flags agree with its modes
+  and stage. An inconsistent status publishes nothing.
+- A non-physical identity (MOCK, SIMULATED, REPLAY) never advertises physical operational
+  authorization: such a snapshot is refused rather than published.
+- **Non-physical execution contract.** With `BILLIEBOT_NON_PHYSICAL` set (the E2 harness sets it for
+  every process it starts; CI sets it for the E2 container) the launch and the node refuse
+  `data_source:=PHYSICAL`. Outside that contract a physical host is unaffected.
 - No secret or secret hash is read or written. No comparison between hosts and no persistence here.
 
-Several hosts publish on one topic. A subscriber that must see every host's latched sample after
-joining late needs a history deeper than one (see the two-host E2 test).
+**Several hosts publish on one topic** (OD-INC2-01). Each host's `host_monitor` publishes its own
+latched identity with Q-LATCHED (depth 1). A subscriber must use `IF_ROS_26_SUBSCRIBER`
+(`billiebot_common.runtime_identity.qos`: keep last 10) so that every host's latched sample is
+delivered after a late join, and a consumer keeps each host's identity separately (keyed by
+`host_id`), never only the last sample received. SW Table 11-2 records this as the Revision 2.2
+clarification of IF-ROS-26.
 
 ## Tests
 
 `colcon test --packages-select billiebot_common`, with the workspace sourced and
 `BILLIEBOT_CONFIG_ROOT` set (or the checkout mounted so that it is found from the source tree).
+The runtime-identity tests record, as the JUnit property `configuration_identity`, the configuration
+identity each test actually resolved (`role=sha;...` when several), or `NOT_APPLICABLE: <reason>`
+(`junit_family = xunit1` in `setup.cfg`); the per-SVO report checks it.
 Every input is a synthetic fixture written to a temporary directory. These are E1 results and
 establish no physical behaviour. The build-stamp tests create throw-away git repositories (git is
 needed). The publication of the runtime identity on a ROS graph is tested in E2

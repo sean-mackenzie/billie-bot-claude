@@ -783,6 +783,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"shared_sha256          {res.identity['shared_sha256']}")
     print(f"host_sha256            {res.identity['host_sha256']}")
     print(f"motion_relevant_sha256 {res.identity['motion_relevant_sha256']}")
+    print(f"snapshot_sha256        {identity.snapshot_digest(res.identity)} (complete snapshot, status included)")
     print(f"override_active        {st['override_active']} (motion-relevant: {st['motion_relevant_override_active']})")
     q = st["qualification"]
     print(f"qualification          {q['record_status']}; record-level C6 only: manual {q['manual_authorized']}, "

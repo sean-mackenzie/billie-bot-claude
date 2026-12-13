@@ -24,19 +24,28 @@ import datetime as dt
 from pathlib import Path
 from typing import Iterable, Mapping
 
+from . import identity
 from .resolver import ABSENT, INPUT_OPTIONS, run
 
-__all__ = ["ABSENT", "INPUT_OPTIONS", "parameter_files", "resolve_for_launch"]
+__all__ = ["ABSENT", "INPUT_OPTIONS", "parameter_files", "resolve_for_launch", "resolve_for_launch_with_snapshot"]
 
 
 def resolve_for_launch(*, now: dt.datetime | None = None, env: Mapping[str, str] | None = None,
                        **options: str | Path | None) -> Path:
     """Resolve with the common input contract; returns the generated `effective` directory."""
+    return resolve_for_launch_with_snapshot(now=now, env=env, **options)[0]
+
+
+def resolve_for_launch_with_snapshot(*, now: dt.datetime | None = None, env: Mapping[str, str] | None = None,
+                                     **options: str | Path | None) -> tuple[Path, str]:
+    """As resolve_for_launch, and the snapshot identity (identity.snapshot_digest) of the resolution
+    just made, computed from memory, not read back from the written files: a consumer given both can
+    detect a snapshot modified or replaced after this resolution, its status included."""
     unknown = sorted(set(options) - set(INPUT_OPTIONS))
     if unknown:
         raise TypeError(f"unknown resolver inputs {unknown}; expected a subset of {INPUT_OPTIONS}")
-    _, final = run(options, env, now)
-    return final
+    res, final = run(options, env, now)
+    return final, identity.snapshot_digest(res.identity)
 
 
 def parameter_files(effective_dir: Path, node_name: str, nominal_files: Iterable[str | Path] = ()) -> list[str]:

@@ -11,23 +11,29 @@ from rclpy.serialization import deserialize_message, serialize_message
 
 from billiebot_interfaces.msg import DataSource, IdentityElement, InterfaceVersion, QualificationStatus, RuntimeIdentity
 
+from billiebot_common.config import identity as cfg_identity
 from billiebot_common.config import pqr
 from billiebot_common.config.resolver import ResolverInputs, resolve_configuration, write_outputs
 from billiebot_common.runtime_identity.collector import ELEMENTS, collect
 from billiebot_common.runtime_identity.host_monitor import Q_LATCHED, TOPIC
+from billiebot_common.runtime_identity.qos import IF_ROS_26_SUBSCRIBER
 from billiebot_common.runtime_identity.message import qualification_message, to_message
 
-from conftest import FIRMWARE_RUNNING, NOW, dump, pqr_doc
+from conftest import FIRMWARE_RUNNING, NOW, dump, pqr_doc, resolved
+
+pytestmark = pytest.mark.usefixtures("configuration_evidence")  # conftest: the identity each test resolved
 
 
 @pytest.fixture
-def artifact(full_root, tmp_path):
+def artifact(full_root, tmp_path, configuration_evidence):
     def make(data_source="MOCK", **kw):
         kw.setdefault("now", NOW)
         res = resolve_configuration(ResolverInputs(full_root, **kw))
+        resolved(configuration_evidence, res.identity)
         eff = write_outputs(res, tmp_path / f"rt-{data_source}-{len(list(tmp_path.glob('rt-*')))}")
         return collect(eff, host="e1-host", data_source=data_source,
-                       configuration_identity=res.identity["configuration_sha256"], stamp=None, now=NOW)
+                       configuration_identity=res.identity["configuration_sha256"],
+                       snapshot_identity=cfg_identity.snapshot_digest(res.identity), stamp=None, now=NOW, env={})
     return make
 
 
@@ -93,3 +99,7 @@ def test_latched_qos_and_topic():
     assert TOPIC == "/system/runtime_identity"
     assert (Q_LATCHED.reliability, Q_LATCHED.durability, Q_LATCHED.history, Q_LATCHED.depth) == (
         ReliabilityPolicy.RELIABLE, DurabilityPolicy.TRANSIENT_LOCAL, HistoryPolicy.KEEP_LAST, 1)
+    # OD-INC2-01: subscribers keep every host's latched sample (keep last 10), otherwise as Q-LATCHED.
+    s = IF_ROS_26_SUBSCRIBER
+    assert (s.reliability, s.durability, s.history, s.depth) == (
+        ReliabilityPolicy.RELIABLE, DurabilityPolicy.TRANSIENT_LOCAL, HistoryPolicy.KEEP_LAST, 10)

@@ -24,7 +24,8 @@ from billiebot_common.config.resolver import ResolverInputs, resolve_configurati
 from billiebot_common.runtime_identity import build_info, collector
 from billiebot_common.runtime_identity.collector import IdentityError, collect, write_artifact
 
-from conftest import FIRMWARE_RUNNING, MARK, NOW, dump, ovr_rec, override_file, pqr_doc, site_doc, site_file
+from conftest import (FIRMWARE_RUNNING, MARK, NOW, QUALIFIED_ACCEPTED, accepted_file, add_policy_owner, dump, ovr_rec,
+                      override_file, pqr_doc, qualified_changes, resolved, sha256, site_doc, site_file)
 
 PKG = Path(__file__).resolve().parents[1]
 IV = ("2.0.0", "0" * 64)
@@ -160,13 +161,17 @@ def test_no_stamp_is_ever_written_into_the_source_tree():
     assert "self.build_lib" in setup and "StampedBuild" in setup
 
 
+pytestmark = pytest.mark.usefixtures("configuration_evidence")  # conftest: the identity each test resolved
+
+
 # ---------------------------------------------------------------------------- collection
 @pytest.fixture
-def snapshot(full_root, tmp_path):
+def snapshot(full_root, tmp_path, configuration_evidence):
     def make(**kw):
         kw.setdefault("now", NOW)
         out = tmp_path / f"rt-{len(list(tmp_path.glob('rt-*')))}"
         res = resolve_configuration(ResolverInputs(full_root, **kw))
+        resolved(configuration_evidence, res.identity)
         return write_outputs(res, out), res.identity
     return make
 
@@ -184,7 +189,9 @@ def run(eff, ident, **kw):
     kw.setdefault("host", "e1-host-a")
     kw.setdefault("data_source", "MOCK")
     kw.setdefault("configuration_identity", ident["configuration_sha256"])
+    kw.setdefault("snapshot_identity", cfg_identity.snapshot_digest(ident))  # as the launch computes it
     kw.setdefault("interface_version", IV)
+    kw.setdefault("env", {})
     kw.setdefault("stamp", stamp())
     kw.setdefault("now", NOW)
     return collect(eff, **kw)
@@ -250,9 +257,10 @@ def test_record_stating_a_device_not_established(snapshot):
     assert e["motor_nano_firmware"]["status"] == "NOT_ESTABLISHED" and e["sensor_nano_firmware"]["status"] == "ESTABLISHED"
 
 
-def test_the_firmware_record_is_status_only_and_leaves_identities_unchanged(full_root):
-    a = resolve_configuration(ResolverInputs(full_root, now=NOW)).identity
-    b = resolve_configuration(ResolverInputs(full_root, firmware_identity=FIRMWARE_RUNNING, now=NOW)).identity
+def test_the_firmware_record_is_status_only_and_leaves_identities_unchanged(full_root, configuration_evidence):
+    a = resolved(configuration_evidence, resolve_configuration(ResolverInputs(full_root, now=NOW)).identity)
+    b = resolved(configuration_evidence,
+                 resolve_configuration(ResolverInputs(full_root, firmware_identity=FIRMWARE_RUNNING, now=NOW)).identity)
     for k in ("configuration_sha256", "shared_sha256", "host_sha256", "motion_relevant_sha256"):
         assert a[k] == b[k]
     assert a["status"]["firmware_identity_record"] is None and b["status"]["firmware_identity_record"] == FIRMWARE_RUNNING
@@ -377,3 +385,204 @@ def test_runtime_identity_launch_has_no_mock_option():
     names = {n.id for n in ast.walk(code) if isinstance(n, ast.Name)} | {
         n.attr for n in ast.walk(code) if isinstance(n, ast.Attribute)}
     assert not {n for n in names if re.search(r"mock|fake|stub", n, re.I)}
+
+
+
+# ------------------------------------------------ INC2-F02: complete snapshot binding (regression)
+def _write(eff: Path, doc: dict) -> None:
+    (eff / "identity.json").write_text(json.dumps(doc, indent=2, sort_keys=True))
+
+
+def _status_tampers():
+    def firmware(doc):
+        doc["status"]["firmware_identity"] = "PROVIDED"
+        doc["status"]["firmware_identity_record"] = {"motor_nano": {"source_commit": "abc1234", "build": "forged"},
+                                                     "sensor_nano": None}
+
+    def authorization(doc):
+        q = doc["status"]["qualification"]
+        q.update(record_status="RECORD_VALID", manual_authorized=True, qualification_stage="v1", record_version=1,
+                 mission_scope="NOT_PERMITTED")
+        q["modes"]["manual"]["qualified"] = True
+
+    def activities(doc):
+        doc["status"]["qualification"]["authorized_activities"] = ["CA-1", "CA-9"]
+
+    def warnings(doc):
+        doc["status"]["warnings"] = ["SYNTHETIC forged warning"]
+    return {"firmware": firmware, "authorization": authorization, "activities": activities, "warnings": warnings}
+
+
+@pytest.mark.parametrize("what", sorted(_status_tampers()))
+def test_status_modified_without_changing_configuration_hashes_is_refused(snapshot, what):
+    eff, ident = snapshot()
+    doc = json.loads((eff / "identity.json").read_text())
+    _status_tampers()[what](doc)
+    _write(eff, doc)
+    for k in ("configuration_sha256", "shared_sha256", "host_sha256", "motion_relevant_sha256"):
+        assert doc[k] == ident[k]                      # the existing hashes do not see a status change
+    with pytest.raises(IdentityError, match="snapshot identity differs"):
+        run(eff, ident, data_source="PHYSICAL")
+
+
+def test_snapshot_with_the_same_configuration_identity_but_other_status_is_refused(snapshot, tmp_path):
+    eff_a, ia = snapshot()
+    eff_b, ib = snapshot(firmware_identity=FIRMWARE_RUNNING)   # synthetic record: status differs only
+    assert ia["configuration_sha256"] == ib["configuration_sha256"]
+    assert cfg_identity.snapshot_digest(ia) != cfg_identity.snapshot_digest(ib)
+    with pytest.raises(IdentityError, match="snapshot identity differs"):
+        run(eff_b, ia, data_source="PHYSICAL")         # B's files, A's launch parameters
+    assert run(eff_a, ia)["snapshot_identity"] == cfg_identity.snapshot_digest(ia)
+
+
+@pytest.mark.parametrize("value", [None, "", "f" * 63, "F" * 64, "not-a-digest"])
+def test_missing_or_malformed_snapshot_identity_publishes_nothing(snapshot, value):
+    eff, ident = snapshot()
+    with pytest.raises(IdentityError, match="snapshot_identity"):
+        run(eff, ident, snapshot_identity=value)
+
+
+def test_snapshot_identity_is_the_written_snapshot_and_leaves_the_hashes_unchanged(snapshot, full_root):
+    eff, ident = snapshot()
+    written = json.loads((eff / "identity.json").read_text())
+    assert cfg_identity.snapshot_digest(written) == cfg_identity.snapshot_digest(ident)
+    assert "snapshot_sha256" not in written            # not stored beside the data it protects
+    rebuilt = cfg_identity.build(written["shared"], written["host"], written["motion_relevant"])
+    for k in ("configuration_sha256", "shared_sha256", "host_sha256", "motion_relevant_sha256"):
+        assert rebuilt[k] == written[k]
+
+
+def _consistent(eff: Path, doc: dict) -> str:
+    """Write a modified snapshot and return ITS digest, as if the launch had resolved it: the checks of
+    the status itself must then refuse it (defence beyond the digest)."""
+    _write(eff, doc)
+    return cfg_identity.snapshot_digest(doc)
+
+
+@pytest.mark.parametrize("mutation, why", [
+    (lambda s: s.update(firmware_identity="PROVIDED"), "disagree"),
+    (lambda s: s.update(firmware_identity_record={"motor_nano": None, "sensor_nano": None}), "disagree"),
+    (lambda s: s.update(firmware_identity="PROVIDED", firmware_identity_record={"motor_nano": None}), "malformed"),
+    (lambda s: s.update(firmware_identity="PROVIDED", firmware_identity_record={
+        "motor_nano": {"source_commit": "not hex", "build": "b"}, "sensor_nano": None}), "malformed"),
+    (lambda s: s.update(firmware_identity="PROVIDED", firmware_identity_record={
+        "motor_nano": {"source_commit": "abc1234", "build": ""}, "sensor_nano": None}), "malformed"),
+    (lambda s: s.pop("firmware_identity_record"), "missing or malformed"),
+    (lambda s: s["qualification"].update(record_status="RECORD_PROBABLY_FINE"), "unknown record status"),
+    (lambda s: s["qualification"].update(manual_authorized=True), "without a valid record"),
+    (lambda s: s["qualification"].update(authorized_activities=["CA-1"], record_status="RECORD_INVALID"),
+     "without a valid record"),
+    (lambda s: s["qualification"].update(mission_scope="RESTRICTED_OPERATIONAL"), "without a valid record"),
+    (lambda s: s["qualification"].update(manual_authorized="yes"), "not booleans"),
+    (lambda s: s.pop("qualification"), "missing"),
+])
+def test_inconsistent_firmware_or_qualification_status_is_refused(snapshot, mutation, why):
+    eff, ident = snapshot()
+    doc = json.loads((eff / "identity.json").read_text())
+    mutation(doc["status"])
+    with pytest.raises(IdentityError, match=why):
+        run(eff, ident, data_source="PHYSICAL", snapshot_identity=_consistent(eff, doc))
+
+
+@pytest.mark.parametrize("mutation, why", [
+    (lambda q: q.update(qualification_stage="v9"), "unknown qualification stage"),
+    (lambda q: q.update(mission_scope="NOT_PERMITTED"), "disagrees with stage"),
+    (lambda q: q.update(record_version=-1), "record version"),
+    (lambda q: q["modes"]["manual"].update(qualified=False), "disagrees with its mode"),
+])
+def test_valid_record_qualification_must_be_consistent(full_root, tmp_path, snapshot, mutation, why):
+    eff, ident = _qualified_snapshot(full_root, tmp_path, snapshot)
+    doc = json.loads((eff / "identity.json").read_text())
+    mutation(doc["status"]["qualification"])
+    with pytest.raises(IdentityError, match=why):
+        run(eff, ident, data_source="PHYSICAL", snapshot_identity=_consistent(eff, doc))
+
+
+def _qualified_snapshot(full_root, tmp_path, snapshot):
+    """A fully consistent SYNTHETIC stage-v3 qualification (fixtures of test_registry_site_pqr)."""
+    add_policy_owner(full_root)
+    acc = accepted_file(tmp_path, QUALIFIED_ACCEPTED)
+    msha = resolve_configuration(ResolverInputs(full_root, accepted=acc, now=NOW)).identity["motion_relevant_sha256"]
+    rec = dump(tmp_path / "qualified-pqr.yaml", pqr_doc(**qualified_changes(msha, sha256(acc))))
+    eff, ident = snapshot(accepted=acc, pqr=rec, firmware_identity=FIRMWARE_RUNNING)
+    q = ident["status"]["qualification"]
+    assert q["manual_authorized"] and q["mission_authorized"], q["reasons"]
+    return eff, ident
+
+
+@pytest.mark.parametrize("data_source", ["MOCK", "SIMULATED", "REPLAY"])
+def test_non_physical_identity_cannot_carry_physical_authorization(full_root, tmp_path, snapshot, data_source):
+    eff, ident = _qualified_snapshot(full_root, tmp_path, snapshot)
+    with pytest.raises(IdentityError, match="cannot carry physical operational authorization"):
+        run(eff, ident, data_source=data_source)
+    a = run(eff, ident, data_source="PHYSICAL")          # outside E2 a physical host may report it
+    assert a["qualification"]["manual_authorized"] and a["qualification"] == ident["status"]["qualification"]
+
+
+def test_physical_is_refused_under_the_non_physical_contract(snapshot):
+    eff, ident = snapshot(firmware_identity=FIRMWARE_RUNNING)
+    contract = {collector.NON_PHYSICAL_ENV: "1"}
+    with pytest.raises(IdentityError, match="non-physical execution contract"):
+        run(eff, ident, data_source="PHYSICAL", env=contract)
+    a = run(eff, ident, data_source="MOCK", env=contract)
+    assert a["execution_contract"] == "NON_PHYSICAL"
+    assert a["elements"]["motor_nano_firmware"]["status"] == "NOT_ESTABLISHED"
+    assert run(eff, ident, data_source="PHYSICAL")["elements"]["motor_nano_firmware"]["status"] == "ESTABLISHED"
+
+
+# --------------------------------------------------- INC2-F02: build-stamp validation (regression)
+@pytest.mark.parametrize("change, fragment", [
+    (lambda s: s["repository_commit"].update(value="C" * 40), "40-character"),
+    (lambda s: s["repository_commit"].update(value="c" * 39), "40-character"),
+    (lambda s: s["repository_tag"].update(value="v 1"), "tag names"),
+    (lambda s: s["source_tree_state"].update(value="dirty"), "source_tree_state"),
+    (lambda s: s["repository_tag"].update(status="UNTAGGED", value=""), None),   # complete clone: valid
+    (lambda s: (s.update(shallow=True), s["repository_tag"].update(status="UNTAGGED", value="")), "untagged"),
+    (lambda s: s["repository_tag"].update(status="NOT_ESTABLISHED", value="v1"), "a value on"),
+    (lambda s: s["repository_commit"].update(status="NOT_ESTABLISHED", value=""), "without an established commit"),
+    (lambda s: s["source_tree_state"].update(status="PROBABLY"), "unknown status"),
+    (lambda s: s.pop("stamped_at"), "stamped_at"),
+    (lambda s: s.update(detached="yes"), "detached"),
+    (lambda s: s.pop("source_tree_state"), "missing or malformed"),
+    (lambda s: s.update(format="other"), "not a build stamp"),
+])
+def test_malformed_build_stamp_establishes_no_identity(snapshot, change, fragment):
+    eff, ident = snapshot()
+    st = stamp()
+    change(st)
+    e = run(eff, ident, stamp=st)["elements"]
+    if fragment is None:
+        assert not build_info.problems(st)
+        assert e["repository_tag"]["status"] == "NOT_APPLICABLE"
+        return
+    assert any(fragment in p for p in build_info.problems(st)), build_info.problems(st)
+    for k in ("repository_commit", "repository_tag", "source_tree_state"):
+        assert e[k]["status"] == "NOT_ESTABLISHED" and e[k]["value"] == "" and "malformed" in e[k]["detail"]
+
+
+def test_malformed_installed_stamp_is_reported(tmp_path):
+    p = tmp_path / build_info.STAMP_FILE
+    bad = stamp(commit="zz")
+    p.write_text(json.dumps(bad))
+    errors: list[str] = []
+    assert build_info.load(p, errors) is None and errors
+    assert build_info.load(tmp_path / "absent.json", errors := []) is None and errors == []
+
+
+def test_every_captured_repository_state_is_a_well_formed_stamp(repo, tmp_path):
+    states = [build_info.capture(repo / "pkg")]                                    # clean, untagged
+    git(repo, "tag", "v-e1")
+    states.append(build_info.capture(repo / "pkg"))                               # clean, tagged
+    (repo / "pkg" / "new.txt").write_text("x")
+    states.append(build_info.capture(repo / "pkg"))                               # modified
+    git(repo, "checkout", "-q", "--detach")
+    states.append(build_info.capture(repo / "pkg"))                               # detached
+    states.append(build_info.capture(repo / "pkg", git="/nonexistent/git"))       # missing git
+    states.append(build_info.capture(tmp_path / "nowhere"))                       # not a repository
+    clone = tmp_path / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{repo}", str(clone)], check=True,
+                   capture_output=True)
+    states.append(build_info.capture(clone))                                       # shallow
+    for s in states:
+        assert build_info.problems(s) == [], (s, build_info.problems(s))
+    assert [s["source_tree_state"]["value"] for s in states[:3]] == ["clean", "clean", "modified"]

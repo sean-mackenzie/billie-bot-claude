@@ -1,8 +1,13 @@
 """Runtime identity publication (IF-ROS-26; SW §30.5; issue #98).
 
-Resolves the configuration first (resolve_for_launch, the common input contract) and then starts
-host_monitor bound to exactly that snapshot: the effective directory and the configuration identity
-overlay of the same resolution. If resolution fails, no node starts.
+Resolves the configuration first (resolve_for_launch_with_snapshot, the common input contract) and then
+starts host_monitor bound to exactly that snapshot: the effective directory, the configuration
+identity overlay of the same resolution, and the identity of the complete snapshot (status included)
+computed from this launch's in-memory resolution and passed inline. If resolution fails, no node
+starts.
+
+Under the non-physical execution contract (environment variable BILLIEBOT_NON_PHYSICAL set, as the E2
+harness does) data_source PHYSICAL is refused before anything is resolved.
 
     ros2 launch billiebot_common runtime_identity.launch.py host_id:=jetson data_source:=PHYSICAL ...
 
@@ -16,8 +21,10 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction, Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-from billiebot_common.config.launch_support import INPUT_OPTIONS, parameter_files, resolve_for_launch
-from billiebot_common.runtime_identity.collector import DATA_SOURCES, HOST_RE
+import os
+
+from billiebot_common.config.launch_support import INPUT_OPTIONS, parameter_files, resolve_for_launch_with_snapshot
+from billiebot_common.runtime_identity.collector import DATA_SOURCES, HOST_RE, NON_PHYSICAL_ENV
 
 NODE_ARGS = ("host_id", "data_source", "deployment_profile", "detector_model_file", "acoustic_model_file",
              "acoustic_class_map_file", "artifact_file")
@@ -29,8 +36,12 @@ def _setup(context):
         raise RuntimeError("launch argument host_id must be given explicitly (1-64 characters [A-Za-z0-9_.-])")
     if args["data_source"] not in DATA_SOURCES:
         raise RuntimeError(f"launch argument data_source must be given explicitly as one of {DATA_SOURCES}")
-    effective = resolve_for_launch(**{n: LaunchConfiguration(n).perform(context) for n in INPUT_OPTIONS})
-    params = parameter_files(effective, "host_monitor") + [{**args, "effective_dir": str(effective)}]
+    if args["data_source"] == "PHYSICAL" and os.environ.get(NON_PHYSICAL_ENV):
+        raise RuntimeError(f"data_source PHYSICAL refused under the non-physical execution contract ({NON_PHYSICAL_ENV})")
+    effective, snapshot = resolve_for_launch_with_snapshot(
+        **{n: LaunchConfiguration(n).perform(context) for n in INPUT_OPTIONS})
+    params = parameter_files(effective, "host_monitor") + [
+        {**args, "effective_dir": str(effective), "snapshot_identity": snapshot}]
     return [Node(package="billiebot_common", executable="host_monitor", name="host_monitor", output="screen",
                  parameters=params, on_exit=Shutdown(reason="host_monitor exited"))]
 
