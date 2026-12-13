@@ -1,0 +1,16 @@
+# Motor Nano link faults for driver tests (INC-3): one late, one missing and one corrupted reply,
+# then a torn encoder read and a reset during operation. Synthetic; data source MOCK.
+scenario_id: motor_nano-link-faults
+device: motor_nano
+seed: 42
+synthetic: true
+description: Reply timing, reply integrity, torn 32-bit read and device reset, in that order.
+config:
+  boot_silent_ms: 1000
+faults:
+  - {fault: late_reply, trigger: {at_command: 3}, clear: {count: 1}, params: {delay_ms: 300}}
+  - {fault: no_reply, trigger: {at_command: 5}, clear: {count: 1}}
+  - {fault: corrupted_reply, trigger: {at_command: 7}, clear: {count: 1}, params: {mode: bitflip}}
+  - {fault: torn_encoder_count, trigger: {at_command: 9}, clear: {count: 1},
+     params: {wheel: left, preset: 65535, step: 1, split_bytes: 2}}
+  - {fault: reset, trigger: {at_command: 12}}

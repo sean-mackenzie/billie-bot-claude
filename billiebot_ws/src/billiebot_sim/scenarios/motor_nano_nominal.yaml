@@ -1,0 +1,9 @@
+# Fault-free Motor Nano. Synthetic test equipment (data source MOCK); not a model of the robot.
+scenario_id: motor_nano-nominal
+device: motor_nano
+seed: 0
+synthetic: true
+description: RevB firmware model with the synthetic wheel model and the SYNTHETIC 1000 ms boot interval.
+config:
+  boot_silent_ms: 1000
+  reset_on_open: always
