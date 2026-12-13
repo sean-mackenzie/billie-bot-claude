@@ -1,0 +1,128 @@
+"""E2 mocked-integration tier: fixtures (SW §31.2 E2; ICP §8.4; issue #104).
+
+Run inside the development container with the workspace built and sourced, and NO network:
+
+    docker run --rm --network none -v "$PWD":/repo:ro -v "$OUT":/out \
+      -e BILLIEBOT_CONFIG_ROOT=/repo -e E2_OUTPUT_DIR=/out -e PYTHONDONTWRITEBYTECODE=1 billiebot-dev:latest \
+      bash -c 'source /opt/ros/humble/setup.bash && source <install>/setup.bash && \
+               python3 -m pytest -p no:anyio -p no:cacheprovider --junit-xml=/out/junit-e2.xml \
+               /repo/billiebot_ws/src/billiebot_tests/e2'
+
+The session refuses to start unless the environment is non-physical (environment.py). Each test
+gets: its own run directory (under $E2_OUTPUT_DIR/runs when set, so that raw evidence is kept),
+a unique ROS domain, loopback-only DDS, HOME and ROS_LOG_DIR inside the run directory, a process
+group that is stopped (SIGTERM, then SIGKILL) after the test whether it passed or failed, and
+evidence properties written into the JUnit report (environment E2, data source MOCK, scenario and
+configuration identity, raw reference).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+import pytest
+
+from billiebot_tests.e2_harness import environment
+from billiebot_tests.e2_harness.processes import ProcessGroup
+from billiebot_tests.e2_harness.ros import DomainLease, Graph, ros_env
+
+NO_CONFIGURATION = "NOT_APPLICABLE: this test resolves no configuration"
+
+
+def _output_dir() -> Path | None:
+    v = os.environ.get("E2_OUTPUT_DIR")
+    return Path(v) if v else None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def non_physical_environment():
+    before = environment.require_non_physical()
+    out = _output_dir()
+    if out is not None:
+        (out / "runs").mkdir(parents=True, exist_ok=True)
+        (out / "e2-environment.json").write_text(json.dumps(
+            {"checks": before, "platform": environment.platform_identity(),
+             "run_id": os.environ.get("E2_RUN_ID", "")}, indent=2, sort_keys=True))
+    yield before
+    assert environment.record_store_files() == [], "files appeared in the operational data directory during E2"
+
+
+@pytest.fixture
+def run_dir(request, tmp_path) -> Path:
+    out = _output_dir()
+    if out is None:
+        return tmp_path
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", request.node.nodeid.split("/")[-1])[:120]
+    d = out / "runs" / name
+    d.mkdir(mode=0o700)
+    return d
+
+
+@pytest.fixture
+def domain():
+    lease = DomainLease()
+    yield lease.domain
+    lease.release()
+
+
+@pytest.fixture
+def env(run_dir, domain) -> dict[str, str]:
+    return ros_env(dict(os.environ), run_dir, domain)
+
+
+class Evidence:
+    def __init__(self, record_property, run_dir: Path):
+        self._rp, self.run_dir = record_property, run_dir
+        self.props: dict[str, str] = {}
+        self.set(environment="E2", data_source=environment.DATA_SOURCE, configuration_identity=NO_CONFIGURATION,
+                 raw_ref=self._ref(run_dir))
+
+    @staticmethod
+    def _ref(p: Path) -> str:
+        out = _output_dir()
+        try:
+            return str(Path(p).relative_to(out)) if out else str(p)
+        except ValueError:
+            return str(p)
+
+    def set(self, **kw) -> None:
+        self.props.update({k: str(v) for k, v in kw.items()})
+
+    def scenario(self, sim) -> None:
+        sc = sim.scenario
+        prev = self.props.get("scenario_id")
+        ids = sc["scenario_id"] if not prev else f"{prev};{sc['scenario_id']}"
+        shas = sc["scenario_sha256"] if not prev else f"{self.props['scenario_sha256']};{sc['scenario_sha256']}"
+        self.set(scenario_id=ids, scenario_sha256=shas, scenario_seed=sc["seed"])
+
+    def flush(self) -> None:
+        for k, v in sorted(self.props.items()):
+            self._rp(k, v)
+        (self.run_dir / "evidence.json").write_text(json.dumps(self.props, indent=2, sort_keys=True))
+
+
+@pytest.fixture
+def evidence(record_property, run_dir):
+    ev = Evidence(record_property, run_dir)
+    yield ev
+    ev.flush()
+
+
+@pytest.fixture
+def procs(run_dir, env):
+    group = ProcessGroup(run_dir, env)
+    yield group
+    report = group.close()
+    (run_dir / "cleanup.json").write_text(json.dumps(report, indent=2))
+    for p in group.processes:
+        assert not p.alive(), f"process {p.name} survived cleanup"
+
+
+@pytest.fixture
+def graph(domain):
+    g = Graph(domain)
+    yield g
+    g.close()

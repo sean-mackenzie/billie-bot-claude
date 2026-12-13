@@ -3,13 +3,23 @@
 <package format="3">
   <name>billiebot_tests</name>
   <version>0.1.0</version>
-  <description>Integration and acceptance tests for BillieBot</description>
+  <description>
+    Integration and acceptance tests for BillieBot. INC-2: the E2 mocked-integration harness
+    (billiebot_tests.e2_harness) and tier (e2/), run against device simulators and real ROS
+    processes in a non-physical environment (SW §31.2, §31.3). The legacy mock-stack script is kept.
+  </description>
   <maintainer email="billie@todo.todo">billie</maintainer>
   <license>MIT</license>
 
 
   <depend>rclpy</depend>
   <depend>billiebot_interfaces</depend>
+  <exec_depend>billiebot_sim</exec_depend>
+  <exec_depend>billiebot_common</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
   <test_depend>ament_copyright</test_depend>
