@@ -128,10 +128,12 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         # Distinct stage: its own JUnit file and output directory; a failure fails the job. No
         # --privileged, no --device, --network none, the runner's own (non-root) user; the harness
-        # refuses to run in an environment that is not non-physical.
+        # refuses to run in an environment that is not non-physical. BILLIEBOT_NON_PHYSICAL: the
+        # non-physical execution contract (runtime identity refuses PHYSICAL; the harness also
+        # imposes it on every subprocess).
         run: |
           docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "$GITHUB_WORKSPACE:/repo:ro" -v "$EVID/e2:/out" \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -v "$EVID/e2:/out" -e BILLIEBOT_NON_PHYSICAL=1 \
             -e BILLIEBOT_CONFIG_ROOT=/repo -e E2_OUTPUT_DIR=/out -e E2_RUN_ID -e E2_EXPECT_BUILD_COMMIT="$GITHUB_SHA" \
             -e PYTHONDONTWRITEBYTECODE=1 billiebot-dev:ci bash -c '
             source /opt/ros/humble/setup.bash
@@ -156,17 +158,17 @@ jobs:
           cat "$EVID/ros-test-summary.md" >> "$GITHUB_STEP_SUMMARY"
           exit $rc
 
-      - name: Per-SVO evidence report (fails on missing, skipped, failed, stale or unidentified evidence)
+      - name: Per-SVO evidence report (fails on missing, skipped, failed, stale, unidentified or inconsistent evidence)
         if: ${{ !cancelled() }}
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           rc=0
           python tools/ci/svo_report.py --repo . --e1-build billiebot_ws/build --e1-junit "$EVID/junit-ci-tools.xml" \
-            --e2-junit "$EVID/e2/junit-e2.xml" --e2-environment "$EVID/e2/e2-environment.json" \
+            --e2-junit "$EVID/e2/junit-e2.xml" --e2-output-dir "$EVID/e2" --e2-environment "$EVID/e2/e2-environment.json" \
             --image-identity "$EVID/image-identity.json" --configuration-identity "$EVID/configuration-identity.json" \
             --build-stamp "$EVID/build-stamp.json" --run-id "$E2_RUN_ID" --not-before "$RUN_START_UTC" \
-            --require-build-commit --json "$EVID/svo-evidence.json" --markdown "$EVID/svo-evidence.md" \
+            --require-build-commit --require-ci-identity --json "$EVID/svo-evidence.json" --markdown "$EVID/svo-evidence.md" \
             --inventory-markdown "$EVID/svo-inventory.md" || rc=$?
           cat "$EVID/svo-evidence.md" >> "$GITHUB_STEP_SUMMARY"
           exit $rc
