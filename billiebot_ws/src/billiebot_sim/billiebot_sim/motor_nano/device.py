@@ -17,7 +17,10 @@ Faults (SW §31.4), selected and scheduled by faults.FaultSchedule:
                           recorded TEST_PRESET to place the count at a byte boundary)
   reset                   reset during operation (one-shot unless a clear is given); boot_silent_ms override
   wrong_role              the port is a Sensor Nano: it resets, then streams Sensor Nano records at 115200 baud
-                          and ignores input; a client at 57600 receives noise
+                          and ignores input; a client at 57600 receives noise. A persistent device
+                          substitution: another device is on the port, and nothing in either firmware turns
+                          it back into a Motor Nano, so the fault accepts no clear (scenario validation
+                          refuses one) and the event history never reports a recovery
   reversed_feedback_sign  wheel left|right|both: encoder counts run opposite to the drive, so the firmware
                           PID is in positive feedback and saturates at MAX_PWM (runaway)
 """
@@ -50,6 +53,9 @@ class MotorNanoDevice(SimDevice):
         "reversed_feedback_sign": {"wheel"},
     }
     one_shot = frozenset({"reset"})
+    fault_triggers = ("at_us", "at_command", "at_frame")
+    # State faults are only queried, never applied: a count could not clear them.
+    fault_clears = {"reversed_feedback_sign": ("duration_us",), "wrong_role": ()}
 
     def __init__(self, config: dict[str, Any] | None = None, faults: list[dict[str, Any]] | None = None,
                  seed: int = 0):
@@ -90,8 +96,8 @@ class MotorNanoDevice(SimDevice):
 
     # ---------------------------------------------------------------------- device hooks
     def _fault_hooks(self) -> None:
-        if self.faults.apply("reset") is not None:
-            spec = next(s for s in self.faults.specs if s.fault == "reset" and s.applied)
+        spec = self.faults.apply("reset")  # the specification applied now, with its own parameters
+        if spec is not None:
             saved = self.boot_silent_us
             if "boot_silent_ms" in spec.params:
                 self.boot_silent_us = int(spec.params["boot_silent_ms"]) * 1000

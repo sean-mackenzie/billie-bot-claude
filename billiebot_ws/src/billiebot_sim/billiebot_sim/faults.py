@@ -12,7 +12,13 @@ schedule replays identically:
             duration_us  this long after activation
             (none)       stays active
 
-Activation and clearing are recorded in the device's event log with the fault's parameters.
+Each device declares which triggers it counts and which clears each of its faults supports
+(`triggers`, `clears`). Anything else is refused when the schedule is built, never accepted and then
+silently ignored: a state fault that the device only queries (never applies) cannot clear by
+`count`, and a persistent fault (a substituted device) supports no clear at all.
+
+Activation and clearing are recorded in the device's event log with the fault's parameters; a fault
+is cleared once.
 """
 
 from __future__ import annotations
@@ -42,7 +48,8 @@ class FaultSpec:
     applied: int = 0
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any], allowed: dict[str, set[str]]) -> "FaultSpec":
+    def from_dict(cls, d: dict[str, Any], allowed: dict[str, set[str]], triggers: tuple[str, ...] = TRIGGERS,
+                  clears: dict[str, tuple[str, ...]] | None = None) -> "FaultSpec":
         if not isinstance(d, dict):
             raise FaultError(f"fault entry must be a mapping, got {type(d).__name__}")
         unknown = set(d) - {"fault", "trigger", "clear", "params"}
@@ -54,9 +61,16 @@ class FaultSpec:
         trig = d.get("trigger")
         if not isinstance(trig, dict) or len(trig) != 1 or next(iter(trig)) not in TRIGGERS:
             raise FaultError(f"fault {name}: trigger must be exactly one of {TRIGGERS}")
+        if next(iter(trig)) not in triggers:
+            raise FaultError(f"fault {name}: trigger {next(iter(trig))} is not counted by this device; "
+                             f"supported: {triggers}")
         clear = d.get("clear") or {}
         if not isinstance(clear, dict) or len(clear) > 1 or (clear and next(iter(clear)) not in CLEARS):
             raise FaultError(f"fault {name}: clear must be at most one of {CLEARS}")
+        supported = (clears or {}).get(name, CLEARS)
+        if clear and next(iter(clear)) not in supported:
+            raise FaultError(f"fault {name}: clear {next(iter(clear))} is not supported for this fault; "
+                             + (f"supported: {supported}" if supported else "it is persistent (no clear)"))
         for k, v in {**trig, **clear}.items():
             if not isinstance(v, int) or isinstance(v, bool) or v < 0:
                 raise FaultError(f"fault {name}: {k} must be a non-negative integer")
@@ -75,10 +89,11 @@ class FaultSchedule:
     """The fault state of one device. `allowed` maps fault names to their permitted parameters."""
 
     def __init__(self, specs: list[dict[str, Any]], allowed: dict[str, set[str]], log: EventLog,
-                 one_shot: frozenset[str] = frozenset()):
+                 one_shot: frozenset[str] = frozenset(), triggers: tuple[str, ...] = TRIGGERS,
+                 clears: dict[str, tuple[str, ...]] | None = None):
         self.allowed = allowed
         self.log = log
-        self.specs = [FaultSpec.from_dict(s, allowed) for s in specs]
+        self.specs = [FaultSpec.from_dict(s, allowed, triggers, clears) for s in specs]
         for s in self.specs:  # an event fault (a reset) happens once unless its clear says otherwise
             if s.fault in one_shot and not s.clear:
                 s.clear = {"count": 1}
@@ -111,6 +126,11 @@ class FaultSchedule:
         if "count" in s.clear and s.applied >= s.clear["count"]:
             self._clear(s, "count")
         return s
+
+    def clear(self, s: FaultSpec, why: str) -> None:
+        """Clear an active fault (a device-side recovery); a fault already cleared stays as it is."""
+        if s.state == ACTIVE:
+            self._clear(s, why)
 
     def _clear(self, s: FaultSpec, why: str) -> None:
         s.state = CLEARED

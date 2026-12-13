@@ -57,7 +57,13 @@ exactly what is reproduced; the main points:
 
 Faults are declared in a scenario and scheduled by an explicit trigger (`at_us`, `at_command`,
 `at_frame`, `at_record`) with an optional clear (`count`, `duration_us`). Each activation,
-application and clear is recorded with the simulation time. Random choices (which byte to corrupt)
+application and clear is recorded with the simulation time. A device accepts only the triggers it
+counts (Motor Nano: `at_us`, `at_command`, `at_frame`; Sensor Nano: `at_us`, `at_record`) and only the
+clears that a fault supports; anything else is refused when the scenario loads, never ignored.
+`count` clears faults applied per event (replies, frames, records); a state fault clears only by
+`duration_us`. `wrong_role` is a persistent device substitution (another device answers on the
+port) and has no clear. Fault time is the simulation clock, also for records stamped ahead of it.
+A reset fault's boot duration is the one of the specification applied at that reset. Random choices (which byte to corrupt)
 use the scenario seed only, so a scenario replays identically.
 
 | Device | Faults |

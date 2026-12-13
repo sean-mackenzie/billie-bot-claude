@@ -39,6 +39,8 @@ class SimDevice:
     baud = 0
     fault_params: dict[str, set[str]] = {}
     one_shot: frozenset[str] = frozenset()
+    fault_triggers: tuple[str, ...] = ("at_us",)        # triggers this device counts (faults.TRIGGERS)
+    fault_clears: dict[str, tuple[str, ...]] = {}      # per fault, when not both of faults.CLEARS
 
     def __init__(self, config: dict[str, Any] | None = None, faults: list[dict[str, Any]] | None = None,
                  seed: int = 0, start_us: int = 0):
@@ -52,7 +54,8 @@ class SimDevice:
         self.boot_silent_us = int(cfg.pop("boot_silent_ms", SYNTHETIC_BOOT_SILENT_MS)) * 1000
         self.pace = bool(cfg.pop("pace_output", True))
         self.config = cfg
-        self.faults = FaultSchedule(faults or [], self.fault_params, self.log, self.one_shot)
+        self.faults = FaultSchedule(faults or [], self.fault_params, self.log, self.one_shot,
+                                    self.fault_triggers, self.fault_clears)
         self.connected = True
         self.client_baud: int | None = None
         self._dtr_dropped = True

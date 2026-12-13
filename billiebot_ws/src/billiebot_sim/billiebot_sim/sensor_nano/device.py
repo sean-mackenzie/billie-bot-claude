@@ -93,6 +93,11 @@ class SensorNanoDevice(SimDevice):
         "frozen_value": {"records"},
     }
     one_shot = frozenset({"reset"})
+    fault_triggers = ("at_us", "at_record")
+    # State faults are only queried, never applied: a count could not clear them. reinit_pause ends by
+    # re-initialization (recovers: true) or after a duration.
+    fault_clears = {"rate_change": ("duration_us",), "crc_self_check_failure": ("duration_us",),
+                    "frozen_value": ("duration_us",), "reinit_pause": ("duration_us",)}
 
     def __init__(self, config: dict[str, Any] | None = None, faults: list[dict[str, Any]] | None = None,
                  seed: int = 0):
@@ -129,12 +134,12 @@ class SensorNanoDevice(SimDevice):
         recovers = bool(f.params.get("recovers", True))
         if recovers:
             self.faults.apply("reinit_pause")
-            self.faults._clear(f, "recovered by re-initialization")
+            self.faults.clear(f, "recovered by re-initialization")
         return recovers and self.fw.bno_present
 
     def _fault_hooks(self) -> None:
-        if self.faults.apply("reset") is not None:
-            spec = next(s for s in self.faults.specs if s.fault == "reset" and s.applied)
+        spec = self.faults.apply("reset")  # the specification applied now, with its own parameters
+        if spec is not None:
             saved = self.boot_silent_us
             if "boot_silent_ms" in spec.params:
                 self.boot_silent_us = int(spec.params["boot_silent_ms"]) * 1000
@@ -166,7 +171,9 @@ class SensorNanoDevice(SimDevice):
             self._send(data, t_us)
             return
         self.records_formed += 1
-        self.faults.update(t_us, **self._counters())
+        # Time triggers follow the simulation clock, never a record's own time stamp: the records of
+        # setup() are formed at application start with time stamps up to 900 ms ahead (INC2-F04).
+        self.faults.update(self.clock.now_us(), **self._counters())
         seq = int(data.split(b",", 2)[1])
         if self.faults.apply("sequence_gap") is not None:
             self.log.add("RECORD_LOST_IN_TRANSPORT", record=kind, seq=seq)
