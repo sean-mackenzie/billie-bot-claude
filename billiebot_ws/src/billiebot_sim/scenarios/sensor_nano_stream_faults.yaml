@@ -1,0 +1,14 @@
+# Sensor Nano stream faults: CRC error and transport loss (seq consumed), firmware sample failures
+# (no seq consumed), then a reset. Synthetic; data source MOCK.
+scenario_id: sensor_nano-stream-faults
+device: sensor_nano
+seed: 7
+synthetic: true
+description: Distinguishes transport loss from firmware sample failure, then restarts the stream.
+config:
+  boot_silent_ms: 1000
+faults:
+  - {fault: crc_error, trigger: {at_record: 30}, clear: {count: 1}}
+  - {fault: sequence_gap, trigger: {at_record: 60}, clear: {count: 1}}
+  - {fault: imu_read_failure, trigger: {at_record: 90}, clear: {count: 3}}
+  - {fault: reset, trigger: {at_us: 6000000}}

@@ -1,0 +1,91 @@
+# billiebot_tests
+
+Integration tests of BillieBot.
+
+| Content | Tier | How it runs |
+|---|---|---|
+| `test/` | E1 | `colcon test` (interface import checks) |
+| `e2/`, `billiebot_tests/e2_harness/` | E2 mocked integration (SW §31.2; ICP INC-2; issue #104) | separate stage, below; never collected by `colcon test` |
+| `scripts/run_all_mock_tests.sh` | legacy full-stack mock check (pre-V2) | kept as it was; not part of E1 or E2 |
+
+## E2 mocked-integration tier
+
+E2 runs the device simulators of `billiebot_sim` on Linux PTYs and real ROS processes (for now:
+`host_monitor` publishing IF-ROS-26) in an isolated environment. Every result is labelled
+environment **E2** and data source **MOCK**; none establishes physical behaviour, serial timing on
+the targets, or anything about a production driver (drivers are INC-3).
+
+The harness (`billiebot_tests.e2_harness`) provides:
+
+- `environment`: the session refuses to start unless the process is unprivileged, sees no serial
+  device, has loopback as its only network path (no non-loopback interface up, no IPv4 or IPv6 route
+  outside `lo`; anything unreadable fails closed), no BillieBot or local udev rule, and no file in
+  the operational data directory (checked again at the end);
+- non-physical execution contract: the session and every subprocess (`processes`, `ros`) run with
+  `BILLIEBOT_NON_PHYSICAL=1`, which a test cannot remove, and without the operational environment
+  defaults (`BILLIEBOT_SITE_CONFIG`, `BILLIEBOT_CALIBRATION_OVERRIDE`, `BILLIEBOT_HOST_ROLE`,
+  `BILLIEBOT_RUNTIME_DIR`); runtime identity refuses `PHYSICAL` under it;
+- non-operational inputs: every E2 configuration resolution states each operational input absent
+  (`NON_OPERATIONAL_INPUTS`: `--accepted none --override none --site none --pqr none
+  --firmware-identity none`), so a calibration or qualification record in its standard repository
+  location can never reach an E2 result;
+- `processes`: every process in its own session with logs in the run directory; stop by SIGTERM
+  (SIGINT for `ros2 launch`) then SIGKILL; deadlines; cleanup whether the test passed or failed;
+- `simulators`: simulators started in fresh directories, endpoints validated fail-closed
+  (`billiebot_sim.isolation`), a termios client that opens only a validated endpoint;
+- `ros`: a unique ROS domain per test (60-99, locked), `ROS_LOCALHOST_ONLY=1`, HOME and ROS logs in
+  the run directory, an in-process probe on the same domain; IF-ROS-26 probes subscribe with
+  `IF_ROS_26_SUBSCRIBER` (OD-INC2-01);
+- evidence: each test records environment, data source (observed from its subjects, never
+  relabelled), configuration identity (`host=sha;...` for several hosts, or why none), scenario
+  identity, the run id and the raw run directory as JUnit properties and in `evidence.json`. The
+  per-SVO report checks every E2 result against that raw evidence (see `tools/ci/svo_report.py`).
+  `runtime_identity_artifacts` declares the runtime identities the test observed (`host=artifact`
+  pairs, recorded by `evidence.identity(artifact, path)`), or why none was published
+  (`NONE: <reason>` for a negative-publication test, set by `evidence.no_identity`; otherwise
+  `NOT_APPLICABLE: ...`). The report requires exactly the declared artifacts: each present, well
+  formed, naming its host and data source and the configuration identity declared for that host;
+  none undeclared; no host twice. Several hosts need `host=sha;...` configuration identities.
+
+`test/test_e2_harness_checks.py` (E1) tests the preflight and the contract on synthetic system
+trees.
+
+It depends on no bring-up package and no device SDK, and launches no legacy mock stack.
+
+### Running E1 and E2 locally (development container)
+
+```bash
+# build once (outputs outside the checkout are fine too: --build-base/--install-base)
+docker run --rm -v "$PWD":/repo -w /repo/billiebot_ws billiebot-dev:latest \
+  bash -c 'source /opt/ros/humble/setup.bash && colcon build'
+
+# E1: every package's unit and interface tests
+docker run --rm -v "$PWD":/repo -e BILLIEBOT_CONFIG_ROOT=/repo -w /repo/billiebot_ws billiebot-dev:latest \
+  bash -c 'source /opt/ros/humble/setup.bash && source install/setup.bash && colcon test && colcon test-result --verbose'
+
+# E2: read-only checkout, no network, non-root, fresh output directory
+mkdir -p /tmp/e2-out
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e BILLIEBOT_NON_PHYSICAL=1 \
+  -v "$PWD":/repo:ro -v /tmp/e2-out:/out -e BILLIEBOT_CONFIG_ROOT=/repo -e E2_OUTPUT_DIR=/out \
+  -e PYTHONDONTWRITEBYTECODE=1 billiebot-dev:latest bash -c '
+    source /opt/ros/humble/setup.bash && source /repo/billiebot_ws/install/setup.bash && cd /tmp &&
+    python3 -m pytest -p no:anyio -p no:cacheprovider -o junit_family=xunit1 \
+      --junit-xml=/out/junit-e2.xml /repo/billiebot_ws/src/billiebot_tests/e2'
+
+# per-SVO evidence report over both tiers (host Python with PyYAML)
+python3 tools/ci/svo_report.py --repo . --e1-build billiebot_ws/build --e2-junit /tmp/e2-out/junit-e2.xml \
+  --e2-output-dir /tmp/e2-out --e2-environment /tmp/e2-out/e2-environment.json \
+  --build-stamp billiebot_ws/install/billiebot_common/lib/python3.10/site-packages/billiebot_common/runtime_identity/_build_stamp.json \
+  --json /tmp/svo.json --markdown /tmp/svo.md
+```
+
+The E2 stage of CI (`.github/workflows/ros-workspace.yml`, job `ros-build-test`) runs the same
+command; its failure fails the job. CI runs the report with `--require-ci-identity` (image, build
+stamp and repository configuration identity must be present and well formed).
+
+The evidence map (`tools/ci/svo_evidence_map.yaml`, format 2) declares, per objective, the
+environments its claim requires (`required_environments`) and those whose evidence is physical or
+downstream (`outstanding_environments`); every listed case must be present (parametrized cases are
+listed one by one); a test selected twice counts once; supporting evidence never counts. The report
+lists package totals separately from the tests used for each objective. CI keeps E1 and E2 results in separate files and evidence
+outside the checkout, and uploads it even when tests fail.

@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>billiebot_sim</name>
+  <version>0.1.0</version>
+  <description>
+    BillieBot V2 simulation package (SW §10.3, §31.4; issue #102). Development and CI test
+    equipment only, outside the operational-node architecture: Motor Nano (RevB) and Sensor Nano
+    device simulators with fault injection, Linux pseudoterminal transport for E2, deterministic
+    scenario and fault control, and the synthetic-observation boundary. It reproduces the documented
+    firmware behaviour only; it says nothing about motors, sensors or physical serial timing.
+    Pure Python (standard library and PyYAML); no ROS dependency at run time.
+  </description>
+  <maintainer email="billie@todo.todo">billie</maintainer>
+  <license>MIT</license>
+
+  <exec_depend>python3-yaml</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

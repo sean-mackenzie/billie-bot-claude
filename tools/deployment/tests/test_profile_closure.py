@@ -1,5 +1,5 @@
 """Tests for the deployment-profile groundwork (T08). Closure counts were cross-checked against
-`colcon list --packages-up-to` in billiebot-dev (2026-12-01)."""
+`colcon list --packages-up-to` in billiebot-dev (2026-12-01; ci_simulation again 2026-12-12, INC-2)."""
 
 from __future__ import annotations
 
@@ -38,7 +38,9 @@ def test_closure_matches_colcon_reference() -> None:
         "jetson_operational": 9,  # colcon list --packages-up-to <roots> | wc -l
         "pi_operational": 9,
         "pi_commissioning": 10,
-        "ci_simulation": 3,
+        # 5 since INC-2 (#104): billiebot_tests declares its E2 run-time dependencies billiebot_sim and
+        # billiebot_common (SW Table 30-1: the mocked-integration closure contains tests, sim, common, ...)
+        "ci_simulation": 5,
     }
     for name, expected in cases.items():
         inner, _ = pc.closure(PKGS, CFG["profiles"][name]["runtime_roots"])

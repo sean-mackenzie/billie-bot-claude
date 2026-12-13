@@ -1,0 +1,8 @@
+# Fault-free Sensor Nano. Synthetic sources (raw ADC counts, fixed IMU motion); data source MOCK.
+scenario_id: sensor_nano-nominal
+device: sensor_nano
+seed: 0
+synthetic: true
+description: Firmware schedule I 50 Hz, M 10 Hz, B 5 Hz, P 2 Hz, S 1 Hz with synthetic values.
+config:
+  boot_silent_ms: 1000

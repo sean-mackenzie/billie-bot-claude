@@ -69,3 +69,35 @@ def test_configuration_identity_is_bound_when_given(ws, tmp_path):
     assert rtr.main(['--workspace', str(ws), '--json', str(out), '--configuration-identity', str(ident)]) == 0
     ci = json.loads(out.read_text())['configuration_identity']
     assert ci['configuration_sha256'] == 'a' * 64 and ci['calibration'] == 'ABSENT'
+
+
+def _ok_ws(ws: Path) -> Path:
+    (ws / 'build' / 'pkg_b').mkdir(parents=True, exist_ok=True)
+    (ws / 'build' / 'pkg_b' / 'pytest.xml').write_text(junit('<testcase classname="c" name="ok"/>'))
+    return ws
+
+
+def test_e2_tier_is_summarized_separately(ws, tmp_path):
+    e2 = tmp_path / 'junit-e2.xml'
+    e2.write_text(junit('<testcase classname="e2.test_x" name="a"/><testcase classname="e2.test_x" name="b"/>'))
+    out = tmp_path / 's.json'
+    assert rtr.main(['--workspace', str(_ok_ws(ws)), '--e2-junit', str(e2), '--json', str(out)]) == 0
+    s = json.loads(out.read_text())
+    assert s['e2']['tests'] == 2 and s['totals']['tests'] == 3  # E1 totals exclude E2
+    assert s['e2']['modules'] == {'e2.test_x': {'tests': 2, 'failures': 0, 'errors': 0, 'skipped': 0}}
+
+
+@pytest.mark.parametrize('content, fragment', [
+    (None, 'no JUnit result file'),
+    ('<testsuites/>', 'no test ran'),
+    ('<testsuites><testcase', 'malformed'),
+    (junit('<testcase classname="e2.t" name="a"><failure/></testcase>'), '1 failures'),
+    (junit('<testcase classname="e2.t" name="a"><skipped/></testcase>'), 'never skipped'),
+])
+def test_e2_problems_fail_the_run(ws, tmp_path, content, fragment):
+    e2 = tmp_path / 'junit-e2.xml'
+    if content is not None:
+        e2.write_text(content)
+    out = tmp_path / 's.json'
+    assert rtr.main(['--workspace', str(_ok_ws(ws)), '--e2-junit', str(e2), '--json', str(out)]) == 1
+    assert any(fragment in p for p in json.loads(out.read_text())['problems'])

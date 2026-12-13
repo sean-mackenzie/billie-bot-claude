@@ -1,0 +1,300 @@
+# Evidence claims: which tests are evidence for which SW §32.4 verification objective (SVO), in which
+# environment, and how much of the objective they cover. Read by tools/ci/svo_report.py.
+#
+# This file declares CLAIMS only. It holds no status, no plan and no work item: dispositions are
+# computed from each run's JUnit results, and the remaining work is in GitHub Issues. A claim is
+# reviewed with the code it points to; changing a scope to `complete` is a review decision.
+#
+#   scope                     complete     the tests cover the objective's acceptance criterion
+#                             partial      the tests cover part of it; `outstanding` says what is missing
+#                             outstanding  no evidence yet; listed so the dependency is visible
+#                                          (its tests, if any, are reported as supporting only)
+#   required_environments     the environments in which this claim needs valid, passing evidence of
+#                             this run. Only E1 and E2 can be produced by CI, and each must be one the
+#                             matrix names for the objective. A `complete` claim requires every matrix
+#                             environment of E1/E2; the others go in outstanding_environments.
+#   outstanding_environments  matrix environments whose evidence is physical or downstream (E3-E7, or a
+#                             tier with no evidence yet); never counted, never required mechanically
+#   tests                     selectors: tier E1 | E2; module = JUnit classname (exact); cases = names.
+#                             EVERY case must match at least one result, or the claim is INCONCLUSIVE and
+#                             the report fails (missing test). A case with "[" names one parametrization
+#                             exactly; without "[" it is an fnmatch pattern that also matches all
+#                             parametrizations of a test. Required parametrized cases are listed
+#                             explicitly. No cases = every test of the module. A test selected twice
+#                             counts once.
+#     supporting: true        evidence that informs without counting (another environment, or not the
+#                             criterion itself); reported, never counted, and may be outside the
+#                             required environments. Counted selectors must be in a required environment.
+#     configuration           (E1) a test that does not record its configuration identity must be
+#                             declared "NOT_APPLICABLE: <reason>"; "recorded" demands the property.
+#                             E2 results always carry it, with their raw evidence.
+format: billiebot.svo_evidence_map/2
+matrix:
+  document: docs/design/BILLIEBOT_V2_SYSTEM_SOFTWARE_DESIGN.md
+  section: "32.4"
+  rows: 228
+
+claims:
+  - svo: SVO-SIM-001
+    issues: [102, 104, 98]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Simulator scenarios, events, endpoint records, observations and the published runtime identity
+      carry data source MOCK; every E2 subprocess runs under the non-physical execution contract, which
+      refuses a PHYSICAL identity, and a non-physical identity never advertises physical authorization.
+    outstanding: >-
+      Persisted records and their source field (record store, INC-7); SIMULATED (Gazebo, E3) and REPLAY
+      (E4) sources in later increments.
+    tests:
+      - {tier: E1, module: billiebot_sim.test.test_scenario_faults_observation,
+         configuration: "NOT_APPLICABLE: simulators follow the committed firmware, not the repository configuration",
+         cases: [test_shipped_scenarios_load_and_are_synthetic, test_scripted_observation_source_and_its_faults]}
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity_message, configuration: recorded,
+         cases: [test_round_trip_serialization]}
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity, configuration: recorded,
+         cases: [test_host_and_data_source_must_be_explicit, test_physical_is_refused_under_the_non_physical_contract,
+                 "test_non_physical_identity_cannot_carry_physical_authorization[MOCK]",
+                 "test_non_physical_identity_cannot_carry_physical_authorization[SIMULATED]",
+                 "test_non_physical_identity_cannot_carry_physical_authorization[REPLAY]"]}
+      - {tier: E2, module: e2.test_e2_isolation,
+         cases: [test_environment_is_non_physical, test_graceful_stop_writes_the_event_history,
+                 test_every_subprocess_runs_under_the_non_physical_contract]}
+      - {tier: E2, module: e2.test_e2_runtime_identity,
+         cases: [test_late_joiner_receives_the_latched_identity, test_physical_identity_is_refused_under_the_non_physical_contract]}
+
+  - svo: SVO-SIM-002
+    issues: [102, 98]
+    scope: partial
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      The launch file added in this increment (runtime_identity.launch.py) declares no mock option and
+      host_monitor has no mock branch; simulators are reached only through a configured serial path.
+    outstanding: >-
+      Inspection of every operational launch file and node as it is created or refactored (drivers
+      INC-3 and later); the legacy mock options leave the operational packages with the host package
+      split (INC-6).
+    tests:
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity, configuration: recorded,
+         cases: [test_runtime_identity_launch_has_no_mock_option]}
+
+  - svo: SVO-SIM-003
+    issues: [102, 104]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Simulator endpoints are validated fail-closed (PTY major, recorded device number, live simulator
+      that demonstrably holds the master - unobservable ownership is refused - rechecked after the
+      open, no aliases, no physical names); E2 runs only with loopback as the sole network path
+      (interfaces and IPv4/IPv6 routes, failing closed), no serial device, no privilege, no BillieBot
+      device rule, no operational data, and under the non-physical execution contract.
+    outstanding: >-
+      The driver's refusal of a physical device path under a non-physical profile (INC-3); profiles and
+      device rules (#97, INC-6). Information: the image holds distribution udev rules (60-serial.rules,
+      60-ros-humble-rplidar-ros.rules), reported in the E2 environment record.
+    tests:
+      - {tier: E1, module: billiebot_sim.test.test_isolation,
+         configuration: "NOT_APPLICABLE: endpoint validation reads no repository configuration"}
+      - {tier: E1, module: billiebot_tests.test.test_e2_harness_checks,
+         configuration: "NOT_APPLICABLE: harness preflight on synthetic system trees"}
+      - {tier: E2, module: e2.test_e2_isolation,
+         cases: [test_environment_is_non_physical, test_live_endpoint_is_accepted_aliases_and_foreign_ptys_are_not,
+                 test_killed_simulator_leaves_a_stale_endpoint_that_is_refused, test_missing_or_invalid_simulator_fails_closed,
+                 test_every_subprocess_runs_under_the_non_physical_contract]}
+
+  - svo: SVO-SIM-004
+    issues: [104]
+    scope: partial
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      E1 and E2 results are produced by separate stages and files and never mixed; every E2 result names
+      its environment, data source, configuration identity, scenario identity, run and raw evidence, and
+      the report validates them against the raw evidence of the run; it refuses unlabelled, mislabelled,
+      stale, foreign or missing results and missing required cases or environments.
+    outstanding: >-
+      Labelling of E3 to E7 evidence and of verification records outside CI (later increments).
+    tests:
+      - {tier: E1, module: tools.ci.tests.test_svo_report,
+         configuration: "NOT_APPLICABLE: report tooling on synthetic JUnit and evidence"}
+      - {tier: E2, module: e2.test_e2_isolation, cases: [test_environment_is_non_physical], supporting: true}
+
+  - svo: SVO-SIM-005
+    issues: [102]
+    scope: complete
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Conformance of both simulators to SW §12.3/§12.4 and the committed firmware, with expected values
+      derived from the firmware source: frame period and first frame, PID arithmetic (C truncation, dead
+      band, saturation), auto-stop, reset state, parser behaviour, record rates, CRC (0x29B1), shared
+      sequence, rollover, re-initialization, reset behaviour, fault activation and clearing; through
+      PTYs in E2.
+    outstanding: >-
+      Comparison with captured device traces (E5, outside this objective's matrix environments); the
+      boot duration is synthetic until SC-02 (#45).
+    tests:
+      - {tier: E1, module: billiebot_sim.test.test_cint, configuration: &firmware "NOT_APPLICABLE: simulators follow the committed firmware, not the repository configuration"}
+      - {tier: E1, module: billiebot_sim.test.test_motor_nano_protocol, configuration: *firmware}
+      - {tier: E1, module: billiebot_sim.test.test_motor_nano_control, configuration: *firmware}
+      - {tier: E1, module: billiebot_sim.test.test_motor_nano_faults, configuration: *firmware}
+      - {tier: E1, module: billiebot_sim.test.test_sensor_nano, configuration: *firmware}
+      - {tier: E1, module: billiebot_sim.test.test_scenario_faults_observation, configuration: *firmware}
+      - {tier: E1, module: billiebot_sim.test.test_fault_control, configuration: *firmware}
+      - {tier: E2, module: e2.test_e2_serial_transport}
+
+  - svo: SVO-SIM-006
+    issues: [104]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E1]
+    statement: >-
+      E2 runs refuse to start with any file in the operational data directory and verify that none
+      appears; no E2 component writes an operational record; operational calibration and qualification
+      records in their standard locations cannot reach an E2 resolution.
+    outstanding: >-
+      The operational store and its rejection of non-physical records, and the separate non-physical
+      database (record store, INC-7), with their E1 evidence.
+    tests:
+      - {tier: E2, module: e2.test_e2_isolation, cases: [test_environment_is_non_physical]}
+      - {tier: E2, module: e2.test_e2_runtime_identity, cases: [test_operational_records_in_standard_locations_cannot_contaminate_e2]}
+
+  - svo: SVO-CFG-004
+    issues: [98]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      Each host's runtime identity reports the configuration identity of the snapshot its launch
+      resolved, bound to the complete snapshot (status included) by a digest the launch passes
+      independently; a mismatched or modified snapshot publishes nothing; two synthetic hosts publish
+      equal shared and distinct host-specific identities on one graph, every host's identity kept.
+    outstanding: >-
+      Detection of a deliberately divergent node and the cross-host comparison (safety supervisor,
+      INC-4); identity reporting by every consumer node (later increments).
+    tests:
+      - {tier: E2, module: e2.test_e2_runtime_identity,
+         cases: ["test_two_synthetic_hosts_on_one_graph[1]", "test_two_synthetic_hosts_on_one_graph[2]",
+                 "test_two_synthetic_hosts_on_one_graph[3]", test_late_joiner_receives_the_latched_identity,
+                 test_mismatched_or_modified_snapshot_publishes_nothing]}
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity, supporting: true, configuration: recorded,
+         cases: [test_a_tampered_snapshot_is_refused, test_snapshot_must_be_the_launch_resolution, test_two_synthetic_hosts,
+                 test_status_modified_without_changing_configuration_hashes_is_refused,
+                 test_snapshot_with_the_same_configuration_identity_but_other_status_is_refused,
+                 test_missing_or_malformed_snapshot_identity_publishes_nothing]}
+
+  - svo: SVO-DEP-003
+    issues: [97]
+    scope: outstanding
+    required_environments: []
+    outstanding_environments: [E1, E2]
+    statement: >-
+      No deployment profile manifest exists; the runtime identity reports the requested profile as not
+      established. Model assets are hashed only from explicitly configured files.
+    outstanding: Profile manifests with versions and hashes (#97, INC-6).
+    tests:
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity, configuration: recorded,
+         cases: [test_default_configuration_identity_artifact, test_model_assets_are_hashed_only_when_explicit]}
+
+  - svo: SVO-DEP-004
+    issues: [98]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E6]
+    statement: >-
+      host_monitor publishes IF-ROS-26 at start-up with Q-LATCHED (depth 1) and subscribers use the
+      IF-ROS-26 subscriber profile (keep last 10, OD-INC2-01); the message carries every element of
+      SW §30.5, a late joiner receives it, every host's identity is kept, and a structured start-up
+      artifact is written.
+    outstanding: >-
+      Recording of the identity in the record store (INC-7); E6 demonstration on the targets.
+    tests:
+      - {tier: E2, module: e2.test_e2_runtime_identity,
+         cases: [test_late_joiner_receives_the_latched_identity, test_if_ros_26_qos_contract,
+                 "test_two_synthetic_hosts_on_one_graph[1]", "test_two_synthetic_hosts_on_one_graph[2]",
+                 "test_two_synthetic_hosts_on_one_graph[3]", test_another_domain_receives_nothing,
+                 "test_identity_is_never_published_without_explicit_host_and_data_source[args0-data_source]",
+                 "test_identity_is_never_published_without_explicit_host_and_data_source[args1-host_id]",
+                 "test_identity_is_never_published_without_explicit_host_and_data_source[args2-data_source]"]}
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity_message, supporting: true, configuration: recorded}
+
+  - svo: SVO-DEP-005
+    issues: [98]
+    scope: complete
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Elements without an authoritative source read NOT_ESTABLISHED with the reason (build stamp
+      absent or malformed, firmware, profile, calibration, models, maps, time); NOT_APPLICABLE only for
+      an untagged commit of a complete clone; an established element always names its source.
+    tests:
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity, configuration: recorded}
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity_message, configuration: recorded}
+      - {tier: E2, module: e2.test_e2_runtime_identity, cases: [test_late_joiner_receives_the_latched_identity]}
+
+  - svo: SVO-DEP-007
+    issues: [98]
+    scope: complete
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      A build from a modified tree publishes source_tree_state = modified, a clean tagged build
+      publishes clean and its tag; the build identity comes from the build stamp, never a runtime
+      checkout, equals the commit built, and a malformed stamp establishes nothing.
+    outstanding: "Deployment from a tag is a deployment-procedure matter (profile manifests, #97, INC-6)."
+    tests:
+      - {tier: E2, module: e2.test_e2_runtime_identity,
+         cases: [test_a_build_from_a_modified_tree_is_flagged_in_the_published_identity,
+                 test_installed_build_identity_is_the_build_stamp]}
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity, supporting: true, configuration: recorded,
+         cases: [test_modified_trees, test_clean_tagged_complete_clone, test_shallow_clone_without_tags_does_not_claim_untagged,
+                 test_detached_head, test_missing_git, test_not_a_repository, test_unborn_head, test_inconsistent_metadata,
+                 test_collection_never_runs_git, test_malformed_build_stamp_establishes_no_identity,
+                 test_malformed_installed_stamp_is_reported, test_every_captured_repository_state_is_a_well_formed_stamp]}
+
+  - svo: SVO-MOB-017
+    issues: [98]
+    scope: complete
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Both Nano firmware identities are reported NOT_ESTABLISHED unless a firmware deployment record
+      is given AND the data source is PHYSICAL outside the non-physical execution contract; never from
+      source, a simulator or a role check; a firmware status altered after resolution is refused.
+    outstanding: The deployment record itself needs VO-01 (matrix).
+    tests:
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity, configuration: recorded,
+         cases: [test_firmware_identity_only_from_a_deployment_record_on_a_physical_host,
+                 test_record_stating_a_device_not_established, test_physical_is_refused_under_the_non_physical_contract,
+                 "test_status_modified_without_changing_configuration_hashes_is_refused[firmware]"]}
+      - {tier: E2, module: e2.test_e2_runtime_identity,
+         cases: [test_late_joiner_receives_the_latched_identity, test_mismatched_or_modified_snapshot_publishes_nothing]}
+
+  - svo: SVO-PER-001
+    issues: [98]
+    scope: outstanding
+    required_environments: []
+    outstanding_environments: [E2, E5]
+    statement: >-
+      The runtime identity hashes an explicitly configured detector model file; no model is configured
+      and no detector status exists yet.
+    outstanding: Detector status with model name, hash, input size and class map (perception, INC-8).
+    tests:
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity, configuration: recorded,
+         cases: [test_model_assets_are_hashed_only_when_explicit]}
+
+  - svo: SVO-PER-016
+    issues: [98]
+    scope: outstanding
+    required_environments: []
+    outstanding_environments: [E1, E4]
+    statement: >-
+      The runtime identity hashes explicitly configured acoustic model and class-map files; no
+      vocalization scoring exists yet.
+    outstanding: Class-set score per window with model identity (acoustic, INC-8); labelled data.
+    tests:
+      - {tier: E1, module: billiebot_common.test.test_runtime_identity, configuration: recorded,
+         cases: [test_model_assets_are_hashed_only_when_explicit]}

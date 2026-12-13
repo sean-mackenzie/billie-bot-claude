@@ -86,6 +86,21 @@ def digest(obj: Any) -> str:
     return hashlib.sha256(canonical(obj)).hexdigest()
 
 
+def snapshot_digest(ident: dict[str, Any]) -> str:
+    """SHA-256 of the COMPLETE resolved snapshot: identity.json as the resolver writes it, identities
+    and status (qualification, firmware deployment record, constraints, gates, warnings) together.
+
+    It is not an identity input and leaves configuration_sha256, shared_sha256, host_sha256 and
+    motion_relevant_sha256 unchanged. The launch computes it from its own in-memory resolution and
+    passes it to the consumer beside the snapshot (launch_support.resolve_for_launch_with_snapshot),
+    so that a snapshot modified or replaced after resolution - status included - is detected. It
+    detects accidental or unauthorized modification of the snapshot; it is not a signature and proves
+    nothing against someone able to replace both the snapshot and the launch's parameters. Site
+    secrets are never part of a snapshot (only their status is), so none is hashed here.
+    """
+    return digest(json.loads(json.dumps(ident, sort_keys=True, ensure_ascii=False)))
+
+
 def build(shared: dict[str, Any], host: dict[str, Any], motion: dict[str, Any]) -> dict[str, Any]:
     shared, host, motion = plain(shared), plain(host), plain(motion)
     shared_sha = digest(shared)

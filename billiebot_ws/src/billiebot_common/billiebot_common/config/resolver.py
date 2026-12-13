@@ -440,6 +440,9 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
         "constraints": {r.cid: r.as_dict() for r in results},
         "qualification": qualification,
         "firmware_identity": "PROVIDED" if inp.firmware_identity else "NOT_ESTABLISHED",
+        # The deployment record itself (schema-validated {source_commit, build} per device, or null),
+        # for the runtime identity (IF-ROS-26). Status only: not an identity input.
+        "firmware_identity_record": inp.firmware_identity,
         "site": (None if site is None else {"secrets": site.secrets_status,
                                             "qualified_for_missions": site.qualified_for_missions}),
         "outputs": {"nav2_overlay": nav_status, "description": "CALIBRATED_FRAMES" if frames else "NOMINAL"},
@@ -780,6 +783,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"shared_sha256          {res.identity['shared_sha256']}")
     print(f"host_sha256            {res.identity['host_sha256']}")
     print(f"motion_relevant_sha256 {res.identity['motion_relevant_sha256']}")
+    print(f"snapshot_sha256        {identity.snapshot_digest(res.identity)} (complete snapshot, status included)")
     print(f"override_active        {st['override_active']} (motion-relevant: {st['motion_relevant_override_active']})")
     q = st["qualification"]
     print(f"qualification          {q['record_status']}; record-level C6 only: manual {q['manual_authorized']}, "
