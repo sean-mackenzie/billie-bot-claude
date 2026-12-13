@@ -25,8 +25,10 @@ Evidence identity checked for each result used:
       pairs for several hosts, or NOT_APPLICABLE with its reason); the run id of this run; a raw
       reference that resolves to a directory INSIDE the E2 output directory whose evidence.json equals
       the JUnit properties; scenario identities and data sources equal to those the simulators
-      recorded there; runtime identity artifacts there agreeing with the data source and, host by
-      host, with the configuration identity.
+      recorded there; runtime identity artifacts exactly as declared by runtime_identity_artifacts
+      (host=path pairs, or NONE / NOT_APPLICABLE with the reason): each declared artifact present,
+      well formed, naming its host and the result's data source, establishing the configuration
+      identity the result declares for that host; no undeclared artifact; no host twice.
   E1  no environment label other than E1; a configuration identity recorded by the test (valid as
       above), or - only where the map's selector declares it - NOT_APPLICABLE with the reason.
 
@@ -66,7 +68,9 @@ DISPOSITIONS = ("PASS", "PARTIAL", "FAIL", "INCONCLUSIVE", "UNVERIFIED")
 TIERS = ("E1", "E2")
 ENVIRONMENTS = tuple(f"E{i}" for i in range(1, 8))
 NON_PHYSICAL = ("MOCK", "SIMULATED", "REPLAY")
-E2_REQUIRED = ("environment", "data_source", "configuration_identity", "raw_ref", "run_id")
+E2_REQUIRED = ("environment", "data_source", "configuration_identity", "raw_ref", "run_id", "runtime_identity_artifacts")
+NO_IDENTITY = ("NONE:", "NOT_APPLICABLE:")           # runtime_identity_artifacts: none published, with the reason
+HOST_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 ROW = re.compile(r"^\|\s*(V2-([A-Z]+)-(\d{3}))\s*\|(.*)$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
@@ -162,20 +166,93 @@ def _json(path: Path) -> Any:
         return None
 
 
-def _raw_artifacts(run: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(simulator scenario records, runtime identity artifacts) found in a run directory (depth <= 2)."""
-    scenarios, identities = [], []
+def _raw_artifacts(run: Path) -> tuple[list[dict[str, Any]], dict[Path, dict[str, Any]]]:
+    """(simulator scenario records found at depth <= 2, runtime identity artifacts found anywhere in the run
+    directory by path). Symbolic links are not followed."""
+    scenarios, identities = [], {}
     for f in sorted(list(run.glob("*.json")) + list(run.glob("*/*.json"))):
         if f.is_symlink():
             continue
         doc = _json(f)
-        if not isinstance(doc, dict):
-            continue
-        if doc.get("format") == RUNTIME_IDENTITY_FORMAT:
-            identities.append(doc)
-        elif isinstance(doc.get("scenario"), dict) and (doc.get("format") == SIM_ENDPOINT_FORMAT or f.name == "summary.json"):
+        if isinstance(doc, dict) and isinstance(doc.get("scenario"), dict) and doc.get("format") != RUNTIME_IDENTITY_FORMAT \
+                and (doc.get("format") == SIM_ENDPOINT_FORMAT or f.name == "summary.json"):
             scenarios.append(doc["scenario"])
+    for f in sorted(run.rglob("*.json")):
+        if f.is_symlink() or not f.is_file():
+            continue
+        doc = _json(f)
+        if isinstance(doc, dict) and doc.get("format") == RUNTIME_IDENTITY_FORMAT:
+            identities[f.resolve()] = doc
     return scenarios, identities
+
+
+def declared_identity_artifacts(value: str) -> tuple[dict[str, str] | None, str | None]:
+    """The runtime identity artifacts an E2 result declares: ({host: path relative to its run directory}, None),
+    ({}, None) for NONE / NOT_APPLICABLE with a reason, or (None, why) when the declaration is malformed."""
+    if value.startswith(NO_IDENTITY):
+        reason = value.split(":", 1)[1].strip()
+        return ({}, None) if reason else (None, "runtime_identity_artifacts: no reason given for publishing none")
+    out: dict[str, str] = {}
+    for part in value.split(";"):
+        host, sep, rel = part.partition("=")
+        rp = Path(rel)
+        if not sep or not HOST_ID.match(host) or not rel or rp.is_absolute() or ".." in rp.parts:
+            return None, f"runtime_identity_artifacts {value[:60]!r} is not host=relative-path pairs or NONE/NOT_APPLICABLE"
+        if host in out:
+            return None, f"runtime_identity_artifacts names host {host} twice"
+        out[host] = rel
+    return out, None
+
+
+def _identity_artifact_problems(run: Path, p: dict[str, str], declared: dict[str, str],
+                                found: dict[Path, dict[str, Any]]) -> tuple[list[str], dict[str, str]]:
+    """Every declared host's artifact exists in this run directory, is well formed, names that host and the
+    result's data source, and establishes a configuration identity; no other artifact exists; no host twice.
+    Returns (problems, {host: configuration identity of its artifact})."""
+    bad, observed = [], {}
+    declared_paths = {}
+    root = run.resolve()
+    for host, rel in declared.items():
+        f = run / rel
+        try:
+            inside = f.resolve().is_relative_to(root)
+        except OSError:
+            inside = False
+        if not inside or f.is_symlink():
+            bad.append(f"runtime identity artifact of host {host} ({rel}) is not a file of this run directory")
+            continue
+        declared_paths[f.resolve()] = host
+        if not f.is_file():
+            bad.append(f"runtime identity artifact of host {host} ({rel}) is missing")
+            continue
+        doc = _json(f)
+        if not isinstance(doc, dict) or doc.get("format") != RUNTIME_IDENTITY_FORMAT:
+            bad.append(f"runtime identity artifact of host {host} ({rel}) is unreadable or malformed")
+            continue
+        if doc.get("host") != host:
+            bad.append(f"runtime identity artifact {rel} names host {doc.get('host')!r}, declared {host}")
+        if doc.get("data_source") != p["data_source"]:
+            bad.append(f"runtime identity of {host} has data source {doc.get('data_source')!r}, "
+                       f"the result says {p['data_source']}")
+        try:
+            el = doc["elements"]["configuration_identity"]
+            ok = el["status"] == "ESTABLISHED" and HEX64.match(str(el["value"]))
+        except (KeyError, TypeError):
+            ok = False
+        if not ok:
+            bad.append(f"runtime identity artifact of host {host} establishes no configuration identity")
+        else:
+            observed[host] = el["value"]
+    seen: dict[str, Path] = {}
+    for path, doc in found.items():
+        h = doc.get("host")
+        if path not in declared_paths:
+            bad.append(f"unexpected runtime identity artifact {path.relative_to(root) if path.is_relative_to(root) else path.name}"
+                       f" (host {h!r}) not declared by the result")
+        if h in seen:
+            bad.append(f"ambiguous runtime identity: host {h!r} has more than one artifact")
+        seen[h] = path
+    return bad, observed
 
 
 def validate_e2(c: dict[str, Any], e2_out: Path | None, run_id: str | None) -> list[str]:
@@ -224,7 +301,7 @@ def validate_e2(c: dict[str, Any], e2_out: Path | None, run_id: str | None) -> l
     if ev != p:
         diff = sorted(k for k in set(ev) | set(p) if ev.get(k) != p.get(k))
         bad.append(f"JUnit properties differ from the raw evidence.json in {diff}")
-    scenarios, identities = _raw_artifacts(run)
+    scenarios, found = _raw_artifacts(run)
     recorded = {(s.get("scenario_id"), s.get("scenario_sha256")) for s in scenarios}
     for pair in pairs:
         if pair not in recorded:
@@ -232,26 +309,27 @@ def validate_e2(c: dict[str, Any], e2_out: Path | None, run_id: str | None) -> l
     for s in scenarios:
         if s.get("data_source") != p["data_source"]:
             bad.append(f"a simulator recorded data source {s.get('data_source')!r}, the result says {p['data_source']}")
-    hosts = {}
-    for a in identities:
-        if a.get("data_source") != p["data_source"]:
-            bad.append(f"runtime identity of {a.get('host')} has data source {a.get('data_source')!r}, "
-                       f"the result says {p['data_source']}")
-        try:
-            hosts[a.get("host")] = a["elements"]["configuration_identity"]["value"]
-        except (KeyError, TypeError):
-            bad.append(f"runtime identity artifact of {a.get('host')} is malformed")
+    # runtime identity (INC2B-F01): the declared artifacts, exactly, and their configuration identity per host
+    declared, decl_why = declared_identity_artifacts(p["runtime_identity_artifacts"])
+    if declared is None:
+        return bad + [decl_why]
+    art_bad, observed = _identity_artifact_problems(run, p, declared, found)
+    bad += art_bad
     cfg = p["configuration_identity"]
-    if identities and not why:
+    if declared and not why:
         if cfg.startswith(NOT_APPLICABLE):
-            bad.append("runtime identity artifacts show a resolved configuration, but the result says NOT_APPLICABLE")
+            bad.append("the result observed runtime identities but its configuration identity is NOT_APPLICABLE")
         elif HEX64.match(cfg):
-            if any(v != cfg for v in hosts.values()):
-                bad.append("a runtime identity artifact reports another configuration identity than the result")
+            if len(declared) > 1:
+                bad.append("several hosts observed: the configuration identity must name each host (host=sha;...)")
+            elif observed and any(v != cfg for v in observed.values()):
+                bad.append("the runtime identity artifact reports another configuration identity than the result")
         else:
             labelled = labelled_identities(cfg) or {}
+            if set(labelled) != set(declared):
+                bad.append(f"configuration identity names hosts {sorted(labelled)}, the observed hosts are {sorted(declared)}")
             for host, sha in labelled.items():
-                if hosts.get(host) != sha:
+                if host in observed and observed[host] != sha:
                     bad.append(f"configuration identity of host {host} differs from its runtime identity artifact")
     return bad
 

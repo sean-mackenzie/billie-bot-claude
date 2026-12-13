@@ -40,6 +40,12 @@ The harness (`billiebot_tests.e2_harness`) provides:
   relabelled), configuration identity (`host=sha;...` for several hosts, or why none), scenario
   identity, the run id and the raw run directory as JUnit properties and in `evidence.json`. The
   per-SVO report checks every E2 result against that raw evidence (see `tools/ci/svo_report.py`).
+  `runtime_identity_artifacts` declares the runtime identities the test observed (`host=artifact`
+  pairs, recorded by `evidence.identity(artifact, path)`), or why none was published
+  (`NONE: <reason>` for a negative-publication test, set by `evidence.no_identity`; otherwise
+  `NOT_APPLICABLE: ...`). The report requires exactly the declared artifacts: each present, well
+  formed, naming its host and data source and the configuration identity declared for that host;
+  none undeclared; no host twice. Several hosts need `host=sha;...` configuration identities.
 
 `test/test_e2_harness_checks.py` (E1) tests the preflight and the contract on synthetic system
 trees.

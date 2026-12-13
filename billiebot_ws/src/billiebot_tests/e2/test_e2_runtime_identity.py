@@ -74,7 +74,7 @@ def test_late_joiner_receives_the_latched_identity(procs, graph, run_dir, eviden
     proc, ident_file, artifact_file = launch_identity(procs, run_dir, "host_a", host_id="e2-host-a",
                                                       data_source="MOCK", deployment_profile="development")
     artifact = started(proc, artifact_file)
-    evidence.identity(artifact)
+    evidence.identity(artifact, artifact_file)
     resolved = json.loads(ident_file.read_text())
     evidence.set(configuration_identity=resolved["configuration_sha256"])
     time.sleep(1.0)                                                         # publication happened before we join
@@ -109,7 +109,7 @@ def test_if_ros_26_qos_contract(procs, graph, run_dir, evidence):
     for attr in ("reliability", "durability", "history"):
         assert getattr(Q_LATCHED, attr) == getattr(IF_ROS_26_SUBSCRIBER, attr)
     proc, ident_file, artifact_file = launch_identity(procs, run_dir, "host_q", host_id="e2-host-q", data_source="MOCK")
-    evidence.identity(started(proc, artifact_file))
+    evidence.identity(started(proc, artifact_file), artifact_file)
     evidence.set(configuration_identity=json.loads(ident_file.read_text())["configuration_sha256"])
     got = graph.subscribe(RuntimeIdentity, TOPIC, IF_ROS_26_SUBSCRIBER)
     assert graph.spin_until(lambda: got, 15.0), "no identity with the IF-ROS-26 subscriber profile"
@@ -126,8 +126,8 @@ def test_two_synthetic_hosts_on_one_graph(procs, graph, run_dir, evidence, repet
     """Each repetition starts both hosts afresh on a new domain and joins late, once: no retry, no republication."""
     a, ia, fa = launch_identity(procs, run_dir, "jetson", host_id="e2-jetson", data_source="MOCK", host_role="jetson")
     b, ib, fb = launch_identity(procs, run_dir, "pi", host_id="e2-pi", data_source="MOCK", host_role="pi")
-    evidence.identity(started(a, fa))
-    evidence.identity(started(b, fb))
+    evidence.identity(started(a, fa), fa)
+    evidence.identity(started(b, fb), fb)
     ja, jb = json.loads(ia.read_text()), json.loads(ib.read_text())
     evidence.set(configuration_identity=f"e2-jetson={ja['configuration_sha256']};e2-pi={jb['configuration_sha256']}")
     time.sleep(1.0)                                                         # both published before we join
@@ -144,7 +144,7 @@ def test_two_synthetic_hosts_on_one_graph(procs, graph, run_dir, evidence, repet
 
 def test_another_domain_receives_nothing(procs, graph, run_dir, evidence):
     proc, ident_file, artifact_file = launch_identity(procs, run_dir, "host_a", host_id="e2-host-a", data_source="MOCK")
-    evidence.identity(started(proc, artifact_file))
+    evidence.identity(started(proc, artifact_file), artifact_file)
     evidence.set(configuration_identity=json.loads(ident_file.read_text())["configuration_sha256"])
     lease = DomainLease()
     other = Graph(lease.domain)
@@ -162,6 +162,7 @@ def test_another_domain_receives_nothing(procs, graph, run_dir, evidence):
                                        ({"data_source": "MOCK"}, "host_id"),
                                        ({"host_id": "e2-host-a", "data_source": "UNKNOWN"}, "data_source")])
 def test_identity_is_never_published_without_explicit_host_and_data_source(procs, graph, run_dir, evidence, args, why):
+    evidence.no_identity("negative publication: no explicit host or data source, so nothing may be published")
     got = graph.subscribe(RuntimeIdentity, TOPIC, IF_ROS_26_SUBSCRIBER)
     proc, _, artifact_file = launch_identity(procs, run_dir, "bad", **args)
     rc = proc.wait(60)
@@ -214,8 +215,7 @@ def test_a_build_from_a_modified_tree_is_flagged_in_the_published_identity(procs
     out = run_dir / "config"
     ident, snap, p = resolve(env, out)
     assert p.returncode == 0, p.stderr
-    evidence.set(configuration_identity=ident["configuration_sha256"])
-    expected = {}
+    expected, labels = {}, []
     for name, tag, modify in (("clean", "e2-synthetic-tag", False), ("modified", None, True)):
         lib, commit = _scratch_build(run_dir, name, tag=tag, modify=modify, env=env)
         host = f"e2-{name}"
@@ -226,8 +226,10 @@ def test_a_build_from_a_modified_tree_is_flagged_in_the_published_identity(procs
                                   "-p", f"snapshot_identity:={snap}",
                                   "-p", f"artifact_file:={run_dir / (host + '.json')}"],
                            env={"PYTHONPATH": f"{lib}:{env.get('PYTHONPATH', '')}"})
-        evidence.identity(started(proc, run_dir / f"{host}.json"))
+        evidence.identity(started(proc, run_dir / f"{host}.json"), run_dir / f"{host}.json")
         expected[host] = (commit, tag, "modified" if modify else "clean")
+        labels.append(f"{host}={ident['configuration_sha256']}")
+    evidence.set(configuration_identity=";".join(labels))           # several hosts: one identity per host
     got = graph.subscribe(RuntimeIdentity, TOPIC, IF_ROS_26_SUBSCRIBER)
     assert graph.spin_until(lambda: {m.host for m in got} >= set(expected), 20.0), [m.host for m in got]
     by = {m.host: m for m in got}
@@ -252,6 +254,7 @@ def _refused(proc, graph, got, artifact: Path, why: str) -> None:
 
 def test_physical_identity_is_refused_under_the_non_physical_contract(procs, graph, run_dir, env, evidence):
     """The E2 contract forbids PHYSICAL: neither the launch nor the node publishes one."""
+    evidence.no_identity("negative publication: PHYSICAL is refused under the non-physical execution contract")
     got = graph.subscribe(RuntimeIdentity, TOPIC, IF_ROS_26_SUBSCRIBER)
     proc, _, artifact = launch_identity(procs, run_dir, "physical", host_id="e2-physical", data_source="PHYSICAL")
     _refused(proc, graph, got, artifact, "non-physical execution contract")
@@ -289,7 +292,7 @@ def test_mismatched_or_modified_snapshot_publishes_nothing(procs, graph, run_dir
         proc = start_monitor(procs, run_dir, name, eff, cfg, snap_a)
         _refused(proc, graph, got, run_dir / f"{name}.json", "snapshot identity differs")
     control = start_monitor(procs, run_dir, "e2-control", run_dir / "a" / "effective", cfg, snap_a)
-    evidence.identity(started(control, run_dir / "e2-control.json"))
+    evidence.identity(started(control, run_dir / "e2-control.json"), run_dir / "e2-control.json")  # control only
     assert graph.spin_until(lambda: got, 15.0) and {m.host for m in got} == {"e2-control"}
 
 
@@ -332,7 +335,7 @@ def test_operational_records_in_standard_locations_cannot_contaminate_e2(procs, 
     proc, ident_file, artifact_file = launch_identity(procs, run_dir, "standin", root=root, host_id="e2-stand-in",
                                                       data_source="MOCK")
     artifact = started(proc, artifact_file)
-    evidence.identity(artifact)
+    evidence.identity(artifact, artifact_file)
     ident = json.loads(ident_file.read_text())
     evidence.set(configuration_identity=ident["configuration_sha256"])
     assert ident["configuration_sha256"] == reference["configuration_sha256"]

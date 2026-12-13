@@ -46,11 +46,24 @@ def junit(path: Path, cases, timestamp="2027-01-10T12:00:00"):
     return path
 
 
-def E2(name, outcome="passed", raw=True, scenario=None, identities=(), **kw):
-    """An E2 result (as the E2 conftest records it) and the raw evidence to create for it."""
+NO_ID = "NOT_APPLICABLE: synthetic result observes no runtime identity"
+
+
+def E2(name, outcome="passed", raw=True, scenario=None, identities=(), write=None, extra_artifacts=(), **kw):
+    """An E2 result (as the E2 conftest records it) and the raw evidence to create for it. `identities`:
+    (host, configuration identity, data source) observed and declared; `write`: the hosts whose artifact
+    is actually written (default all declared); `extra_artifacts`: (file, document) written undeclared."""
+    declared = ";".join(f"{h}={h}-identity.json" for h, _, _ in identities) if identities else NO_ID
     props = {"environment": "E2", "data_source": "MOCK", "data_source_basis": "harness label",
-             "configuration_identity": SHA_A, "raw_ref": f"runs/{name}", "run_id": "r1", **kw}
-    return {"case": ("e2.test_b", name, outcome, props), "raw": raw, "scenario": scenario, "identities": identities}
+             "configuration_identity": SHA_A, "raw_ref": f"runs/{name}", "run_id": "r1",
+             "runtime_identity_artifacts": declared, **kw}
+    return {"case": ("e2.test_b", name, outcome, props), "raw": raw, "scenario": scenario, "identities": identities,
+            "write": write, "extra": extra_artifacts}
+
+
+def identity_doc(host, cfg=SHA_A, ds="MOCK"):
+    return {"format": R.RUNTIME_IDENTITY_FORMAT, "host": host, "data_source": ds,
+            "elements": {"configuration_identity": {"status": "ESTABLISHED", "value": cfg}}}
 
 
 def write_raw(out: Path, e2case: dict) -> None:
@@ -64,9 +77,11 @@ def write_raw(out: Path, e2case: dict) -> None:
         (run / "motor").mkdir(exist_ok=True)
         (run / "motor" / "summary.json").write_text(json.dumps({"scenario": e2case["scenario"]}))
     for host, cfg, ds in e2case["identities"]:
-        (run / f"{host}-identity.json").write_text(json.dumps({
-            "format": R.RUNTIME_IDENTITY_FORMAT, "host": host, "data_source": ds,
-            "elements": {"configuration_identity": {"status": "ESTABLISHED", "value": cfg}}}))
+        if e2case["write"] is None or host in e2case["write"]:
+            (run / f"{host}-identity.json").write_text(json.dumps(identity_doc(host, cfg, ds)))
+    for rel, doc in e2case["extra"]:
+        (run / rel).parent.mkdir(parents=True, exist_ok=True)
+        (run / rel).write_text(doc if isinstance(doc, str) else json.dumps(doc))
 
 
 E1_DEFAULT = [("pkg.test.test_a", "test_one", "passed", {}), ("pkg.test.test_a", "test_two[1]", "passed", {}),
@@ -497,7 +512,7 @@ def test_configuration_identity_is_checked_against_the_runtime_identity_artifact
         ("cfg", E2("test_flag_modified", identities=[("h1", SHA_B, "MOCK")]), "another configuration identity"),
         ("ds", E2("test_flag_modified", identities=[("h1", SHA_A, "REPLAY")]), "has data source 'REPLAY'"),
         ("na", E2("test_flag_modified", identities=[("h1", SHA_A, "MOCK")], configuration_identity="NOT_APPLICABLE: x"),
-         "says NOT_APPLICABLE"),
+         "its configuration identity is NOT_APPLICABLE"),
     ]:
         rc, o = run(tmp_path / sub, monkeypatch, e2=[c, E2("test_other")])
         assert rc == 1 and has(o, fragment), (sub, o["problems"])
@@ -603,3 +618,131 @@ def test_problems_set_the_exit_status_of_the_command_line(tmp_path):
     assert p.returncode == 1 and "Result: FAIL" in p.stdout
     ok = make_inputs(tmp_path / "ok")
     assert subprocess.run([sys.executable, str(Path(R.__file__)), *ok], capture_output=True, env=env).returncode == 0
+
+
+# ------------------------------- INC2B-F01: runtime identity artifacts cannot disappear unnoticed
+ONE = [("e2-host-a", SHA_A, "MOCK")]
+TWO = [("e2-jetson", SHA_A, "MOCK"), ("e2-pi", SHA_B, "MOCK")]
+TWO_CFG = f"e2-jetson={SHA_A};e2-pi={SHA_B}"
+
+
+def _rejected(tmp_path, monkeypatch, case, fragment):
+    rc, o = run(tmp_path, monkeypatch, e2=[case, E2("test_other")])
+    assert rc == 1 and has(o, fragment), o["problems"]
+    assert o["inventory"]["SVO-DEP-007"]["disposition"] == "INCONCLUSIVE"          # never PASS on invalid evidence
+    assert o["inventory"]["SVO-SIM-005"]["disposition"] == "INCONCLUSIVE"
+    return o
+
+
+def _accepted(tmp_path, monkeypatch, case):
+    rc, o = run(tmp_path, monkeypatch, e2=[case, E2("test_other")])
+    assert rc == 0, o["problems"]
+    assert o["inventory"]["SVO-DEP-007"]["disposition"] == "PARTIAL"
+    return o
+
+
+def test_valid_single_host_evidence_and_matching_artifact_is_accepted(tmp_path, monkeypatch):
+    _accepted(tmp_path, monkeypatch, E2("test_flag_modified", identities=ONE))
+
+
+def test_valid_multi_host_evidence_and_matching_artifacts_are_accepted(tmp_path, monkeypatch):
+    _accepted(tmp_path, monkeypatch, E2("test_flag_modified", identities=TWO, configuration_identity=TWO_CFG))
+
+
+def test_all_required_artifacts_removed_with_other_evidence_retained_is_rejected(tmp_path, monkeypatch):
+    """Regression of the principal false positive: JUnit result, evidence.json and run directory kept,
+    every runtime identity artifact gone. 766ee7c skipped the comparison when no artifact was found."""
+    _rejected(tmp_path / "one", monkeypatch, E2("test_flag_modified", identities=ONE, write=()),
+              "runtime identity artifact of host e2-host-a (e2-host-a-identity.json) is missing")
+    _rejected(tmp_path / "two", monkeypatch, E2("test_flag_modified", identities=TWO, write=(), configuration_identity=TWO_CFG),
+              "runtime identity artifact of host e2-pi (e2-pi-identity.json) is missing")
+
+
+def test_one_required_multi_host_artifact_removed_is_rejected(tmp_path, monkeypatch):
+    o = _rejected(tmp_path, monkeypatch, E2("test_flag_modified", identities=TWO, write=("e2-jetson",),
+                                            configuration_identity=TWO_CFG), "host e2-pi (e2-pi-identity.json) is missing")
+    assert not has(o, "e2-jetson (e2-jetson-identity.json) is missing")
+
+
+def test_unexpected_host_artifact_is_rejected(tmp_path, monkeypatch):
+    extra = [("e2-intruder-identity.json", identity_doc("e2-intruder"))]
+    _rejected(tmp_path / "declared", monkeypatch, E2("test_flag_modified", identities=ONE, extra_artifacts=extra),
+              "unexpected runtime identity artifact e2-intruder-identity.json (host 'e2-intruder')")
+    _rejected(tmp_path / "nested", monkeypatch,
+              E2("test_flag_modified", extra_artifacts=[("deep/er/x.json", identity_doc("e2-x"))]),
+              "unexpected runtime identity artifact deep/er/x.json")
+
+
+def test_ambiguous_duplicate_host_is_rejected(tmp_path, monkeypatch):
+    extra = [("copy/e2-host-a.json", identity_doc("e2-host-a"))]
+    _rejected(tmp_path, monkeypatch, E2("test_flag_modified", identities=ONE, extra_artifacts=extra),
+              "host 'e2-host-a' has more than one artifact")
+
+
+def test_host_configuration_identity_disagreeing_with_the_declaration_is_rejected(tmp_path, monkeypatch):
+    _rejected(tmp_path / "one", monkeypatch, E2("test_flag_modified", identities=[("e2-host-a", SHA_B, "MOCK")]),
+              "reports another configuration identity")
+    _rejected(tmp_path / "two", monkeypatch,
+              E2("test_flag_modified", identities=TWO, configuration_identity=f"e2-jetson={SHA_A};e2-pi={SHA_A}"),
+              "configuration identity of host e2-pi differs")
+    _rejected(tmp_path / "hosts", monkeypatch,
+              E2("test_flag_modified", identities=TWO, configuration_identity=f"e2-jetson={SHA_A};e2-other={SHA_B}"),
+              "the observed hosts are ['e2-jetson', 'e2-pi']")
+    _rejected(tmp_path / "bare", monkeypatch, E2("test_flag_modified", identities=TWO),
+              "several hosts observed: the configuration identity must name each host")
+
+
+@pytest.mark.parametrize("content, fragment", [
+    ("{not json", "is unreadable or malformed"),
+    (json.dumps({"host": "e2-host-a"}), "is unreadable or malformed"),
+    (json.dumps(identity_doc("e2-other")), "names host 'e2-other', declared e2-host-a"),
+    (json.dumps({**identity_doc("e2-host-a"), "elements": {}}), "establishes no configuration identity"),
+    (json.dumps({**identity_doc("e2-host-a"), "elements": {"configuration_identity": {"status": "NOT_ESTABLISHED",
+                                                                                       "value": ""}}}),
+     "establishes no configuration identity"),
+    (json.dumps(identity_doc("e2-host-a", ds="PHYSICAL")), "has data source 'PHYSICAL'"),
+])
+def test_unreadable_or_malformed_required_artifact_is_rejected(tmp_path, monkeypatch, content, fragment):
+    c = E2("test_flag_modified", identities=ONE, write=(), extra_artifacts=[("e2-host-a-identity.json", content)])
+    _rejected(tmp_path, monkeypatch, c, fragment)
+
+
+def test_legitimate_negative_publication_test_without_artifact_is_accepted(tmp_path, monkeypatch):
+    c = E2("test_flag_modified", runtime_identity_artifacts="NONE: negative publication, PHYSICAL refused")
+    o = _accepted(tmp_path, monkeypatch, c)
+    assert o["inventory"]["SVO-DEP-007"]["evidence"]["E2"][0]["invalid"] == []
+
+
+def test_negative_publication_test_with_a_valid_control_publisher_is_accepted(tmp_path, monkeypatch):
+    """The refused subjects leave no artifact; only the control's is declared and required."""
+    _accepted(tmp_path, monkeypatch, E2("test_flag_modified", identities=[("e2-control", SHA_A, "MOCK")]))
+
+
+def test_negative_publication_test_that_published_is_rejected(tmp_path, monkeypatch):
+    c = E2("test_flag_modified", runtime_identity_artifacts="NONE: negative publication",
+           extra_artifacts=[("e2-physical.json", identity_doc("e2-physical"))])
+    _rejected(tmp_path, monkeypatch, c, "unexpected runtime identity artifact e2-physical.json")
+
+
+@pytest.mark.parametrize("value, fragment", [
+    ("NONE: ", "no reason given"),
+    ("NOT_APPLICABLE:", "no reason given"),
+    ("e2-host-a", "is not host=relative-path pairs"),
+    ("e2-host-a=/abs/x.json", "is not host=relative-path pairs"),
+    ("e2-host-a=../x.json", "is not host=relative-path pairs"),
+    ("e2-host-a=a.json;e2-host-a=b.json", "names host e2-host-a twice"),
+])
+def test_malformed_runtime_identity_declaration_is_rejected(tmp_path, monkeypatch, value, fragment):
+    _rejected(tmp_path, monkeypatch, E2("test_flag_modified", runtime_identity_artifacts=value), fragment)
+
+
+def test_declared_artifact_cannot_be_a_symlink_out_of_the_run_directory(tmp_path, monkeypatch):
+    outside = tmp_path / "outside.json"
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    outside.write_text(json.dumps(identity_doc("e2-host-a")))
+    args = make_inputs(tmp_path, e2=[E2("test_flag_modified", identities=ONE, write=()), E2("test_other")])
+    (tmp_path / "e2out/runs/test_flag_modified/e2-host-a-identity.json").symlink_to(outside)
+    monkeypatch.delenv("GITHUB_SHA", raising=False)
+    assert R.main(args) == 1
+    o = json.loads((tmp_path / "o.json").read_text())
+    assert has(o, "is not a file of this run directory")

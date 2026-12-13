@@ -38,6 +38,7 @@ from billiebot_tests.e2_harness.processes import ProcessGroup
 from billiebot_tests.e2_harness.ros import DomainLease, Graph, ros_env
 
 NO_CONFIGURATION = "NOT_APPLICABLE: this test resolves no configuration"
+NO_RUNTIME_IDENTITY = "NOT_APPLICABLE: this test observes no runtime identity publication"
 
 
 def _output_dir() -> Path | None:
@@ -93,10 +94,11 @@ class Evidence:
         self._rp, self.run_dir = record_property, run_dir
         self.props: dict[str, str] = {}
         self._observed: dict[str, str] = {}
+        self._artifacts: dict[str, str] = {}
         self.set(environment="E2", data_source=environment.DATA_SOURCE,
                  data_source_basis="harness label (the test observes no labelled subject)",
                  configuration_identity=NO_CONFIGURATION, raw_ref=self._ref(run_dir),
-                 run_id=os.environ.get("E2_RUN_ID") or "local")
+                 run_id=os.environ.get("E2_RUN_ID") or "local", runtime_identity_artifacts=NO_RUNTIME_IDENTITY)
 
     @staticmethod
     def _ref(p: Path) -> str:
@@ -118,9 +120,21 @@ class Evidence:
             raise AssertionError(f"test subjects carry different data sources: {self._observed}")
         self.set(data_source=value, data_source_basis="observed: " + "; ".join(sorted(self._observed)))
 
-    def identity(self, artifact: dict) -> None:
-        """Observe a runtime identity artifact (its host's data source)."""
-        self.observe_data_source(artifact["data_source"], f"runtime identity of {artifact['host']}")
+    def identity(self, artifact: dict, path: Path) -> None:
+        """Observe a published runtime identity: its host's data source, and its artifact (path in the run
+        directory), which the per-SVO report then requires to exist and to agree (INC2B-F01)."""
+        host = artifact["host"]
+        if host in self._artifacts:
+            raise AssertionError(f"runtime identity of host {host} observed twice")
+        self.observe_data_source(artifact["data_source"], f"runtime identity of {host}")
+        self._artifacts[host] = str(Path(path).relative_to(self.run_dir))
+        self.set(runtime_identity_artifacts=";".join(f"{h}={p}" for h, p in sorted(self._artifacts.items())))
+
+    def no_identity(self, reason: str) -> None:
+        """State that this test resolves configuration but intentionally publishes no runtime identity."""
+        if self._artifacts:
+            raise AssertionError("runtime identities were observed; they cannot also be declared absent")
+        self.set(runtime_identity_artifacts=f"NONE: {reason}")
 
     def scenario(self, sim) -> None:
         sc = sim.scenario
