@@ -12,10 +12,13 @@ nothing is opened. There is no fallback, no discovery and no other path.
      whatever its name.
   4. Its device number equals the one the simulator recorded when it created the PTY.
   5. The simulator process named in the record is alive, is a billiebot_sim device simulator, and
-     still holds the PTY master of that slave (Linux /proc fdinfo tty-index) - a stale record whose
-     simulator has exited, or a PTY number reused by another program, is refused.
+     is SEEN to hold the PTY master of that slave (Linux /proc fdinfo tty-index) - a stale record whose
+     simulator has exited, or a PTY number reused by another program, is refused, and so is an
+     endpoint whose ownership cannot be established (fdinfo unreadable or without tty-index).
 
-`open_validated()` re-checks the opened descriptor's device number (closing the check-to-use window).
+`open_validated()` then opens without becoming the controlling terminal and re-checks, on the opened
+descriptor, that it is the recorded character device, and that the simulator is still alive and still
+holds the master: an endpoint replaced or abandoned between the check and the open is refused.
 """
 
 from __future__ import annotations
@@ -78,6 +81,29 @@ def _master_held(pid: int, minor: int) -> bool | None:
     return False if seen_index else None
 
 
+def _check_owner(record: dict[str, Any], minor: int) -> None:
+    """The recorded simulator is alive, is a billiebot_sim simulator and is seen to hold the master."""
+    pid = record["pid"]
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        raise EndpointError(f"simulator process {pid} is not running (stale endpoint)") from None
+    except PermissionError:
+        raise EndpointError(f"simulator process {pid} is not ours") from None
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ")
+    except OSError:
+        cmdline = b""
+    if b"billiebot_sim" not in cmdline and b"device_simulator" not in cmdline:
+        raise EndpointError(f"process {pid} is not a billiebot_sim device simulator")
+    held = _master_held(pid, minor)
+    if held is None:
+        raise EndpointError("simulator ownership of this PTY cannot be established (fdinfo unreadable or "
+                            "without tty-index); the endpoint is refused")
+    if held is not True:
+        raise EndpointError("the simulator no longer holds this PTY (stale or reused endpoint)")
+
+
 def validate_endpoint(path: Any, record: dict[str, Any]) -> str:
     if not isinstance(path, str) or not path:
         raise EndpointError("endpoint path must be a non-empty string")
@@ -99,21 +125,7 @@ def validate_endpoint(path: Any, record: dict[str, Any]) -> str:
                             "devices are never opened in a non-physical environment")
     if [major, minor] != list(record["rdev"]):
         raise EndpointError("device number differs from the one the simulator created (stale or reused PTY)")
-    pid = record["pid"]
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        raise EndpointError(f"simulator process {pid} is not running (stale endpoint)") from None
-    except PermissionError:
-        raise EndpointError(f"simulator process {pid} is not ours") from None
-    try:
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ")
-    except OSError:
-        cmdline = b""
-    if b"billiebot_sim" not in cmdline and b"device_simulator" not in cmdline:
-        raise EndpointError(f"process {pid} is not a billiebot_sim device simulator")
-    if _master_held(pid, minor) is False:
-        raise EndpointError("the simulator no longer holds this PTY (stale or reused endpoint)")
+    _check_owner(record, minor)
     return path
 
 
@@ -123,8 +135,9 @@ def open_validated(path: str, record: dict[str, Any]) -> int:
     fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     try:
         st = os.fstat(fd)
-        if [os.major(st.st_rdev), os.minor(st.st_rdev)] != list(record["rdev"]):
+        if not stat.S_ISCHR(st.st_mode) or [os.major(st.st_rdev), os.minor(st.st_rdev)] != list(record["rdev"]):
             raise EndpointError("opened descriptor is not the validated endpoint")
+        _check_owner(record, os.minor(st.st_rdev))  # still the live simulator's PTY after the open
     except BaseException:
         os.close(fd)
         raise

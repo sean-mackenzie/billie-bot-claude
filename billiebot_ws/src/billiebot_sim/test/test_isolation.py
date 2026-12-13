@@ -10,7 +10,9 @@ import subprocess
 
 import pytest
 
-from billiebot_sim.isolation import ENDPOINT_FILE, FORMAT, EndpointError, read_endpoint_record, validate_endpoint
+from billiebot_sim import isolation
+from billiebot_sim.isolation import (ENDPOINT_FILE, FORMAT, EndpointError, open_validated, read_endpoint_record,
+                                     validate_endpoint)
 
 
 def _record(tmp_path, **kw):
@@ -106,3 +108,74 @@ def test_endpoint_held_by_a_process_that_is_not_a_simulator_is_refused(tmp_path,
 def test_deleted_endpoint_is_refused(tmp_path):
     with pytest.raises(EndpointError, match="does not exist"):
         validate_endpoint("/dev/pts/987654", _record(tmp_path, path="/dev/pts/987654"))
+
+
+# ------------------------------------------------------------ ownership (INC2-F03, regression)
+_HOLDER = """
+import os, sys, time
+m, s = os.openpty()
+print(os.ttyname(s), os.major(os.fstat(s).st_rdev), os.minor(os.fstat(s).st_rdev), flush=True)
+os.close(s)
+time.sleep(60)
+"""
+
+
+def _named_process(code: str) -> subprocess.Popen:
+    """A live process whose command line names billiebot_sim (as a simulator's does)."""
+    return subprocess.Popen(["python3", "-c", code, "billiebot_sim"], stdout=subprocess.PIPE, text=True)
+
+
+def test_live_named_process_holding_no_pty_master_is_refused(tmp_path, pty):
+    """Ownership that cannot be established (no tty-index anywhere in fdinfo) is a refusal, not a pass."""
+    path, rdev = pty
+    p = _named_process("import time; time.sleep(60)")
+    try:
+        with pytest.raises(EndpointError, match="cannot be established"):
+            validate_endpoint(path, _record(tmp_path, path=path, rdev=rdev, pid=p.pid))
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_named_process_holding_another_pty_master_is_refused(tmp_path, pty):
+    path, rdev = pty
+    p = _named_process(_HOLDER)
+    try:
+        p.stdout.readline()
+        with pytest.raises(EndpointError, match="no longer holds"):
+            validate_endpoint(path, _record(tmp_path, path=path, rdev=rdev, pid=p.pid))
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_unobservable_ownership_is_refused(tmp_path, pty, monkeypatch):
+    path, rdev = pty
+    p = _named_process("import time; time.sleep(60)")
+    monkeypatch.setattr(isolation, "_master_held", lambda pid, minor: None)
+    try:
+        with pytest.raises(EndpointError, match="cannot be established"):
+            validate_endpoint(path, _record(tmp_path, path=path, rdev=rdev, pid=p.pid))
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_endpoint_of_a_live_holder_is_accepted_and_rechecked_after_the_open(tmp_path, monkeypatch):
+    p = _named_process(_HOLDER)
+    try:
+        path, major, minor = p.stdout.readline().split()
+        rec = _record(tmp_path, path=path, rdev=[int(major), int(minor)], pid=p.pid)
+        assert validate_endpoint(path, rec) == path
+        fd = open_validated(path, rec)
+        os.close(fd)
+        # Ownership lost between the check and the open: the descriptor is refused (and closed).
+        answers = iter([True, None])
+        monkeypatch.setattr(isolation, "_master_held", lambda pid, m: next(answers))
+        before = set(os.listdir("/proc/self/fd"))
+        with pytest.raises(EndpointError, match="cannot be established"):
+            open_validated(path, rec)
+        assert set(os.listdir("/proc/self/fd")) <= before
+    finally:
+        p.kill()
+        p.wait()
