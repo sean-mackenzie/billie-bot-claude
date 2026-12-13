@@ -100,11 +100,25 @@ def test_late_joiner_receives_the_latched_identity(procs, graph, run_dir, eviden
     assert m.header.stamp.sec > 0
 
 
-def test_if_ros_26_qos_contract():
-    """OD-INC2-01: publisher Q-LATCHED depth 1; subscriber reliable, transient local, keep last 10."""
+def test_if_ros_26_qos_contract(procs, graph, run_dir, evidence):
+    """OD-INC2-01: publisher Q-LATCHED depth 1; subscriber reliable, transient local, keep last 10.
+    The live publisher, as discovered on the graph, is reliable and transient local, and a subscriber
+    with the IF-ROS-26 subscriber profile is matched to it (history depth is not visible through
+    discovery; it is the named profile the node is built with)."""
     assert (Q_LATCHED.depth, IF_ROS_26_SUBSCRIBER.depth) == (1, 10)
     for attr in ("reliability", "durability", "history"):
         assert getattr(Q_LATCHED, attr) == getattr(IF_ROS_26_SUBSCRIBER, attr)
+    proc, ident_file, artifact_file = launch_identity(procs, run_dir, "host_q", host_id="e2-host-q", data_source="MOCK")
+    evidence.identity(started(proc, artifact_file))
+    evidence.set(configuration_identity=json.loads(ident_file.read_text())["configuration_sha256"])
+    got = graph.subscribe(RuntimeIdentity, TOPIC, IF_ROS_26_SUBSCRIBER)
+    assert graph.spin_until(lambda: got, 15.0), "no identity with the IF-ROS-26 subscriber profile"
+    pubs = graph.node.get_publishers_info_by_topic(TOPIC)
+    assert len(pubs) == 1, pubs
+    q = pubs[0].qos_profile
+    assert (q.reliability, q.durability) == (Q_LATCHED.reliability, Q_LATCHED.durability)
+    subs = graph.node.get_subscriptions_info_by_topic(TOPIC)
+    assert any(s.qos_profile.durability == IF_ROS_26_SUBSCRIBER.durability for s in subs), subs
 
 
 @pytest.mark.parametrize("repetition", [1, 2, 3])
