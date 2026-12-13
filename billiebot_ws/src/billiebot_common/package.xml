@@ -7,7 +7,8 @@
     BillieBot common library (SW §10.3). INC-1 content: the Option C+ configuration resolver
     (temporary override > accepted calibration > nominal), the parameter registry and schemas,
     configuration identity, site configuration, accepted-calibration and override validation,
-    and PQR status (SW §26). Pure Python apart from the launch helper and a demonstration node.
+    and PQR status (SW §26). INC-2: runtime identity - build stamp, start-up identity collection and
+    the identity-publication portion of host_monitor (IF-ROS-26, SW §30.5).
   </description>
   <maintainer email="billie@todo.todo">billie</maintainer>
   <license>MIT</license>
@@ -17,8 +18,11 @@
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>billiebot_interfaces</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
+  <test_depend>git</test_depend>
 
   <export>
     <build_type>ament_python</build_type>

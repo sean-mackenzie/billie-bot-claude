@@ -1,7 +1,9 @@
 # billiebot_common
 
 Common library of BillieBot V2 (SW §10.3). INC-1 provides the **configuration core** (SW §26;
-issues #95 and #96). The node-status helper, record builder and forwarder, host monitor and time
+issues #95 and #96). INC-2 adds **runtime identity** (SW §30.5; IF-ROS-26; issue #98): the build
+stamp, start-up identity collection and the identity-publication portion of `host_monitor`. The
+node-status helper, record builder and forwarder, the rest of the host monitor and the time
 utilities of §10.3 belong to later increments.
 
 | Module (`billiebot_common.config`) | Content |
@@ -123,9 +125,42 @@ None of these files exists, and INC-1 creates none of them:
 Their parameters are reported as *not established*, and the constraints that depend on them as
 *not evaluated*. Range bounds marked provisional in the registry await owner review.
 
+## Runtime identity (`billiebot_common.runtime_identity`)
+
+| Module | Content |
+|---|---|
+| `build_info` | Build stamp: commit, tags at the commit, clean or modified tree, detached and shallow state, captured by `setup.py build_py` into the **built** package only. A symlink or develop install has no stamp, so its build identity is *not established*; a runtime checkout is never read instead |
+| `collector` | The start-up identity artifact: every SW §30.5 element as ESTABLISHED (with its source), NOT_ESTABLISHED (with the reason) or NOT_APPLICABLE, bound to the resolved snapshot of the launch (digests recomputed with `config.identity`, compared with the node's `configuration_identity`), and the INC-1C PQR evaluation carried whole |
+| `message`, `host_monitor` | `billiebot_interfaces/RuntimeIdentity` on `/system/runtime_identity`, Q-LATCHED (reliable, transient local, keep last 1); node `host_monitor` (identity publication only) |
+
+```bash
+ros2 launch billiebot_common runtime_identity.launch.py host_id:=<host> data_source:=<MOCK|SIMULATED|REPLAY|PHYSICAL> \
+    config_root:=/repo output_dir:=/tmp/bb-config [artifact_file:=/tmp/identity.json] [firmware_identity:=<record>]
+```
+
+`host_id` and `data_source` have no default. The launch resolves first and starts `host_monitor`
+on exactly that resolution; a failed resolution or an invalid argument starts nothing, and a node
+whose snapshot fails its check publishes nothing. Rules applied:
+
+- Firmware identity is ESTABLISHED only from a firmware deployment record given to the resolver
+  (`firmware_identity`, now also kept as `status.firmware_identity_record` in `identity.json`, a status
+  field outside every identity hash) **and** data source PHYSICAL. Never from source, a simulator or
+  a role check; in E1 and E2 it is not established.
+- Model and class-map identities are SHA-256 hashes of explicitly configured files; a name or a
+  path alone establishes nothing.
+- The deployment profile is not established until profile manifests exist (#97); system time is not
+  established until clock monitoring exists (INC-7); calibration is not established without an
+  accepted-calibration record.
+- No secret or secret hash is read or written. No comparison between hosts and no persistence here.
+
+Several hosts publish on one topic. A subscriber that must see every host's latched sample after
+joining late needs a history deeper than one (see the two-host E2 test).
+
 ## Tests
 
 `colcon test --packages-select billiebot_common`, with the workspace sourced and
 `BILLIEBOT_CONFIG_ROOT` set (or the checkout mounted so that it is found from the source tree).
 Every input is a synthetic fixture written to a temporary directory. These are E1 results and
-establish no physical behaviour.
+establish no physical behaviour. The build-stamp tests create throw-away git repositories (git is
+needed). The publication of the runtime identity on a ROS graph is tested in E2
+(`billiebot_tests/e2`, see that package's README).

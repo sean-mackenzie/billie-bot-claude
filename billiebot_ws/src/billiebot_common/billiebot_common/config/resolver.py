@@ -440,6 +440,9 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
         "constraints": {r.cid: r.as_dict() for r in results},
         "qualification": qualification,
         "firmware_identity": "PROVIDED" if inp.firmware_identity else "NOT_ESTABLISHED",
+        # The deployment record itself (schema-validated {source_commit, build} per device, or null),
+        # for the runtime identity (IF-ROS-26). Status only: not an identity input.
+        "firmware_identity_record": inp.firmware_identity,
         "site": (None if site is None else {"secrets": site.secrets_status,
                                             "qualified_for_missions": site.qualified_for_missions}),
         "outputs": {"nav2_overlay": nav_status, "description": "CALIBRATED_FRAMES" if frames else "NOMINAL"},
