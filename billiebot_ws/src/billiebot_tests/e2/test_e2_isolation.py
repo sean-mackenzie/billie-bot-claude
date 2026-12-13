@@ -24,8 +24,19 @@ HERE = Path(__file__).resolve().parent
 def test_environment_is_non_physical(evidence):
     result = environment.check()
     assert all(v["ok"] for v in result.values()), result
+    assert result["network"]["seen"] == []                     # loopback only: interfaces and every route
     with pytest.raises(environment.EnvironmentNotIsolated):
         environment.require_non_physical("PHYSICAL")
+
+
+def test_every_subprocess_runs_under_the_non_physical_contract(procs, evidence):
+    """The contract cannot be removed by a per-process override, and operational defaults are not inherited."""
+    p = procs.start("env", ["env"], env={"BILLIEBOT_NON_PHYSICAL": "", "BILLIEBOT_SITE_CONFIG": "/somewhere/site.yaml",
+                                         "BILLIEBOT_CALIBRATION_OVERRIDE": "/somewhere/override.yaml"})
+    assert p.wait(10) == 0
+    seen = dict(line.split("=", 1) for line in p.output().splitlines() if "=" in line)
+    assert seen.get("BILLIEBOT_NON_PHYSICAL") == "1"
+    assert not {k for k in seen if k in environment.OPERATIONAL_ENV}
 
 
 def test_live_endpoint_is_accepted_aliases_and_foreign_ptys_are_not(procs, evidence, run_dir):

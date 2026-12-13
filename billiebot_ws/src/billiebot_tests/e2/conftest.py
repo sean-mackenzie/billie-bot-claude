@@ -12,8 +12,14 @@ The session refuses to start unless the environment is non-physical (environment
 gets: its own run directory (under $E2_OUTPUT_DIR/runs when set, so that raw evidence is kept),
 a unique ROS domain, loopback-only DDS, HOME and ROS_LOG_DIR inside the run directory, a process
 group that is stopped (SIGTERM, then SIGKILL) after the test whether it passed or failed, and
-evidence properties written into the JUnit report (environment E2, data source MOCK, scenario and
-configuration identity, raw reference).
+evidence properties written into the JUnit report and into the run directory's evidence.json
+(environment E2, data source, scenario and configuration identity, raw reference, run id).
+
+Data source: the evidence carries the data source OBSERVED on the test subject (a simulator's
+scenario identity, a published runtime identity artifact); the harness label MOCK is used only when the
+test has no such subject, and says so (data_source_basis). A subject labelled PHYSICAL, or two subjects
+with different labels, fail the test: E2 never relabels data. Every subprocess runs under the
+non-physical execution contract (environment.contract_env), and so does this process.
 """
 
 from __future__ import annotations
@@ -24,6 +30,8 @@ import re
 from pathlib import Path
 
 import pytest
+
+from billiebot_common.runtime_identity.collector import NON_PHYSICAL_ENV
 
 from billiebot_tests.e2_harness import environment
 from billiebot_tests.e2_harness.processes import ProcessGroup
@@ -40,12 +48,19 @@ def _output_dir() -> Path | None:
 @pytest.fixture(scope="session", autouse=True)
 def non_physical_environment():
     before = environment.require_non_physical()
+    os.environ[NON_PHYSICAL_ENV] = "1"           # this process too (the in-process probe)
+    for k in environment.OPERATIONAL_ENV:
+        os.environ.pop(k, None)
     out = _output_dir()
     if out is not None:
         (out / "runs").mkdir(parents=True, exist_ok=True)
         (out / "e2-environment.json").write_text(json.dumps(
             {"checks": before, "platform": environment.platform_identity(),
-             "run_id": os.environ.get("E2_RUN_ID", "")}, indent=2, sort_keys=True))
+             "run_id": os.environ.get("E2_RUN_ID", ""),
+             "execution_contract": {"variable": NON_PHYSICAL_ENV, "value": "1",
+                                    "non_operational_inputs": environment.NON_OPERATIONAL_INPUTS,
+                                    "operational_environment_removed": list(environment.OPERATIONAL_ENV)}},
+            indent=2, sort_keys=True))
     yield before
     assert environment.record_store_files() == [], "files appeared in the operational data directory during E2"
 
@@ -77,8 +92,11 @@ class Evidence:
     def __init__(self, record_property, run_dir: Path):
         self._rp, self.run_dir = record_property, run_dir
         self.props: dict[str, str] = {}
-        self.set(environment="E2", data_source=environment.DATA_SOURCE, configuration_identity=NO_CONFIGURATION,
-                 raw_ref=self._ref(run_dir))
+        self._observed: dict[str, str] = {}
+        self.set(environment="E2", data_source=environment.DATA_SOURCE,
+                 data_source_basis="harness label (the test observes no labelled subject)",
+                 configuration_identity=NO_CONFIGURATION, raw_ref=self._ref(run_dir),
+                 run_id=os.environ.get("E2_RUN_ID") or "local")
 
     @staticmethod
     def _ref(p: Path) -> str:
@@ -91,8 +109,22 @@ class Evidence:
     def set(self, **kw) -> None:
         self.props.update({k: str(v) for k, v in kw.items()})
 
+    def observe_data_source(self, value: str, subject: str) -> None:
+        """The data source a test subject actually carries; never relabelled."""
+        if value not in environment.LABELS:
+            raise AssertionError(f"{subject} carries data source {value!r}; E2 evidence is never relabelled")
+        self._observed[subject] = value
+        if len(set(self._observed.values())) > 1:
+            raise AssertionError(f"test subjects carry different data sources: {self._observed}")
+        self.set(data_source=value, data_source_basis="observed: " + "; ".join(sorted(self._observed)))
+
+    def identity(self, artifact: dict) -> None:
+        """Observe a runtime identity artifact (its host's data source)."""
+        self.observe_data_source(artifact["data_source"], f"runtime identity of {artifact['host']}")
+
     def scenario(self, sim) -> None:
         sc = sim.scenario
+        self.observe_data_source(sc["data_source"], f"scenario {sc['scenario_id']}")
         prev = self.props.get("scenario_id")
         ids = sc["scenario_id"] if not prev else f"{prev};{sc['scenario_id']}"
         shas = sc["scenario_sha256"] if not prev else f"{self.props['scenario_sha256']};{sc['scenario_sha256']}"

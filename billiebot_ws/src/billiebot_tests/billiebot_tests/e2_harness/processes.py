@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
+from .environment import contract_env
+
 
 class DeadlineExceeded(AssertionError):
     pass
@@ -97,7 +99,8 @@ class ProcessGroup:
         self.processes: list[ManagedProcess] = []
 
     def start(self, name: str, argv: Sequence[str], env: Mapping[str, str] | None = None) -> ManagedProcess:
-        p = ManagedProcess(name, argv, self.run_dir, {**self.env, **(env or {})})
+        # The non-physical contract is applied last: a per-process override cannot remove it.
+        p = ManagedProcess(name, argv, self.run_dir, contract_env({**self.env, **(env or {})}))
         self.processes.append(p)
         return p
 

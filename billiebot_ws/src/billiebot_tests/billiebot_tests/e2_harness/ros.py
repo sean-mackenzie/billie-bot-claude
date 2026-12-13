@@ -2,7 +2,8 @@
 
 Domains are allocated from 60-99 with an exclusive lock file per domain (fcntl), held for the test,
 so that concurrent E2 sessions on one machine never share a graph. Every process of a test gets
-ROS_DOMAIN_ID, ROS_LOCALHOST_ONLY=1, ROS_LOG_DIR and HOME inside the run directory. The in-process
+ROS_DOMAIN_ID, ROS_LOCALHOST_ONLY=1, ROS_LOG_DIR and HOME inside the run directory, and the
+non-physical execution contract (environment.contract_env). The in-process
 subscriber uses its own rclpy context bound to the same domain.
 """
 
@@ -13,6 +14,8 @@ import os
 import time
 from pathlib import Path
 from typing import Any, Callable
+
+from .environment import contract_env
 
 DOMAIN_RANGE = range(60, 100)
 LOCK_DIR = Path("/tmp/billiebot-e2-domains")
@@ -46,7 +49,7 @@ def ros_env(base: dict[str, str], run_dir: Path, domain: int) -> dict[str, str]:
                                                                     "FASTRTPS_", "ROS_DISCOVERY"))}
     env.update(ROS_DOMAIN_ID=str(domain), ROS_LOCALHOST_ONLY="1", ROS_LOG_DIR=str(run_dir / "ros_log"),
                HOME=str(home), PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1")
-    return env
+    return contract_env(env)
 
 
 class Graph:
