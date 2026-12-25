@@ -100,6 +100,33 @@ def start_driver(group: ProcessGroup, name: str, executable: str, port: str, end
     return Driver(group.start(name, argv, env=env), out / "effective" / "identity.json")
 
 
+class HostFaults:
+    """Faults on the host side of an installed driver's port or executor: e2/host_faults/sitecustomize.py, which
+    documents them. They reach the process through its environment only."""
+
+    def __init__(self, run_dir: Path, name: str):
+        self.control = Path(run_dir) / f"{name}-host"
+        self.control.mkdir()
+        code = ROOT / "billiebot_ws/src/billiebot_tests/e2/host_faults"
+        self.env = {"E2_HOST_FAULTS": str(self.control), "PYTHONPATH": f"{code}:{os.environ.get('PYTHONPATH', '')}"}
+
+    def cut_next_target(self, k: int) -> None:
+        part = self.control / "order"
+        part.write_text(json.dumps({"bytes": k}))
+        part.rename(self.control / "short_write")
+
+    def stall(self) -> None:
+        (self.control / "stall").touch()
+
+    def release(self) -> float:
+        (self.control / "stall").unlink()
+        return time.time()
+
+    def log(self) -> list[dict[str, Any]]:
+        return sorted((json.loads(line) for p in self.control.glob("host-*.jsonl") for line in p.read_text().splitlines()),
+                      key=lambda e: e["t"])
+
+
 # ----------------------------------------------------------------------------------- ROS station
 @dataclass
 class Row:
@@ -306,7 +333,7 @@ def wrong_baud(sim: Simulator, baud: int, setup_s: float = 0.1) -> list:
 
 def unauthorized(trace, sent, tolerance_s: float, freshness_s: float = 0.25, validity_s: float = 0.30) -> tuple[list, float]:
     """Non-zero `m` lines not covered by an authorizing lease and an authorizing command published before
-    them, and the largest time by which a covered line exceeded its cover (latency of ROS and of the
+    them (the command also after the last hold or revocation), and the largest time by which a covered line exceeded its cover (latency of ROS and of the
     simulator's 1 ms steps; at most tolerance_s)."""
     leases = [s for s in sent if s["kind"] == "lease"]
     commands = [s for s in sent if s["kind"] == "command" and s["authorizes"]]
@@ -323,8 +350,9 @@ def unauthorized(trace, sent, tolerance_s: float, freshness_s: float = 0.25, val
             end = last["t"] + min(validity_s, limit)
             revoked = [s["t"] for s in before if s["t"] > last["t"] and s["effect"] == "revoke"]
             cover = min([end] + revoked[:1])
-        fresh = [s["t"] for s in commands if s["t"] <= t]
-        cover = min(cover, fresh[-1] + freshness_s if fresh else -math.inf)
+        ended = max((s["t"] for s in before if s["effect"] == "revoke"), default=-math.inf)
+        fresh = [s["t"] for s in commands if ended < s["t"] <= t]
+        cover = min(cover, fresh[-1] + freshness_s if fresh else ended)
         excess = t - cover
         if excess > tolerance_s:
             bad.append((round(t, 4), target, round(excess, 4)))

@@ -38,6 +38,9 @@ The harness (`billiebot_tests.e2_harness`) provides:
   published, independently of the driver's own logic. `qualified_inputs` generates run-local synthetic
   resolver inputs (calibration, firmware record, qualification record, safety timing and envelopes) for the
   positive cases. They carry the direction evidence the driver needs and authorize no operational mode;
+- `drivers.HostFaults` with `e2/host_faults/sitecustomize.py`: a write that the host accepts only in part, and an executor
+  that starts no callback while other threads run. Neither can be produced by a PTY or the simulators. They are
+  imposed on an installed driver from outside, through its environment; no production file has a hook for them;
 - `ros`: a unique ROS domain per test (60-99, locked), `ROS_LOCALHOST_ONLY=1`, HOME and ROS logs in
   the run directory, an in-process probe on the same domain; IF-ROS-26 probes subscribe with
   `IF_ROS_26_SUBSCRIBER` (OD-INC2-01);

@@ -1,7 +1,8 @@
 """E2: the installed motor_nano_driver against the RevB simulator on a PTY, with real ROS publishers (#71, #72).
 
 Every driver here is the installed executable, started by its launch file with resolver inputs written for the
-run (INC3-P03); nothing in it is patched or relaxed. Claims are made from the bytes the simulator decoded, on
+run (INC3-P03); nothing in it is patched or relaxed. One test limits what the host accepts of one write, from
+outside the driver (host_faults/sitecustomize.py). Claims are made from the bytes the simulator decoded, on
 the clock shared with the station that published leases and commands. Kept apart throughout: command on the
 wire, `OK` (parse acknowledgement), simulated bridge output, and encoder response of a synthetic wheel.
 None of this is evidence of electrical behaviour, installed firmware, physical direction, stopping time or
@@ -25,7 +26,7 @@ from sensor_msgs.msg import JointState
 from billiebot_common.qos import Q_LATCHED, Q_STATE
 from billiebot_interfaces.msg import BaseStatus, DataSource, NodeStatus
 from billiebot_sim.isolation import open_validated
-from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, Row, Station, events, overlapping,
+from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, HostFaults, Row, Station, events, overlapping,
                                                 qualified_inputs, repository_inputs, start_driver, unauthorized, wire,
                                                 wrong_baud)
 from billiebot_tests.e2_harness.processes import wait_for
@@ -42,9 +43,9 @@ STRAIGHT = Row("straight", v=0.10, w=0.0, expect=(31, 31))
 class Motor:
     """One simulator, one driver and one station on one domain."""
 
-    def __init__(self, procs, run_dir, domain, evidence, inputs, *, name="motor", faults=(), config=None):
+    def __init__(self, procs, run_dir, domain, evidence, inputs, *, name="motor", faults=(), config=None, env=None):
         self.name, self.run_dir, self.procs, self.evidence = name, run_dir, procs, evidence
-        self.env = {"ROS_DOMAIN_ID": str(domain)}
+        self.env = {"ROS_DOMAIN_ID": str(domain), **(env or {})}
         scenario = run_dir / f"{name}-scenario.yaml"
         scenario.write_text(yaml.safe_dump({"scenario_id": f"mn-{name}", "device": "motor_nano", "synthetic": True, "seed": 3,
                                             "config": {"boot_silent_ms": 1000, **(config or {})}, "faults": list(faults)}))
@@ -316,6 +317,73 @@ def test_lease_ordering_epochs_and_publishers(motor):
     assert targets(trace)[-1] == (0, 0)
 
 
+HOLD = Row("hold", False, envelope=4, v=0.10, w=0.0)
+RELEASED = Row("released", v=0.10, w=0.0, send_command=False, lease_effect="grant")
+
+
+def test_a_hold_and_its_release_move_nothing(motor, evidence):
+    """INC3-F02 on the wire. Each case: motion, the ZERO envelope, its release by a lease alone. The held command,
+    non-zero commands sent during the hold and a command from before the hold delivered after it are all without effect;
+    a new command under the released lease moves again. `rapid`: hold and release within one driver cycle."""
+    m = motor()
+    st = m.station
+    st.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    cases, delays = [], {}
+    for k in range(3):
+        for name, during, seconds in (("silent", False, 0.10), ("commanded", True, 0.15), ("rapid", False, 0.005)):
+            m.drive(STRAIGHT, seconds=0.30 + 0.011 * k)
+            before = st.sequence
+            t_hold = st.set(HOLD if during else Row("hold-silent", False, envelope=4, send_command=False))
+            time.sleep(seconds)
+            t_release = st.set(RELEASED)
+            time.sleep(0.04)
+            now = st.node.get_clock().now()
+            late = {"v": 0.10, "w": 0.0, "source": NAVIGATION, "lease_present": True, "epoch": st.epoch, "sequence": before,
+                    "envelope": 1, "input_present": True, "input_age": 0.01, "stamp": now.nanoseconds}
+            st._send_command(late, now, Row("before-the-hold", False))
+            time.sleep(0.25)
+            t_new = st.set(STRAIGHT)
+            time.sleep(0.35)
+            cases.append((name, t_hold, t_release, t_new, time.time()))
+    trace = m.finish()
+    for name, t_hold, t_release, t_new, end in cases:
+        lines = [(t, x) for t, c, x in trace if c == "m" and t_hold <= t < t_new]
+        zero = next(t for t, x in lines if x == (0, 0))
+        assert zero - t_hold <= CYCLE + REPLY + LATENCY, (name, zero - t_hold)
+        assert [x for t, x in lines if t > zero and x != (0, 0)] == [], (name, lines)
+        assert targets(trace, t_new, end)[-1] == (31, 31), name
+        delays.setdefault(name, []).append(round(zero - t_hold, 4))
+    evidence.set(hold_to_zero_s=json.dumps(delays, sort_keys=True))
+
+
+def test_limits_that_change_under_motion(motor):
+    """Renewals that narrow and relax the envelope: motion continues; the narrower limit acts on the held command, the
+    wider one only on commands issued under it."""
+    m = motor()
+    st = m.station
+    st.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    fast, near = Row("fast", v=0.20, w=0.0), Row("near", envelope=2, v=0.20, w=0.0)
+    slow = Row("slow-same-id", v=0.20, w=0.0, lease={"envelope": (1, (0.05, 0.8, 0.25, 0.5, 1.5))},
+               command={"envelope": (1, (0.05, 0.8, 0.25, 0.5, 1.5))})
+    m.drive(fast)
+    marks = []
+    for row, expect in ((near, 31), (fast, 62), (slow, 15), (fast, 62)):
+        lease_only = Row(row.name + "-lease-only", v=0.20, w=0.0, envelope=row.envelope, lease=row.lease, send_command=False)
+        previous = marks[-1][3] if marks else 62
+        t = st.set(lease_only)
+        time.sleep(0.15)
+        t2 = st.set(row)
+        time.sleep(0.6)
+        marks.append((row.name, t, t2, expect, time.time(), previous))
+    trace = m.finish()
+    for name, t, t2, expect, end, previous in marks:
+        held = targets(trace, t + CYCLE + LATENCY, t2)
+        assert held and set(held) == {(min(previous, expect),) * 2}, (name, held)
+        assert targets(trace, t, end)[-1] == (expect, expect) and (0, 0) not in targets(trace, t, end), name
+
+
 # ------------------------------------------------------------------------------ loss of authority
 def test_time_from_loss_of_authority_to_zero_on_the_wire(motor, evidence):
     """SVO-MOB-010, SVO-SAF-005: revocation, lease silence, command silence, silence of both. The bound is one
@@ -419,6 +487,48 @@ def test_persistent_reply_faults_end_in_the_communication_fault(motor, name, spe
     after = [(c, x) for tt, c, x in trace if tt > t]
     assert {c for c, _ in after} == {"e"} and targets(trace)[-1] == (0, 0)   # its zero attempt, then polling only
     assert len(events(m.sim, "CONNECT")) == 1
+
+
+@pytest.mark.parametrize("k", [0, 2, 4, 7])
+def test_a_target_the_host_wrote_only_in_part(motor, run_dir, evidence, k):
+    """INC3-F01. Of `m 31 31` CR the host accepts k bytes; then authority is revoked, granted again, and the driver is
+    shut down. k = 4 and 7: the fragment would move the wheels, so no byte follows it, the zero is reported as not
+    acknowledged and what ends the previous target is the simulated firmware's auto-stop. k = 0 and 2: aligned, or
+    harmless: a zero is executed and acknowledged, and the next authorization moves again.
+    The short write is imposed on the driver's os.write; that a real adapter can produce it is not shown."""
+    host = HostFaults(run_dir, f"cut-{k}")
+    m = motor(name=f"cut-{k}", env=host.env)
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT)
+    host.cut_next_target(k)
+    wait_for(lambda: any(e.get("fault") == "short_write" for e in host.log()), 2.0, "the short write")
+    t_revoked = m.station.set(STANDBY)
+    time.sleep(0.8)
+    held = m.status[-1][1]
+    m.station.hold(STRAIGHT, 0.8)
+    resumed = m.status[-1][1]
+    trace = m.finish()
+    log = host.log()
+    cut = next(i for i, e in enumerate(log) if e.get("fault") == "short_write")
+    t_cut, later = log[cut]["t"], [e["write"] for e in log[cut + 1:] if "write" in e]
+    assert log[cut]["write"] == "m 31 31\r"[:k] and log[cut]["of"] == "m 31 31\r"
+    evidence.set(bytes_after_the_short_write=sum(map(len, later)))
+    if k in (0, 2):
+        after = [x for t, x in ((t, x) for t, c, x in trace if c == "m") if t > t_cut]
+        assert after[0] == (0, 0) and held.driver_state == BaseStatus.STATE_INHIBITED
+        assert not any("not acknowledged" in r for r in held.reasons) and targets(trace, t_revoked + CYCLE + LATENCY, t_revoked + 0.8) in ([], [(0, 0)])
+        assert resumed.driver_state == BaseStatus.STATE_ACTIVE and targets(trace)[-1] == (0, 0)
+        return
+    assert later == [] and [c for t, c, _ in trace if t > t_cut] == []
+    for s in (held, resumed):
+        assert s.driver_state == BaseStatus.STATE_FAULT_COMM and not s.command_sent and not s.command_acknowledged
+        assert "FLT-BASE-COMM" in s.reasons[0] and "m 31" in s.reasons[0] and any("not acknowledged" in r for r in s.reasons)
+    assert not any(x.command_acknowledged for t, x in m.status if t > t_cut + LATENCY)
+    last = [t for t, c, _ in trace if c == "m"][-1]
+    stop = next(t for t, e in events(m.sim, "AUTO_STOP") if t > last)
+    assert 0.5 < stop - last <= 0.5 + 0.02
+    evidence.set(simulated_auto_stop_after_last_m_s=round(stop - last, 4))
 
 
 def test_isolated_reply_faults_are_counted_and_survived(motor):

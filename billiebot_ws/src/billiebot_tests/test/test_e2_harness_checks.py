@@ -103,3 +103,20 @@ def test_non_operational_inputs_state_every_operational_input_absent():
     from billiebot_common.config.resolver import ABSENT, INPUT_OPTIONS
     assert set(environment.NON_OPERATIONAL_INPUTS) == set(INPUT_OPTIONS) - {"config_root", "output_dir", "host_role"}
     assert set(environment.NON_OPERATIONAL_INPUTS.values()) == {ABSENT}
+
+
+# ------------------------------------------------------------------------------- authority oracle
+def test_the_authority_oracle_ends_a_command_with_a_hold():
+    """INC3-F02: a non-zero target after hold and release needs a command published after the hold."""
+    from billiebot_tests.e2_harness.drivers import unauthorized
+
+    def lease(t, effect):
+        return {"t": t, "kind": "lease", "authorizes": effect == "grant", "effect": effect, "validity": 0.30}
+
+    def command(t, authorizes=True):
+        return {"t": t, "kind": "command", "authorizes": authorizes, "effect": ""}
+    sent = [lease(0.0, "grant"), command(0.0), lease(0.10, "revoke"), command(0.10, False), lease(0.12, "grant")]
+    assert unauthorized([(0.05, "m", (31, 31)), (0.11, "m", (0, 0))], sent, 0.05) == ([], 0.0)
+    bad, _ = unauthorized([(0.20, "m", (31, 31))], sent, 0.05)
+    assert [b[:2] for b in bad] == [(0.2, (31, 31))]
+    assert unauthorized([(0.20, "m", (31, 31))], sent + [command(0.19)], 0.05) == ([], 0.0)

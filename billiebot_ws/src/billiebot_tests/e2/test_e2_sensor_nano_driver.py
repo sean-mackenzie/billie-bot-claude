@@ -21,7 +21,7 @@ from sensor_msgs.msg import FluidPressure, Imu, MagneticField, Temperature
 
 from billiebot_common.qos import Q_LATCHED, Q_SENSOR, Q_STATE
 from billiebot_interfaces.msg import BatteryRaw, DataSource, NodeStatus, SensorNanoStatus
-from billiebot_tests.e2_harness.drivers import Station, events, qualified_inputs, repository_inputs, start_driver, wrong_baud
+from billiebot_tests.e2_harness.drivers import HostFaults, Station, events, qualified_inputs, repository_inputs, start_driver, wrong_baud
 from billiebot_tests.e2_harness.simulators import start_simulator
 
 NO_IDENTITY = "the driver under test publishes no host runtime identity (IF-ROS-26 is host_monitor's)"
@@ -31,12 +31,13 @@ S = SensorNanoStatus
 
 
 class Sensor:
-    def __init__(self, procs, run_dir, domain, evidence, inputs=None, *, name="sensor", faults=(), config=None):
+    def __init__(self, procs, run_dir, domain, evidence, inputs=None, *, name="sensor", faults=(), config=None, env=None):
         self.name, self.run_dir, self.procs, self.evidence, self.domain = name, run_dir, procs, evidence, domain
         self.scenario = run_dir / f"{name}-scenario.yaml"
         self.scenario.write_text(yaml.safe_dump({"scenario_id": f"sn-{name}", "device": "sensor_nano", "synthetic": True, "seed": 5,
                                                  "config": {"boot_silent_ms": 500, **(config or {})}, "faults": list(faults)}))
         self.sim = start_simulator(procs, f"{name}-sim", scenario=self.scenario)
+        self.t_sim = time.time()                             # about the simulation's time zero (exactly: summary.json)
         evidence.scenario(self.sim)
         self.station = st = Station(domain)
         self.status = st.subscribe(S, "/sensor_nano/status", Q_LATCHED)
@@ -47,7 +48,7 @@ class Sensor:
         self.pressure = st.subscribe(FluidPressure, "/barometer/pressure", Q_SENSOR)
         self.temperature = st.subscribe(Temperature, "/barometer/temperature", Q_SENSOR)
         self.driver = start_driver(procs, f"{name}-driver", "sensor_nano_driver", self.sim.path, self.sim.run_dir,
-                                   inputs or repository_inputs(), env={"ROS_DOMAIN_ID": str(domain)})
+                                   inputs or repository_inputs(), env={"ROS_DOMAIN_ID": str(domain), **(env or {})})
 
     @property
     def measurements(self):
@@ -229,6 +230,50 @@ def test_stale_battery_records_under_a_live_stream(sensor, evidence):
     assert s.stream("B").fresh and s.status[-1][1].reset_count == 0
     s.finish()
     evidence.set(stale_after_last_b_s=round(t_change - last_b, 3))
+
+
+@pytest.mark.parametrize("released_after", [3.05, 3.6])
+def test_settling_records_processed_late_are_not_published(sensor, run_dir, evidence, released_after):
+    """INC3-F03. The ROS executor starts no callback from the settling time until after its end while the reader thread
+    goes on; then the 0.1 s timer and the reader's event are both due. Which of them runs first is the executor's
+    choice and is not controlled here (the E1 tests force each order)."""
+    host = HostFaults(run_dir, "late")
+    s = sensor(env=host.env)
+    t_settling, _ = s.until(S.LINK_SETTLING)
+    host.stall()
+    time.sleep(max(0.0, t_settling + released_after - time.time()))
+    t_release = host.release()
+    t, m = s.until(S.LINK_STREAMING, 10.0)
+    time.sleep(1.0)
+    s.finish()
+    assert t >= t_release and any(e.get("fault") == "stall" for e in host.log())
+    # The receipt time is the message stamp (for B plus half its averaging window).
+    receipts = [stamp(x) + (0.1 if got is s.battery else 0.0) for got in s.measurements for _, x in got]
+    opened = events(s.sim, "CONNECT")[0][0]
+    assert receipts and min(receipts) >= opened + SETTLE - 0.005
+    first = next(m for x, m in s.status if x >= t_release and m.link_state in (S.LINK_VERIFYING, S.LINK_STREAMING))
+    accepted = sum(r.records_accepted for r in first.streams)                # 68 records/s, from 3.0 s after the open only
+    assert accepted <= 68 * (t_release - opened - SETTLE + LATENCY) + 5
+    evidence.set(released_after_open_s=round(t_release - opened, 3), first_receipt_after_open_s=round(min(receipts) - opened, 3))
+
+
+def test_the_self_check_failure_is_not_lost_with_a_full_queue(sensor, run_dir, evidence):
+    """INC3-F04. The device reports the failed self-check when it starts and goes on sending; the executor starts no
+    callback until more lines than the queue holds have followed. FAULT, nothing is published, and it stays."""
+    host = HostFaults(run_dir, "full")
+    host.stall()
+    s = sensor(env=host.env, faults=[{"fault": "crc_self_check_failure", "trigger": {"at_us": 0}}])
+    s.until(S.LINK_CLOSED)                                                   # published before the executor runs
+    time.sleep(6.0)
+    t_release = host.release()
+    t, m = s.until(S.LINK_FAULT, 3.0)
+    time.sleep(4.0)
+    last = s.status[-1][1]
+    assert t >= t_release and s.states(t) == ["FAULT"] and any("self-check failed" in r for r in last.reasons)
+    assert s.node[-1][1].state == NodeStatus.STATE_FAULT and last.queue_overflows > 0 and not any(s.measurements)
+    s.finish()
+    assert events(s.sim, "SELF_CHECK_FAILURE_LINE")
+    evidence.set(queue_overflows=last.queue_overflows)
 
 
 def test_a_device_reset_settles_again(sensor):
