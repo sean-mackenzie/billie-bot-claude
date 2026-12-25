@@ -7,17 +7,26 @@ controlled clock.
 States: CLOSED, BOOT_WAIT, VERIFYING, INHIBITED, ACTIVE, FAULT_COMM, FAULT_RESET, FAULT_ROLE, as in the
 §13.4 table. The port is opened once; every fault state is left only by a new process.
 
-Serial transactions. One request, then its reply, then the next request. The protocol has no sequence
-number, so alignment is tracked per reply shape:
-  * No reply within the deadline: the reply may still come, and the command may have been executed. Before
-    the next request the line is watched until it has been quiet for one more deadline; anything that
-    arrives is counted late and discarded.
-  * If the missing reply was not seen there, the next reply of the same shape is `ambiguous` when only one
-    arrives in the full window: it is not used as a measurement or an acknowledgement, and it counts as a
-    failure of that transaction. Two arriving means the last one is the current one.
-  * A reply that belongs to no request, of any shape, is counted and makes its shape suspect again.
-  * After an ambiguous reply the line is watched again before the shape is trusted. A first zero does not wait
-    for that; it is then acknowledged only by as many `OK` as can be due, or by a repeated zero.
+Serial transactions. One request, then its reply, then the next request. The protocol has no sequence number and
+the firmware's `OK` is the same for every `m` and for `r`. What can be known about a reply follows from the order
+alone (INC3B-F01). RevB executes one line at a time and prints at most one reply per line into one buffer, so a reply
+may be late or lost but never overtakes an earlier one:
+  * `_unanswered` is the ordered list of the lines that may still be answered. A reply is matched to the EARLIEST of its
+    shape; that line and all before it will not be answered any more. The true sender is that line or a later one.
+  * A reply therefore belongs to the current request for certain only if no earlier line of its shape is open.
+    Otherwise it is `ambiguous`: no measurement, no acknowledgement, and a failure of that transaction.
+  * Nothing else shortens the list: not time, a quiet line, an emptied input buffer or a repeated request. After a
+    lost reply it is the reply to a LATER request of the other shape that proves the lost one gone. Two open `e`
+    would stay ambiguous for ever, so no `e` is sent while an earlier one is open; the `m` of the cycle resolves it,
+    and in INHIBITED an `m 0 0` does. In a fault no `m` may be sent: there the doubt stays.
+  * After a time-out or an ambiguous reply the line is watched until it has been quiet for one more deadline before
+    the next request. That lets late replies arrive while they can still be told apart; it proves nothing. A first
+    zero does not wait for it.
+  * A reply that no open line can have sent is counted, and one more of its kind is then expected.
+"A zero was executed" is a weaker statement than "this request was acknowledged": a reply whose earliest sender is a
+zero, with no other `m` or `r` open after it, proves the first without telling which of several zeros answered.
+`zero_unconfirmed` ends with the first, `command_acknowledged` and `last_ack` need the second.
+Not detectable: a device that answers one line twice, or a corrupted line that forms another valid one (no checksum).
 Failures are counted per transaction type; five in a row of EITHER type is FAULT_COMM, so a type that
 keeps failing is not hidden by another that succeeds.
 
@@ -26,15 +35,15 @@ once more immediately before the `m` request is written, from the state at that 
 never computed before a blocking read and sent after it. When authority is gone the zero command is sent
 first thing, without waiting for the quiet period and without the per-cycle change bound.
 
-`m 0 0` on entry to INHIBITED is sent once. It is repeated only while it has not been acknowledged (so
-that a failed write is not taken for a delivered zero), which the failure limit bounds; then no `m` is sent
-and the firmware's own auto-stop holds the outputs at zero.
+`m 0 0` on entry to INHIBITED is sent once. It is repeated while no zero is known to be executed (so that a failed
+write is not taken for a delivered zero), and once after a lost `e` reply, as above; the failure limit bounds both.
+Otherwise no `m` is sent and the firmware's own auto-stop holds the outputs at zero.
 
 Incomplete writes (INC3-F01). The driver keeps the bytes the host has accepted since the last CR, which is what
 the firmware's line buffer can hold at most:
   * nothing, or one letter: the next request replaces the letter, so the link is still aligned;
   * the start of an `m` that can only execute as `m 0 0`: a CR ends it before the next request, as a transaction of
-    its own. Its `OK` is never taken for the acknowledgement of the request after it;
+    its own. Its `OK` is never taken for that of the request after it;
   * the start of an `m` with a digit 1 to 9, or an unknown number of bytes: ANY later line, a zero or an `e`
     included, would first execute the fragment. The driver goes to FAULT_COMM at once and writes nothing more
     in this process, not even at shutdown. No zero is sent and none is reported: `zero_unconfirmed` stays
@@ -46,7 +55,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections import Counter, deque
+from collections import deque
 from dataclasses import dataclass, replace
 from typing import Callable
 
@@ -62,6 +71,8 @@ STATE_NAMES = ("CLOSED", "BOOT_WAIT", "VERIFYING", "INHIBITED", "ACTIVE", "FAULT
 FAULTS = (FAULT_COMM, FAULT_RESET, FAULT_ROLE)
 ROLE_NOT_ATTEMPTED, ROLE_IN_PROGRESS, ROLE_VERIFIED, ROLE_FAILED = range(4)                    # RoleVerification
 FLT_ROLE, FLT_COMM, FLT_RESTART = "FLT-ROLE-MOTOR", "FLT-BASE-COMM", "FLT-BASE-RESTART"
+ZERO_REQUEST = mp.motor_request(0, 0, 0)
+MAX_OPEN = 32             # the failure limit keeps `_unanswered` far shorter; only polling a silent device in a fault gets here
 
 
 @dataclass(frozen=True)
@@ -103,6 +114,14 @@ class Reply:
     t_sent: float = math.nan
     t_reply: float = math.nan
     written: bool = False                        # the host accepted the whole request
+    zero: bool = False                           # proves that an `m 0 0` was executed after every other `m`
+
+
+@dataclass(eq=False)
+class _Line:
+    """A request that was written in full and may still be answered."""
+    kind: str                                    # shape of its reply
+    zero: bool                                   # `m 0 0`
 
 
 @dataclass(frozen=True)
@@ -164,8 +183,8 @@ class MotorDriver:
         self.encoder_reset = "not attempted"
         self._reader = mp.ReplyReader()
         self._fail = {mp.COUNTS: 0, mp.OK: 0}
-        self._due: Counter[str] = Counter()      # per shape: replies to earlier lines that may still arrive
-        self._probation: set[str] = set()        # shapes cleared by the next quiet period
+        self._unanswered: deque[_Line] = deque(maxlen=MAX_OPEN)            # in the order sent
+        self._order_lost = False                 # a line had to be dropped from `_unanswered`: no reply is certain any more
         self._quiet_needed = False
         self._line: bytes | None = b""           # accepted by the host since the last CR; None: not known
         self._phase, self._phase_t = "", 0.0
@@ -270,12 +289,33 @@ class MotorDriver:
     def _unmatched(self, kind: str) -> None:
         if kind == mp.MALFORMED:
             self.counters.malformed_replies += 1
-        elif self._due[kind]:
+        elif (line := self._match(kind)) is not None:
             self.counters.late_replies += 1
-            self._due[kind] -= 1
+            if self._zero_tried and not self._unsafe() and self._proves_zero(line):
+                self._zero_pending = False
         else:
             self.counters.unexpected_replies += 1
-            self._due[kind] += 1                                     # replies and requests have slipped
+            self._expect(kind, zero=False)                           # replies and requests have slipped
+
+    def _expect(self, kind: str, zero: bool) -> _Line:
+        self._order_lost = self._order_lost or len(self._unanswered) == MAX_OPEN
+        self._unanswered.append(line := _Line(kind, zero))
+        return line
+
+    def _may_answer(self, kind: str) -> bool:
+        return any(line.kind == kind for line in self._unanswered)
+
+    def _match(self, kind: str) -> _Line | None:
+        """The earliest open line that can have sent this reply. It and all lines before it are closed."""
+        if not self._may_answer(kind):
+            return None
+        while (line := self._unanswered.popleft()).kind != kind:
+            pass
+        return line
+
+    def _proves_zero(self, line: _Line) -> bool:
+        """`line` is the earliest possible sender of an `OK`; the later ones are still open."""
+        return not self._order_lost and line.zero and all(x.zero for x in self._unanswered if x.kind == mp.OK)
 
     def _unsafe(self) -> bool:
         """A further byte could end a line that moves a wheel."""
@@ -296,10 +336,7 @@ class MotorDriver:
                     end = self.clock() + quiet
             else:
                 if now >= end:                                       # quiet, not merely the time limit
-                    self._quiet_needed = False
-                    for kind in self._due:                           # one unseen reply stays suspect, once
-                        self._due[kind] = 0 if kind in self._probation else min(1, self._due[kind])
-                    self._probation.clear()
+                    self._quiet_needed = False                       # says nothing about the replies still open
         if self._reader.partial:                                     # an unterminated fragment answers nothing
             self.counters.malformed_replies += 1
             self._reader.clear()
@@ -326,32 +363,33 @@ class MotorDriver:
             self.counters.write_failures += 1
             return self._failed(expect)
         t_sent = self.clock()
-        deadline, need = t_sent + timeout, self._due[expect] + 1
+        deadline = t_sent + timeout
+        mine = self._expect(expect, zero=expect == mp.OK and request == ZERO_REQUEST)
         got: list[tuple[tuple[int, int] | None, float]] = []
-        while (now := self.clock()) < deadline and len(got) < need:
+        certain = zero = False
+        while (now := self.clock()) < deadline and not certain:
             data = self.port.read(deadline - now)
             for kind, counts in self._reader.feed(data) if data else ():
-                if kind == expect:
+                if kind == expect and not certain:
+                    line = self._match(kind)
+                    certain, zero = line is mine and not self._order_lost, zero or self._proves_zero(line)
                     got.append((counts, self.clock()))
                 else:
                     self._unmatched(kind)
         if not got:
             self.counters.reply_timeouts += 1
-            self._due[expect] += 1
             self._quiet_needed = True
             return replace(self._failed(expect), written=True)
-        self._due[expect] = max(0, need - len(got))
         counts, t_reply = got[-1]
         self.counters.late_replies += len(got) - 1
-        if len(got) < need:
+        if not certain:
             self._quiet_needed = True
-            self._probation.add(expect)
             self.counters.ambiguous_replies += 1
             self._count_failure(expect)
-            return Reply(False, counts, True, t_sent, t_reply, True)
+            return Reply(False, counts, True, t_sent, t_reply, True, zero)
         if expect in self._fail:
             self._fail[expect] = 0
-        return Reply(True, counts, False, t_sent, t_reply, True)
+        return Reply(True, counts, False, t_sent, t_reply, True, zero)
 
     def _count_failure(self, expect: str) -> None:
         if expect in self._fail:
@@ -429,8 +467,10 @@ class MotorDriver:
         if self.state == ACTIVE and (not d.permitted or d.interruptions != self._interruptions):
             self._enter_inhibited()                                  # also for a hold or revocation that is over already
         self._interruptions = d.interruptions
-        if self._zero_pending:
-            self._send_zero()
+        self._settle_line(preempt=lambda: (self._zero_pending and not self._zero_tried)
+                          or (self.state == ACTIVE and not self._decide().permitted))
+        if self._zero_pending or (self.state == INHIBITED and self._may_answer(mp.COUNTS)):
+            self._send_zero()                                        # the second: its `OK` closes a lost `e`
             if self.state in FAULTS:
                 return
         self._poll_encoders()
@@ -493,7 +533,7 @@ class MotorDriver:
                 self._enter_inhibited()                              # a zero is the next request
         if r.ok:
             self._last_ack = r.t_reply
-        if target.counts == (0, 0) and self._zero_pending and r.ok:
+        if target.counts == (0, 0) and r.zero:
             self._zero_pending = False
         self._check_failures()
 
@@ -520,6 +560,8 @@ class MotorDriver:
     # ------------------------------------------------------------------------------- encoders
     def _poll_encoders(self, faulted: bool = False) -> None:
         self._settle_line(preempt=lambda: self.state == ACTIVE and not self._decide().permitted)
+        if self._may_answer(mp.COUNTS) and not faulted:              # two open `e` could never be told apart
+            return
         r = self._transact(mp.encoder_request(), mp.COUNTS, self.settings.reply_timeout_s)
         if r.counts is None:
             self._gap = True

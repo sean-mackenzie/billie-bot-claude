@@ -298,18 +298,29 @@ def test_a_late_acknowledgement_is_not_taken_for_the_next_one():
     assert rig.driver.counters.late_replies >= 3
 
 
-def test_an_ambiguous_encoder_reply_is_not_a_measurement():
+def test_a_lost_encoder_reply_leaves_a_gap_and_the_next_covers_it():
+    """The `OK` in between shows that the lost reply will not come any more, so the next one is the current one."""
     rig = Rig()
     rig.active(0.1, cycles=12)
     rig.port.rules = [(lambda line, k=[0]: is_e(line) and (k.__setitem__(0, k[0] + 1) or k[0] == 1), "drop")]
     first = rig.drive(0.1)
     assert first.sample is None and first.odometry is None and first.measured_cpf is None
-    second = rig.drive(0.1)                                                 # answered, but by which request?
-    assert second.sample.kind == enc.AMBIGUOUS and second.odometry is None
-    assert second.counters.ambiguous_replies == 1
-    third = rig.drive(0.1)
-    assert third.sample.kind == enc.ACCEPTED and third.sample.dt == pytest.approx(0.1, abs=0.02)
-    assert third.measured_cpf == pytest.approx((31, 31), abs=1.5)           # covers the whole interval
+    second = rig.drive(0.1)
+    assert second.sample.kind == enc.ACCEPTED and second.sample.dt == pytest.approx(0.085, abs=0.02)
+    assert second.measured_cpf == pytest.approx((31, 31), abs=1.5)          # covers the whole interval
+
+
+def test_an_ambiguous_encoder_reply_is_not_a_measurement():
+    """In a fault no `m` may be sent, so nothing can show which of two polls was answered."""
+    rig = Rig()
+    rig.active(0.1, cycles=12)
+    rig.port.rules = [(is_e, "drop")]
+    rig.until(core.FAULT_COMM, 8)
+    rig.cycle()
+    rig.port.rules = []
+    for _ in range(3):
+        report = rig.cycle()
+        assert report.sample.kind == enc.AMBIGUOUS and report.odometry is None and report.measured_cpf is None
 
 
 @pytest.mark.parametrize("reply", [b"12\r\n", b"1 2 3\r\n", b"\xff\xfe\r\n", b"OK\r\n", b"Invalid Command\r\n", b"x" * 90 + b"\r\n"])

@@ -4,6 +4,10 @@ FakeMotorPort is written from the RevB contract (SW §12.3), independently of th
 and of billiebot_sim: it parses the request bytes itself and records every line with its time. Time only
 moves when the driver waits (read with a time-out) or when a test advances the clock, so a cycle's
 timing is exact and repeatable. It is not a motor model: encoder counts follow the target ideally.
+
+Replies leave in the order of their requests, as from RevB (one loop, one transmit buffer): a delayed one holds back
+those behind it. `answers` is the device's own record of which request sent each delivered reply. It labels
+nothing on the wire; the driver has no access to it.
 """
 
 from __future__ import annotations
@@ -72,7 +76,8 @@ class FakeMotorPort:
         self.executed: list[tuple[float, bytes, int, int]] = []
         self.written: list[tuple[float, bytes]] = []      # every accepted write, terminated or not
         self.rules: list[tuple[object, object]] = []
-        self.pending: list[tuple[float, bytes]] = []
+        self.pending: list[tuple[float, bytes, int]] = []            # (due, reply, index of the request in `lines`)
+        self.answers: list[tuple[float, bytes, int]] = []             # the same, as delivered to the host
         self.counts = [0.0, 0.0]
         self.target = (0, 0)
         self.t_motion = clock.t
@@ -149,7 +154,8 @@ class FakeMotorPort:
                     reply += action[1]
                 elif action[0] == "raise":
                     raise PortLost("write failed: EIO")
-        self.pending.append((at, reply))
+        at = max([at] + [p[0] for p in self.pending])
+        self.pending.append((at, reply, len(self.lines) - 1))
 
     def read(self, timeout: float) -> bytes:
         assert not self.closed
@@ -164,6 +170,7 @@ class FakeMotorPort:
         self.clock.t = max(self.clock.t, due)
         ready = [p for p in self.pending if p[0] <= self.clock.t]
         self.pending = [p for p in self.pending if p[0] > self.clock.t]
+        self.answers += [(self.clock.t, p[1], p[2]) for p in ready]
         return b"".join(p[1] for p in ready)
 
     def close(self) -> None:
