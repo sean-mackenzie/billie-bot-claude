@@ -196,7 +196,7 @@ def test_damaged_lost_and_out_of_range_records(sensor, evidence):
                        {"fault": "adc_out_of_range", "trigger": {"at_record": at + 100}, "clear": {"count": 3},
                         "params": {"value": 1024.0}}])
     s.until(S.LINK_STREAMING)
-    time.sleep(4.5)
+    time.sleep(6.0)                                                          # the last injection, 4.4 s from here, and one 1 Hz status after it
     m = s.status[-1][1]
     assert m.link_state == S.LINK_STREAMING and m.reset_count == 0
     assert (m.crc_errors, m.format_errors) == (5, 3) and m.sequence_gaps >= 1
