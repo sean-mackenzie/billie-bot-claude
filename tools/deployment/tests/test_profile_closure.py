@@ -35,16 +35,28 @@ def test_all_six_profiles_defined_with_existing_roots_and_assets() -> None:
 
 def test_closure_matches_colcon_reference() -> None:
     cases = {
-        "jetson_operational": 9,  # colcon list --packages-up-to <roots> | wc -l
-        "pi_operational": 9,
-        "pi_commissioning": 10,
+        # One more each since INC-3 (#71, #43): billiebot_base takes its configuration from billiebot_common.
+        "jetson_operational": 10,  # colcon list --packages-up-to <roots> | wc -l
+        "pi_operational": 10,
+        "pi_commissioning": 11,
         # 5 since INC-2 (#104): billiebot_tests declares its E2 run-time dependencies billiebot_sim and
         # billiebot_common (SW Table 30-1: the mocked-integration closure contains tests, sim, common, ...)
-        "ci_simulation": 5,
+        # 6 since INC-3: E2 runs the installed drivers of billiebot_base
+        "ci_simulation": 6,
     }
     for name, expected in cases.items():
         inner, _ = pc.closure(PKGS, CFG["profiles"][name]["runtime_roots"])
         assert len(inner) == expected, name
+
+
+def test_operational_closures_hold_no_simulator_or_test_package() -> None:
+    """INC-3: the drivers depend on neither the simulators nor the bench package (V2-DEP-002, part)."""
+    for name in ("jetson_operational", "pi_operational"):
+        inner, _ = pc.closure(PKGS, CFG["profiles"][name]["runtime_roots"])
+        assert not {"billiebot_sim", "billiebot_tests", "billiebot_sensor_tests"} & set(inner), name
+    base, ext = pc.closure(PKGS, ["billiebot_base"])
+    assert base == ["billiebot_base", "billiebot_common", "billiebot_interfaces"]
+    assert not {"python3-serial", "tf2_ros"} & set(ext)
 
 
 def test_bringup_coupling_is_visible() -> None:

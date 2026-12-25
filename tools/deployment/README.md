@@ -37,7 +37,7 @@ python3 tools/deployment/profile_closure.py pi_operational --with-test
 |---|---|---|
 | `billiebot_interfaces` | both | Shared messages, services and actions |
 | `billiebot_description` | Jetson (`02_base`) | URDF and the protected CAD geometry |
-| `billiebot_base` | Jetson | Motor Nano serial bridge |
+| `billiebot_base` | Jetson | Motor Nano and Sensor Nano drivers; needs `billiebot_common` (INC-3) |
 | `billiebot_navigation` | Jetson | Nav2, SLAM and EKF configuration (exec-only Nav2 deps) |
 | `billiebot_mission` | Jetson | C++ BT nodes (BehaviorTree.CPP) plus Python action servers |
 | `billiebot_perception` | **both** | OAK-D detector and dog_locator run on the Jetson. Thermal and NoIR (legacy) run on the Pi. Their host libraries (depthai vs. picamera2 / Adafruit MLX90640) are not rosdep-declared |
@@ -49,7 +49,7 @@ python3 tools/deployment/profile_closure.py pi_operational --with-test
 
 **Main finding.** Because `billiebot_bringup` exec-depends on all seven subsystem packages:
 
-- `--packages-up-to` for the Pi profile pulls 9 of 11 packages, including Nav2, SLAM Toolbox,
+- `--packages-up-to` for the Pi profile pulls 10 of 13 packages, including Nav2, SLAM Toolbox,
   BehaviorTree.CPP and the mission;
 - the Jetson profile pulls audio and cognition.
 
