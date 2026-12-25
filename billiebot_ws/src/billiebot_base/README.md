@@ -32,10 +32,28 @@ physical qualification record exists. `/base/status` and `/system/node_status` l
 
 ## What permits a non-zero wheel target
 
-All of these, evaluated again immediately before each `m` request: verified role; established limits;
+All of these: verified role; established limits;
 accepted motor and encoder signs; a valid qualification record with both wheels' direction evidence that
 matches the firmware, the motion-relevant configuration and the calibration record; a valid lease; a fresh
-command issued under it; one publisher on each topic. When any of them ends, `m 0 0` is the next request.
+command issued under it; no second publisher on either topic. The gate is evaluated again immediately before each
+`m` request; when it no longer permits motion, `m 0 0` is the next request.
+
+The number of publishers is not looked up at that moment: the node samples the ROS graph every 0.1 s and the gate uses
+the last sample. A second publisher is therefore acted on after DDS discovery and up to one sample period; until
+then its messages are judged by their content like any other.
+
+**Proximity hold.** The `ZERO` envelope keeps the lease and gives zero at once. Commands from before or during the
+hold never become effective again: its release moves nothing until a new command arrives that names a lease received
+after the release. Between other envelopes a renewal does not interrupt motion; a held command is limited by the newest
+lease and by the lease it was issued under.
+
+**Incomplete `m` writes.** The Motor Nano executes whatever is in its line buffer at the next CR and has no other way
+to empty it. If the host accepted only the beginning of a line and that beginning could move a wheel, the driver goes to
+`FAULT_COMM` and writes nothing more, not even a zero: `m 0 0` would first execute the fragment. `/base/status` then
+says that no zero was issued and none is acknowledged. The firmware's auto-stop, more than 500 ms after the last
+executed `m`, is what ends the previous target; the host cannot confirm it. Recovery needs a restart of the process, and
+relies on the reset of the Nano at port open (SW §12.3) to empty the buffer. Limits: bytes lost after the host
+has written a complete line are not visible to the driver, and the next request can execute the merged line once.
 
 **Contract for the supervisor (INC-4).** A lease with motion authority is honoured only in an epoch in which
 this driver has already received a lease *without* it (source `NONE` or validity 0). The supervisor starts

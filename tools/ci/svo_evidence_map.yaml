@@ -104,7 +104,7 @@ claims:
       - {tier: E1, module: billiebot_sim.test.test_isolation,
          configuration: "NOT_APPLICABLE: endpoint validation reads no repository configuration"}
       - {tier: E1, module: billiebot_tests.test.test_e2_harness_checks,
-         configuration: "NOT_APPLICABLE: harness preflight on synthetic system trees"}
+         configuration: "NOT_APPLICABLE: harness checks on synthetic system trees and traces"}
       - {tier: E2, module: e2.test_e2_isolation,
          cases: [test_environment_is_non_physical, test_live_endpoint_is_accepted_aliases_and_foreign_ptys_are_not,
                  test_killed_simulator_leaves_a_stale_endpoint_that_is_refused, test_missing_or_invalid_simulator_fails_closed,
@@ -448,18 +448,31 @@ claims:
 
   - svo: SVO-MOB-009
     issues: [71]
-    scope: complete
+    scope: partial
     required_environments: [E2]
     outstanding_environments: []
     statement: >-
       No non-zero m reaches the wire in any lease state other than valid: 34 lease and command rows with working
       controls between them, ordering, epochs, a second publisher, expiry during a transaction. The oracle
-      compares every m line with what was published, independently of the driver.
+      compares every m line with what was published, independently of the driver. A command from before or
+      during a proximity hold (ZERO envelope) has no effect after its release. After a target that the host
+      wrote only in part and that could move a wheel, nothing more is written, so nothing executes it.
+    outstanding: >-
+      Owner disposition of INC3-F01: after such a write the driver makes neither the zero attempt nor the encoder
+      polls of SW §13.4 FAULT_COMM, which RevB would append to the fragment. Bytes that are lost after the host has
+      written a complete line cannot be known to the driver; the next request can then execute the merged line.
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers,
-                 test_authority_expiring_during_a_serial_transaction]}
+                 test_authority_expiring_during_a_serial_transaction, test_a_hold_and_its_release_move_nothing,
+                 "test_a_target_the_host_wrote_only_in_part[0]", "test_a_target_the_host_wrote_only_in_part[2]",
+                 "test_a_target_the_host_wrote_only_in_part[4]", "test_a_target_the_host_wrote_only_in_part[7]"]}
       - {tier: E1, module: billiebot_base.test.test_authorization, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_a_cut_target_is_never_executed_after_authority_ended,
+                 test_a_moving_fragment_is_terminal_even_with_authority, test_an_indeterminate_write_is_followed_by_nothing,
+                 test_a_cr_lost_on_the_way_is_not_taken_for_a_confirmed_zero, test_releasing_a_hold_moves_nothing,
+                 test_the_next_process_depends_on_the_reset_at_open]}
 
   - svo: SVO-MOB-010
     issues: [71]
@@ -467,10 +480,11 @@ claims:
     required_environments: [E2]
     outstanding_environments: [E6]
     statement: >-
-      Zero follows the loss of the lease, of the command or of the publisher within one driver cycle, checked
-      again at transmission.
+      Zero follows the end of the lease or of the command within one driver cycle, checked again at transmission.
+      A second publisher is acted on after the next 0.1 s sample of the discovered ROS graph, not at once.
     outstanding: >-
-      Cycle jitter on the Jetson (E6).
+      Cycle jitter on the Jetson (E6). After an incomplete write that could move a wheel no zero is sent; the
+      firmware's auto-stop is what remains (INC3-F01, owner disposition).
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_time_from_loss_of_authority_to_zero_on_the_wire,
@@ -490,13 +504,15 @@ claims:
     statement: >-
       Missing, late, malformed and truncated replies are counted; five consecutive failures of one transaction
       type raise FLT-BASE-COMM; isolated ones are survived; no request is sent while the previous one is open.
+      An incomplete write is counted; one that could move a wheel raises FLT-BASE-COMM at once.
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: ["test_persistent_reply_faults_end_in_the_communication_fault[garbage-spec2-malformed_replies]",
                  "test_persistent_reply_faults_end_in_the_communication_fault[late-reply-spec1-reply_timeouts]",
                  "test_persistent_reply_faults_end_in_the_communication_fault[no-reply-spec0-reply_timeouts]",
                  "test_persistent_reply_faults_end_in_the_communication_fault[truncated-spec3-malformed_replies]",
-                 test_isolated_reply_faults_are_counted_and_survived]}
+                 test_isolated_reply_faults_are_counted_and_survived,
+                 "test_a_target_the_host_wrote_only_in_part[2]", "test_a_target_the_host_wrote_only_in_part[4]"]}
       - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_five_failures_of_one_type_fault_although_the_other_succeeds,
                  test_a_late_acknowledgement_is_not_taken_for_the_next_one,
@@ -649,13 +665,16 @@ claims:
     statement: >-
       Sequence gaps, CRC errors, counts outside the ADC range and stale B records under a live stream are
       detected, counted and never published as measurements; frozen values pass the driver, which claims no
-      detection.
+      detection. A reported CRC self-check failure ends the use of the device, also when the receive queue
+      overflows before or after it.
     outstanding: >-
-      Plausible rate and frozen-value status (battery_monitor, INC-5).
+      Plausible rate and frozen-value status (battery_monitor, INC-5). A self-check report that shares its line with
+      a record cut off by the reset is not an exact match (SW §14.6) and is counted as a format error.
     tests:
       - {tier: E2, module: e2.test_e2_sensor_nano_driver,
          cases: [test_damaged_lost_and_out_of_range_records, test_stale_battery_records_under_a_live_stream,
-                 test_frozen_values_pass_the_driver]}
+                 test_frozen_values_pass_the_driver, test_the_self_check_failure_is_not_lost_with_a_full_queue]}
+      - {tier: E1, module: billiebot_base.test.test_sensor_nano_driver, supporting: true, configuration: recorded}
       - {tier: E1, module: billiebot_base.test.test_sensor_protocol, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_sensor_stream, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
@@ -666,16 +685,24 @@ claims:
     outstanding_environments: []
     statement: >-
       No measurement is published in the 3.0 s after a connection, a detected reset or the return of a silent
-      link, and queued records of that time are not replayed.
+      link, and queued records of that time are neither replayed nor counted for the role or the health of a
+      stream, whichever executor callback runs first (each order in E1; a stalled executor in E2).
     outstanding: >-
       The validity in battery_monitor and the inspection of all texts for protection claims (INC-5).
     tests:
       - {tier: E1, module: billiebot_base.test.test_sensor_stream, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_settle_verify_stream, test_queued_settling_records_are_not_replayed,
                  test_a_reset_settles_again]}
+      - {tier: E1, module: billiebot_base.test.test_sensor_nano_driver, configuration: recorded,
+         cases: [test_a_settling_batch_processed_after_3_s_proves_and_publishes_nothing,
+                 test_a_batch_across_the_boundary_counts_from_3_s_exactly,
+                 test_a_reset_inside_the_queue_settles_from_its_own_time,
+                 test_a_return_after_silence_settles_from_its_first_record, test_a_reconnection_settles_again,
+                 test_control_prompt_callbacks_stream_after_settling]}
       - {tier: E2, module: e2.test_e2_sensor_nano_driver,
          cases: [test_nominal_stream_topics_rates_units_and_stamps, test_a_device_reset_settles_again,
-                 test_link_silence_and_queued_data]}
+                 test_link_silence_and_queued_data, "test_settling_records_processed_late_are_not_published[3.05]",
+                 "test_settling_records_processed_late_are_not_published[3.6]"]}
 
   - svo: SVO-SAF-004
     issues: [71]
@@ -697,14 +724,14 @@ claims:
     required_environments: [E2]
     outstanding_environments: []
     statement: >-
-      Absent, expired, malformed, wrong-epoch and wrong-sequence leases and a restart of the driver give zero;
-      motion resumes only on a new authorization.
+      Absent, expired, malformed, wrong-epoch and wrong-sequence leases, a ZERO envelope and a restart of the driver
+      give zero; motion resumes only on a new authorization, after a hold only on a new command issued under it.
     outstanding: >-
       Restart of the real supervisor and arbiter (INC-4).
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers,
-                 test_driver_crash_and_restart]}
+                 test_driver_crash_and_restart, test_a_hold_and_its_release_move_nothing]}
 
   - svo: SVO-SAF-017
     issues: [71]
