@@ -620,18 +620,21 @@ def test_one_changed_prerequisite_keeps_the_driver_inhibited(procs, run_dir, evi
             motors[name].station.set(STANDBY)
         for name, m in motors.items():
             m.until(BaseStatus.STATE_INHIBITED, 60.0)
-        for m in motors.values():
-            m.station.set(DRIVE)
+        t0 = max(m.station.set(DRIVE) for m in motors.values())
         time.sleep(1.5)
+        # Judged over one window, taken before any case is stopped: stopping one and reading its trace occupies this
+        # process, which also publishes the leases of the others, and a late lease rightly expires in the driver.
+        window = {name: [s for t, s in list(m.status) if t >= t0 + 0.3] for name, m in motors.items()}
         ids = {}
         for name, m in motors.items():
-            s = m.status[-1][1]
-            why = GATES[name][1]
+            why, got = GATES[name][1], window[name]
+            assert len(got) >= 20, (name, len(got))
             if why is None:
-                assert s.driver_state == BaseStatus.STATE_ACTIVE, s.reasons
+                assert got[-1].driver_state == BaseStatus.STATE_ACTIVE, got[-1].reasons
             else:
-                assert s.driver_state == BaseStatus.STATE_INHIBITED and any(why in r for r in s.reasons), (name, s.reasons)
-                assert s.lease_valid or name == "no-safety-timing"
+                for s in got:
+                    assert s.driver_state == BaseStatus.STATE_INHIBITED and any(why in r for r in s.reasons), (name, s.reasons)
+                assert name == "no-safety-timing" or any(s.lease_valid for s in got), (name, got[-1].reasons)
             trace = m.finish()
             got = [x for x in targets(trace) if x != (0, 0)]
             assert bool(got) is (why is None), (name, got[:3])
