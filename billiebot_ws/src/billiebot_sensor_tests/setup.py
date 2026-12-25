@@ -40,7 +40,6 @@ setup(
             'audio_capture_node = billiebot_sensor_tests.audio.audio_capture_node:main',
             'analyze_audio = billiebot_sensor_tests.audio.analyze_audio:main',
             'score_audio_classifier = billiebot_sensor_tests.audio.score_audio_classifier:main',
-            'sensor_nano_bridge = billiebot_sensor_tests.sensor_nano.sensor_nano_bridge:main',
             'analyze_sensor_nano_imu = billiebot_sensor_tests.sensor_nano.analyze_imu:main',
             'analyze_sensor_nano_battery = '
             'billiebot_sensor_tests.sensor_nano.analyze_battery:main',

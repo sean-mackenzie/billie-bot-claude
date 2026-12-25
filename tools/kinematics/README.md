@@ -1,23 +1,21 @@
 # Differential-drive reconciliation (groundwork)
 
-EBR-00 Finding #10, Option C (task T09). These are isolated math utilities and tests that
-make the diff-drive constraints depend on the approved parameters.
+EBR-00 Finding #10, Option C (task T09). An analysis table that shows how the diff-drive constraints
+depend on the approved parameters.
 
-> **Not integrated.** No ROS node or firmware imports `diff_drive.py`. No motion limit
-> changed. OD-05 is **not** approved by this work. The Integration Plan is not revised.
+> Since INC-3 (issue #72) `diff_drive.py` is a thin adapter: the arithmetic is the production library
+> `billiebot_ws/src/billiebot_base/billiebot_base/diff_drive.py`, which `motor_nano_driver` uses. This
+> directory adds only the historical host conversion and the table. It sets no limit.
 
 ```bash
 python3 tools/kinematics/diff_drive.py                       # regenerate the table below
 python3 -m pytest -q -p no:cacheprovider tools/kinematics/tests
 ```
 
-The utilities reproduce the existing code exactly. Drift tests fail if any source changes:
-
-- host: `base_bridge.py` inverse kinematics; `rad_s_to_counts_per_loop` with
-  `pid_rate_hz` and `int(round())`;
-- firmware: RevB `PID_INTERVAL = 1000 / PID_RATE` (integer division) and
-  `nextPID += PID_INTERVAL`;
-- parameters: `base_driver.yaml`.
+"Host" in the table is the **retired** `base_bridge.py`: it converted with `pid_rate_hz` = 30.0 and
+`int(round())`. The production driver converts with the firmware's own frame period, 33 ms. Drift tests
+fail if the RevB timing (`PID_INTERVAL = 1000 / PID_RATE`, `nextPID += PID_INTERVAL`) or the nominal r, b or
+N changes.
 
 ## Reconciliation: Rev2 §8.13 (b = 0.298 m) vs. approved CAD geometry (b = 0.310 m)
 
@@ -28,7 +26,7 @@ CAL-ENC-01).
 |--------------------------------------------|----------------------|------------------------|
 | wheel separation b [m]                     | 0.298                | 0.310                  |
 | firmware frame period / rate               | 33 ms / 30.303 Hz    | 33 ms / 30.303 Hz      |
-| host pid_rate_hz (base_driver.yaml)        | 30.0 Hz              | 30.0 Hz                |
+| host pid_rate_hz (historical)              | 30.0 Hz              | 30.0 Hz                |
 | host speed bias (fw rate / host rate)      | +1.01 %              | +1.01 %                |
 | 1 cpl = rim speed                          | 3.237 mm/s           | 3.237 mm/s             |
 | cpl per m/s (exact, fw rate)               | 308.95               | 308.95                 |
@@ -46,10 +44,8 @@ CAL-ENC-01).
 ## Findings
 
 1. **0.298 is superseded.** The approved operational geometry is b = 0.310 m (PR #58; D-3).
-   The value 0.298 is still active in two places:
-   - `base_bridge.py` `declare_parameter('wheel_separation', 0.298)`. This is the default
-     used only when no parameter file is loaded. `base.launch.py` loads `base_driver.yaml`
-     (0.31), so normal launches are unaffected.
+   The fallback 0.298 of `base_bridge.py` was removed with it in INC-3; the driver has no default
+   geometry. The value remains in:
    - Rev2 §8.13 and the V1 docs (MEASURE_ME, BRINGUP_LADDER_ANALYSIS, MBSE). These documents were
      removed from the active repository in EBR Prompt 5 and are historical references at commit
      `30073c4`.
@@ -61,12 +57,10 @@ CAL-ENC-01).
    combined scaling, the largest commissioning yaw rate becomes **0.9677 rad/s**. The Rev2
    statement "|ω| ≤ 1.0 rad/s" is only reachable at b ≤ 0.300 m.
 3. **Host vs. firmware frame rate.** The firmware PID frame is 33 ms, so it runs at
-   30.303 Hz. The host converts with `pid_rate_hz` = 30.0 Hz. So every host-commanded wheel
-   speed is realized **1.01 % fast**. A 0.15 m/s wheel command is sent as **47 cpl**
+   30.303 Hz. The retired host converted with `pid_rate_hz` = 30.0 Hz, so every wheel speed it
+   commanded was realized **1.01 % fast**. A 0.15 m/s wheel command was sent as **47 cpl**
    (exact: 46.34), which realizes 0.1521 m/s. The Rev2 figure "≤ 46 cpl" is therefore not
-   what the current host sends. The consistency test (WP-06/08) must use the host's actual
-   conversion, or `pid_rate_hz` must equal the firmware rate. This is an owner decision; no
-   parameter was changed.
+   what that host sent. `motor_nano_driver` uses the firmware frame period (AN-02) and sends 46.
 4. **Production worst wheel.** Nav2's 0.3 m/s + 1.0 rad/s gives a worst wheel of
    **0.455 m/s**, sent as 142 cpl. That exceeds the 126 rpm no-load motor capability
    (0.4486 m/s) by about 1.4 %, before any load. It is still ≤ the production `MAX_CPL` of

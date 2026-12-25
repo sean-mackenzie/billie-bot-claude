@@ -3,7 +3,7 @@
 # This file exists so the IMU path can be exercised WITHOUT editing the production
 # billiebot_navigation/config/ekf.yaml, whose imu0 block is still commented out (BLK-04).
 # It mirrors the intent of that commented block exactly -- see ekf.yaml lines 26-36 -- with
-# the wheel-odometry input removed, because the Motor Nano, base_bridge and the encoders are
+# the wheel-odometry input removed, because the Motor Nano, its driver and the encoders are
 # all deliberately absent from this bench campaign.
 #
 # After UT-IMU-02 passes, the production ekf.yaml should adopt the imu0 block ALONGSIDE its

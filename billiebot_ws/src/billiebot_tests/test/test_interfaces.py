@@ -9,13 +9,17 @@ class TestInterfaces(unittest.TestCase):
         from billiebot_interfaces.msg import DogState
         from billiebot_interfaces.msg import AudioEvent
         from billiebot_interfaces.msg import ThermalBlob
-        from billiebot_interfaces.msg import BatteryStatus
         from billiebot_interfaces.msg import MissionStatus
 
     def test_import_services(self):
-        from billiebot_interfaces.srv import EStop
         from billiebot_interfaces.srv import SetMode
         from billiebot_interfaces.srv import GetDogState
+
+    def test_retired_interfaces_are_gone(self):
+        """INC-3: BatteryStatus (never published) and EStop (a software stop is IF-ROS-18, -19)."""
+        from billiebot_interfaces import msg, srv
+        self.assertFalse(hasattr(msg, 'BatteryStatus'))
+        self.assertFalse(hasattr(srv, 'EStop'))
 
     def test_import_actions(self):
         from billiebot_interfaces.action import ApproachDog

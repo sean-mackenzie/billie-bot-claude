@@ -1,4 +1,4 @@
-"""Rung 03: EKF (robot_localization) on top of base + lidar."""
+"""Rung 03: EKF (robot_localization) on top of rung 02, which starts no base driver since INC-3."""
 
 import os
 from launch import LaunchDescription
@@ -19,7 +19,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('mock', default_value='false'),
 
-        # Include rung 02 (base + description)
+        # Include rung 02 (description only)
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(bringup_share, 'launch', '02_base.launch.py')

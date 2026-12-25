@@ -19,10 +19,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/DogState.msg"
   "msg/AudioEvent.msg"
   "msg/ThermalBlob.msg"
-  "msg/BatteryStatus.msg"
   "msg/MissionStatus.msg"
   # Services
-  "srv/EStop.srv"
   "srv/SetMode.srv"
   "srv/GetDogState.srv"
   # Actions

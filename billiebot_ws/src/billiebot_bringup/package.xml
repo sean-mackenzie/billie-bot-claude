@@ -21,6 +21,10 @@
   <exec_depend>rplidar_ros</exec_depend>
   <exec_depend>robot_localization</exec_depend>
 
+  <!-- mock_scan for mock:=true in 01_lidar: a development and test function. Not an exec_depend, so that no
+       operational profile contains the simulators; without the package that option fails at launch. -->
+  <test_depend>billiebot_sim</test_depend>
+
   <export>
     <build_type>ament_cmake</build_type>
   </export>

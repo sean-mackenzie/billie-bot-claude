@@ -20,9 +20,9 @@
        because the bench preview path depends on it directly. -->
   <exec_depend>python3-pil</exec_depend>
 
-  <!-- Sensor Nano serial link (sensor_nano/sensor_nano_bridge.py and the sensor_nano
-       preflight both open the port with pyserial). -->
-  <exec_depend>python3-serial</exec_depend>
+  <!-- The Sensor Nano decoder (sensor_protocol), re-exported by sensor_nano/protocol.py. This package
+       opens no serial port: sensor_nano_driver is the device's only owner. -->
+  <depend>billiebot_base</depend>
 
   <!-- UT-BAT-01 is the first test in this package to write plots/ PNGs
        (sensor_nano/analyze_battery.py). The import is guarded so a host without matplotlib

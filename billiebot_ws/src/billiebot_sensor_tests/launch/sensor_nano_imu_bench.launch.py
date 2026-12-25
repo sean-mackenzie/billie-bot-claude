@@ -1,7 +1,7 @@
 """UT-IMU-01: Sensor Nano IMU/barometer acquisition (180 s default).
 
 Starts the Sensor Nano bridge, the rate monitor, the ground-truth marker and rosbag2. The
-Motor Nano, base_bridge, motors, encoders and Nav2 are all deliberately absent -- the Sensor
+Motor Nano, its driver, motors, encoders and Nav2 are all deliberately absent -- the Sensor
 Nano is the only Arduino this test requires (test plan section 4.1).
 
 `_TOPICS` is the authoritative recorded set: it is what rosbag2 captures and what
@@ -29,9 +29,9 @@ from billiebot_sensor_tests.common.launch_helpers import (
     record_bag_action,
 )
 from billiebot_sensor_tests.sensor_nano.launch_common import (
+    acquisition_retired_action,
     declare_sensor_nano_args,
     ground_truth_marker_action,
-    sensor_nano_bridge_action,
 )
 
 _TOPICS = {
@@ -57,13 +57,12 @@ def generate_launch_description():
 
     actions = declare_common_bench_args(default_duration_sec='180')
     actions += declare_sensor_nano_args()
+    actions.append(acquisition_retired_action())
 
     actions.append(manifest_bootstrap_action(
         'UT-IMU-01', 'sensor_nano', 'DFRobot SEN0253 (BNO055 + BMP280) on Arduino Nano V3',
         preflight_context_args=('sensor_port',),
     ))
-
-    actions.append(sensor_nano_bridge_action())
 
     actions.append(Node(
         package='billiebot_sensor_tests',

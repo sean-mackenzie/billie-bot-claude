@@ -13,7 +13,7 @@ def generate_launch_description():
     mock = LaunchConfiguration('mock')
 
     # Port and scan settings live in config/lidar.yaml so the lidar follows the same
-    # convention as the Arduino (billiebot_base/config/base_driver.yaml): a stable
+    # convention as every serial device: a stable
     # /dev/serial/by-id/ path, not an enumeration-order ttyUSBn index (GAP-20).
     lidar_config = os.path.join(
         get_package_share_directory('billiebot_bringup'), 'config', 'lidar.yaml'
@@ -35,7 +35,7 @@ def generate_launch_description():
         # Mock: publish fake /scan at 10Hz
         Node(
             condition=IfCondition(mock),
-            package='billiebot_base',
+            package='billiebot_sim',
             executable='mock_scan',
             name='mock_scan',
             parameters=[{'frame_id': 'laser_frame'}],

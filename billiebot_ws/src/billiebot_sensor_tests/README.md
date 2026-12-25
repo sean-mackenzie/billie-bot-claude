@@ -33,10 +33,15 @@ required.
 
 Two notes specific to the Sensor Nano suite:
 
-> **The Motor Nano stays disconnected for the whole Sensor Nano campaign.** Do not launch
-> `billiebot_base/base_bridge`: it still publishes its own `/battery_state` from the *Motor*
-> Nano's A0 (BLK-02), and two publishers on that topic makes UT-BAT-01/02 meaningless. Two
-> CH340 Nanos may also not expose distinct `/dev/serial/by-id` names (BLK-09) — prefer a
+> **The four Sensor Nano acquisition launches (UT-IMU-01, UT-IMU-02, UT-BAT-01, UT-BAT-02) refuse to
+> run.** Their serial bridge was retired in INC-3: `billiebot_base` `sensor_nano_driver` is the only
+> owner of the device, and it opens no physical port until a deployment profile authorizes it
+> (#97, INC-6), when these launches are rebuilt on its topics (SW §14.8). The analyzers still
+> read existing recordings, and UT-BAT-02B needs no hardware. Decoding is `billiebot_base`'s
+> `sensor_protocol`, re-exported by `sensor_nano/protocol.py`.
+
+> **The Motor Nano stays disconnected for the whole Sensor Nano campaign.** Two
+> CH340 Nanos may not expose distinct `/dev/serial/by-id` names (BLK-09) — prefer a
 > `/dev/serial/by-path/...` entry, and connect only the Sensor Nano.
 
 > **UT-BAT-02 and UT-BAT-02B are the one place this package launches mission software.** They

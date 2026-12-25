@@ -30,9 +30,9 @@ from billiebot_sensor_tests.common.launch_helpers import (
     record_bag_action,
 )
 from billiebot_sensor_tests.sensor_nano.launch_common import (
+    acquisition_retired_action,
     declare_sensor_nano_args,
     ground_truth_marker_action,
-    sensor_nano_bridge_action,
 )
 
 _TOPICS = {
@@ -54,13 +54,12 @@ def generate_launch_description():
 
     actions = declare_common_bench_args(default_duration_sec='0')
     actions += declare_sensor_nano_args()
+    actions.append(acquisition_retired_action())
 
     actions.append(manifest_bootstrap_action(
         'UT-BAT-01', 'sensor_nano', 'DFRobot SEN0253 + battery divider on Arduino Nano V3',
         preflight_context_args=('sensor_port',),
     ))
-
-    actions.append(sensor_nano_bridge_action())
 
     actions.append(Node(
         package='billiebot_sensor_tests',

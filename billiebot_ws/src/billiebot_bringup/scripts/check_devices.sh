@@ -1,10 +1,11 @@
 #!/bin/bash
 # Preflight check for the three Jetson-attached devices, before rung 01/02/07.
 #
-# Expected serial paths are read out of the configs themselves so this script cannot
-# drift from what the launch files actually open:
-#   RPLidar A1   -> billiebot_bringup/config/lidar.yaml       (serial_port)
-#   Arduino Nano -> billiebot_base/config/base_driver.yaml    (port)
+# The expected lidar path is read out of its config so this script cannot drift from what the launch
+# file actually opens: billiebot_bringup/config/lidar.yaml (serial_port).
+# The Motor Nano and Sensor Nano are not checked: their drivers take the port from a deployment
+# profile, and no physical device rule or profile exists yet (INC-6, #97). base_driver.yaml holds no
+# port since INC-3 (OD-INC3-01).
 #
 # Run via: ros2 run billiebot_bringup check_devices.sh
 
@@ -92,13 +93,8 @@ else
     fail "RPLidar A1: could not locate billiebot_bringup/config/lidar.yaml"
 fi
 
-# --- 2. Arduino Nano -------------------------------------------------------
-BASE_YAML="$(find_pkg_file billiebot_base config/base_driver.yaml)"
-if [ -n "$BASE_YAML" ]; then
-    check_serial "Arduino Nano" "$(yaml_value "$BASE_YAML" port)"
-else
-    fail "Arduino Nano: could not locate billiebot_base/config/base_driver.yaml"
-fi
+# --- 2. Motor Nano and Sensor Nano -----------------------------------------
+skip "Motor Nano and Sensor Nano ports (no physical device rule is established yet: INC-6, #97)"
 
 # --- 3. Serial port permissions --------------------------------------------
 if [ "$EUID" -eq 0 ]; then

@@ -23,6 +23,7 @@ setup(
     entry_points={
         "console_scripts": [
             "device_simulator = billiebot_sim.serve:main",
+            "mock_scan = billiebot_sim.mock_scan:main",
         ],
     },
 )
