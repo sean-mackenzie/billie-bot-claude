@@ -10,6 +10,9 @@ the device's own, in imu_link axes as sensed; the driver applies no rotation.
 
 One thread reads the port, cuts lines and stamps them with the host receipt time into a bounded queue
 (the oldest line is dropped and counted when it is full); the executor takes them out and publishes.
+The device's report of a failed CRC self-check is recognized before that queue can drop it: the first one
+becomes an event, which is never dropped, and ends the use of the device for this process (INC3-F04).
+Both executor callbacks process what is queued, in order, before the time is advanced.
 When the device node disappears the thread waits for the same bound endpoint and opens it once; a
 refused open is not retried until the endpoint has been seen to go away and come back.
 """
@@ -34,7 +37,7 @@ from billiebot_interfaces.msg import BatteryRaw, NodeStatus, SensorNanoStatus, S
 from . import sensor_stream as st
 from .driver_config import FLT_CFG, ConfigurationInvalid, snapshot_identity, verified_snapshot
 from .node_support import IDENTITY_PARAMETERS, STATUS_PERIOD_S, NodeStatusPublisher, monotonic_to_ros
-from .sensor_protocol import SerialLineAssembler
+from .sensor_protocol import SerialLineAssembler, is_self_check_failure
 from .serial_port import Endpoint, PortError, PortLost
 
 BAUD = 115200
@@ -44,6 +47,8 @@ GYRO_CALIBRATED = 3                               # BNO055 gyroscope calibration
 ORIENTATION_COV, RATE_COV, ACCEL_COV = (0.01, 0.01, 0.05), (0.005,) * 3, (0.1,) * 3
 IMU_FRAME, BARO_FRAME = "imu_link", "imu_link"
 QUEUE_LINES = 256                                 # about 3.7 s of records at the nominal rates
+
+LINE_KINDS = ("line", "overlong")                 # queue entries the capacity limits; the others are rare events
 
 
 def diagonal(v) -> list[float]:
@@ -59,6 +64,7 @@ class LineReader:
         self._items: deque = deque()              # ("line", text, t) | (event, detail, t)
         self._queued_lines = 0
         self._overflowed = 0
+        self._self_check_failed = False
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="sensor_serial", daemon=True)
 
@@ -71,10 +77,15 @@ class LineReader:
 
     def put(self, kind: str, detail, t: float) -> None:
         with self._lock:
-            if kind == "line":
+            if kind == "line" and is_self_check_failure(detail):
+                if self._self_check_failed:          # terminal already: repetitions add nothing
+                    return
+                self._self_check_failed = True
+                kind, detail = "self_check_failed", None
+            if kind in LINE_KINDS:
                 if self._queued_lines >= self.capacity:
-                    # Drop the oldest line, never a port event.
-                    del self._items[next(i for i, item in enumerate(self._items) if item[0] == "line")]
+                    # Drop the oldest line, never a port event or the self-check failure.
+                    del self._items[next(i for i, item in enumerate(self._items) if item[0] in LINE_KINDS)]
                     self._queued_lines -= 1
                     self._overflowed += 1
                 self._queued_lines += 1
@@ -131,6 +142,32 @@ class LineReader:
             port.close()
 
 
+def process_queue(driver) -> None:
+    """Everything the reader has queued, in order, into the stream; measurements are published as they come out."""
+    s = driver.stream
+    for kind, detail, t in driver.reader.take():
+        if kind == "line":
+            m = s.on_line(detail, t, time.monotonic())
+            if m is not None:
+                driver._publish_measurement(m)
+        elif kind == "self_check_failed":
+            s.self_check_failed(t)
+        elif kind == "opened":
+            s.opened(t)
+        elif kind == "lost":
+            s.port_lost(t, f"the device disappeared ({detail}); waiting for the same endpoint")
+        elif kind == "absent":
+            if s.state == st.CLOSED:                 # when LOST, the loss stays the reason
+                s.not_opened(f"endpoint refused: {detail}; waiting for it")
+        elif kind == "refused":
+            s.not_opened(detail)
+            driver.get_logger().error(f"port not opened: {detail}")
+        elif kind == "overlong":
+            s.note_overlong(detail, t)
+        elif kind == "overflow":
+            s.note_overflow(detail, t)
+
+
 class SensorNanoDriver(Node):
     def __init__(self) -> None:
         super().__init__("sensor_nano_driver")
@@ -174,30 +211,14 @@ class SensorNanoDriver(Node):
 
     # -------------------------------------------------------------------------------- stream
     def _drain(self) -> None:
-        s = self.stream
-        for kind, detail, t in self.reader.take():
-            if kind == "line":
-                m = s.on_line(detail, t, time.monotonic())
-                if m is not None:
-                    self._publish_measurement(m)
-            elif kind == "opened":
-                s.opened(t)
-            elif kind == "lost":
-                s.port_lost(t, f"the device disappeared ({detail}); waiting for the same endpoint")
-            elif kind == "absent":
-                if s.state == st.CLOSED:             # when LOST, the loss stays the reason
-                    s.not_opened(f"endpoint refused: {detail}; waiting for it")
-            elif kind == "refused":
-                s.not_opened(detail)
-                self.get_logger().error(f"port not opened: {detail}")
-            elif kind == "overlong":
-                s.note_overlong(detail, t)
-            elif kind == "overflow":
-                s.note_overflow(detail, t)
+        process_queue(self)
         self._publish_status()
 
     def _tick(self) -> None:
-        self.stream.tick(time.monotonic())
+        now = time.monotonic()                       # taken first: time never overtakes a line that is queued
+        if self.reader is not None:
+            process_queue(self)
+        self.stream.tick(now)
         self._publish_status()
 
     # --------------------------------------------------------------------------- measurements

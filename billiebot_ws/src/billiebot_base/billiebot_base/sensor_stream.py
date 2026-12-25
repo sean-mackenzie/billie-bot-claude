@@ -2,7 +2,9 @@
 
 Fed by one thread with complete lines and their host receipt times, in order. Every decision about a line
 uses the time it was RECEIVED, not the time it is processed: a line received while the device was
-settling stays a settling line however late it is taken from the queue.
+settling stays a settling line however late it is taken from the queue, and also when `tick` has already
+ended the settling time (INC3-F03). Such a line is watched for resets and the self-check failure and counted
+in the totals; it is no evidence of the role, no measurement, and no part of a stream's or the device's health.
 
   CLOSED      no port
   SETTLING    settle time running since the open or since a detected reset; boot and self-check failures
@@ -13,7 +15,7 @@ settling stays a settling line however late it is taken from the queue.
   LOST        no valid record for the link time-out, or the device is gone; a returning record starts
               SETTLING again
   FAULT_ROLE  verification failed. Terminal for the process, like a wrong Motor Nano
-  FAULT       the device reported that its CRC self-check failed. Terminal for the process
+  FAULT       the device reported that its CRC self-check failed. Terminal for the process, from every state
 
 A device that was verified and then falls silent during a later verification is LOST, not a wrong role.
 A rejected record (CRC, format, range), a repeated sequence number, and a record taken from the queue
@@ -85,6 +87,7 @@ class SensorStream:
         self.last_reject = ""
         self.self_check: tuple[sp.StatusRecord, float] | None = None
         self._since = math.nan                   # start of the current state
+        self._eligible_from = math.inf           # receipt time from which records count: the end of the settling time
         self._ever_verified = False
         self._last_valid = -math.inf
         self._seen: dict[str, deque] = {t: deque() for t in sp.RECORD_TYPES}
@@ -105,12 +108,18 @@ class SensorStream:
             self._lose(now, why)
 
     def not_opened(self, why: str) -> None:
-        self.reason = f"port not opened: {why}"
+        if self.state not in (FAULT, FAULT_ROLE):    # a terminal fault stays the reason
+            self.reason = f"port not opened: {why}"
+
+    def self_check_failed(self, receipt: float) -> None:
+        if self.state != FAULT:
+            self.state, self._since = FAULT, receipt
+            self.reason = "the device reported that its CRC self-check failed: its framing cannot be trusted"
 
     def note_overlong(self, n: int, now: float) -> None:
         self.overlong += n
         for _ in range(n):
-            self._error(now, "a line longer than the limit")
+            self._error(now, "a line longer than the limit", now >= self._eligible_from)
 
     def note_overflow(self, n: int, now: float) -> None:
         self.overflows += n
@@ -120,43 +129,42 @@ class SensorStream:
     def on_line(self, line: str, receipt: float, now: float) -> Measurement | None:
         """One line. `now` is the processing time (>= receipt)."""
         self.tick(receipt)
+        if sp.is_self_check_failure(line):
+            self.self_check_failed(receipt)
+            return None
         if self.state in (CLOSED, FAULT, FAULT_ROLE):
             return None
-        if sp.is_self_check_failure(line):
-            self.state, self._since = FAULT, receipt
-            self.reason = "the device reported that its CRC self-check failed: its framing cannot be trusted"
-            return None
-        self._lines.append(receipt)
+        eligible = receipt >= self._eligible_from
+        if eligible:
+            self._lines.append(receipt)
         try:
             record = sp.parse_line(line)
         except sp.CrcError as exc:
             self.stats.note_crc_error()
-            self._error(receipt, str(exc))
+            self._error(receipt, str(exc), eligible)
             return None
         except sp.ProtocolError as exc:
             self.stats.note_malformed()
-            self._error(receipt, str(exc))
+            self._error(receipt, str(exc), eligible)
             return None
         kind = sp.record_type(record)
         event = self.stats.note_record(record, receipt)
         if event == sp.DUPLICATE:
-            self._error(receipt, f"{kind} repeats sequence number {record.seq}")
+            self._error(receipt, f"{kind} repeats sequence number {record.seq}", eligible)
             return None
         self._last_valid = receipt
-        if kind == "S":
-            self.self_check = (record, receipt)
         if event == sp.RESTART:
             self.resets += 1
             self._forget()
-            if kind == "S":
-                self.self_check = (record, receipt)
             self._settle(receipt, "settling after a device reset")
             return None
         if self.state == LOST:
             self._settle(receipt, "settling after records returned")
             return None
-        if self.state == SETTLING:
+        if self.state == SETTLING or not eligible:
             return None
+        if kind == "S":
+            self.self_check = (record, receipt)
         self._accepted[kind] += 1
         self._seen[kind].append(receipt)
         degraded = self._stamp_degraded(record, receipt) if kind == "B" else False
@@ -183,8 +191,8 @@ class SensorStream:
     # ---------------------------------------------------------------------------------- time
     def tick(self, now: float) -> None:
         s = self.settings
-        if self.state == SETTLING and now - self._since >= s.settle_s:
-            self.state, self._since = VERIFYING, self._since + s.settle_s
+        if self.state == SETTLING and now >= self._eligible_from:
+            self.state, self._since = VERIFYING, self._eligible_from
             self.reason = "verifying the device role"
             self.role, self.role_reason = ROLE_IN_PROGRESS, "collecting records"
             self._verified_types = set()
@@ -205,6 +213,7 @@ class SensorStream:
 
     def _settle(self, now: float, why: str) -> None:
         self.state, self._since, self.reason = SETTLING, now, why
+        self._eligible_from = now + self.settings.settle_s
         self.role, self.role_reason = ROLE_IN_PROGRESS, why
         self._last_battery = None
 
@@ -219,9 +228,10 @@ class SensorStream:
         for q in self._seen.values():
             q.clear()
 
-    def _error(self, now: float, why: str) -> None:
-        self._errors.append(now)
-        self.last_reject = why
+    def _error(self, now: float, why: str, eligible: bool = True) -> None:
+        if eligible:
+            self._errors.append(now)
+            self.last_reject = why
 
     # -------------------------------------------------------------------------------- health
     def health(self, now: float) -> list[StreamHealth]:

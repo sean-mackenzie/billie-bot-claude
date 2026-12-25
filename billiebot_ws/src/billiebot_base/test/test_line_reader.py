@@ -105,3 +105,26 @@ def test_a_missing_endpoint_is_named_once():
     e = FakeEndpoint([FakePort([])], ["no simulator endpoint record"] * 2)
     got = run(e, lambda g: "opened" in kinds(g))
     assert [(k, d) for k, d, _ in got] == [("absent", "no simulator endpoint record"), ("opened", None)]
+
+
+def test_only_the_first_self_check_failure_is_kept_and_nothing_drops_it():
+    r = LineReader(FakeEndpoint([]), lambda: None, capacity=5)
+    r.put("line", "old", 0.0)
+    for i in range(50):
+        r.put("line", "E,crc16_self_check_failed\r", 1.0 + i)
+        r.put("line", f"L{i}", 1.0 + i)
+        assert len(r._items) <= 6
+    items = r.take()
+    assert [(k, t) for k, _, t in items[1:]][0] == ("self_check_failed", 1.0) and kinds(items).count("self_check_failed") == 1
+    r.put("line", "E,crc16_self_check_failed", 99.0)
+    assert r.take() == []
+
+
+def test_overlong_reports_keep_their_receipt_time_and_are_bounded():
+    r = LineReader(FakeEndpoint([]), lambda: None, capacity=5)
+    for i in range(3):
+        r.put("overlong", 1, float(i))
+    assert r.take() == [("overlong", 1, 0.0), ("overlong", 1, 1.0), ("overlong", 1, 2.0)]
+    for i in range(100):
+        r.put("overlong", 1, float(i))
+    assert len(r._items) == 5 and r.take()[0][:2] == ("overflow", 95)
