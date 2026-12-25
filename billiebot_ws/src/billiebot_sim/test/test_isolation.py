@@ -10,7 +10,7 @@ import subprocess
 
 import pytest
 
-from billiebot_sim import isolation
+from billiebot_common import serial_endpoint as isolation  # the implementation (moved in INC-3)
 from billiebot_sim.isolation import (ENDPOINT_FILE, FORMAT, EndpointError, open_validated, read_endpoint_record,
                                      validate_endpoint)
 
