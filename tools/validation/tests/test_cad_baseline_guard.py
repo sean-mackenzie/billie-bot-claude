@@ -259,9 +259,9 @@ def test_protected_inventory_reduced_in_policy(repo: Path) -> None:
 def test_policy_change_detected_against_base_ref(repo: Path) -> None:
     _git(repo, "add", POLICY, "tools/validation/cad_baseline_guard.py")
     _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base with policy")
-    edit(repo, POLICY, "enforced_mode: ebr-strict", "enforced_mode: phase-minus-1")
+    edit(repo, POLICY, "enforced_mode: phase-minus-1", "enforced_mode: ebr-strict")
     rep, mode = guard.run(repo, repo / POLICY, None, "HEAD")
-    assert mode == "phase-minus-1" and "GOV-01" in failed_checks(rep)
+    assert mode == "ebr-strict" and "GOV-01" in failed_checks(rep)
 
 
 def test_simultaneous_change_of_geometry_and_local_expected_values(repo: Path) -> None:
