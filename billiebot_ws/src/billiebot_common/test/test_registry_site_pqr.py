@@ -71,7 +71,7 @@ def test_real_registry_is_valid_and_complete(repo_root):
     (lambda r: r["parameters"]["drive.motor_signs"].update(override_eligible=True), "never be override-eligible"),
     (lambda r: r["parameters"]["drive.wheel_radius"].update(change_class="XX"), "change_class"),
     (lambda r: r["parameters"]["drive.wheel_radius"]["nominal"].update(owner="nobody"), "not declared"),
-    (lambda r: r["parameters"]["drive.wheel_radius"]["ros_parameters"].append({"node": "base_bridge", "name": "wheel_separation"}),
+    (lambda r: r["parameters"]["drive.wheel_radius"]["ros_parameters"].append({"node": "motor_nano_driver", "name": "wheel_separation"}),
      "already set from"),
     (lambda r: r["parameters"]["mission.duration_budget"].pop("range"), "tracked bounds"),
 ])

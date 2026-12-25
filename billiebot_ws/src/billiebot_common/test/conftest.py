@@ -27,14 +27,13 @@ REGISTRY = "billiebot_ws/src/billiebot_common/config/parameter_registry.yaml"
 POLICY = "tools/validation/cad_baseline_policy.yaml"
 GEOM = "billiebot_ws/src/billiebot_description/config/geometry.yaml"
 BASE = "billiebot_ws/src/billiebot_base/config/base_driver.yaml"
-BRIDGE = "billiebot_ws/src/billiebot_base/billiebot_base/base_bridge.py"
 BENCH = "billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml"
 FIRMWARE = "firmware/motor_nano/RevB/ROSArduinoBridge/ROSArduinoBridge.ino"
 MAP_YAML = "billiebot_ws/src/billiebot_navigation/maps/my_apartment_v1.yaml"
 MAP_PGM = "billiebot_ws/src/billiebot_navigation/maps/my_apartment_v1.pgm"
 SAFETY = "billiebot_ws/src/billiebot_safety/config/safety_timing.yaml"
 ENVELOPES = "billiebot_ws/src/billiebot_safety/config/motion_envelopes.yaml"
-COPIED = (REGISTRY, POLICY, GEOM, BASE, BRIDGE, BENCH, FIRMWARE, MAP_YAML, MAP_PGM)
+COPIED = (REGISTRY, POLICY, GEOM, BASE, BENCH, FIRMWARE, MAP_YAML, MAP_PGM)
 MARK = "SYNTHETIC E1 TEST FIXTURE - arbitrary values, not a calibration, qualification or site record"
 
 

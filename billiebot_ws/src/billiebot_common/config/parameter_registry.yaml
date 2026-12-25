@@ -39,11 +39,6 @@ owners:
     format: protected_file
     status: implemented
     description: CAD baseline geometry and frames (Tier 1, read only)
-  base_driver_legacy:
-    file: billiebot_ws/src/billiebot_base/config/base_driver.yaml
-    format: protected_file
-    status: implemented
-    description: Legacy Motor Nano node parameters (Tier 2, read only). Owner of N and the sign defaults until motor_nano_driver
   motor_nano_firmware:
     file: firmware/motor_nano/RevB/ROSArduinoBridge/ROSArduinoBridge.ino
     format: firmware_source
@@ -109,7 +104,7 @@ parameters:
     consumers:
       - {file: billiebot_ws/src/billiebot_base/config/base_driver.yaml, key: base_bridge.ros__parameters.wheel_radius}
     ros_parameters:
-      - {node: base_bridge, name: wheel_radius}
+      - {node: motor_nano_driver, name: wheel_radius}
       - {node: config_probe, name: wheel_radius, role: demonstration}
     notes: Effective radius under load differs from the CAD radius (tyre compression).
 
@@ -133,7 +128,7 @@ parameters:
     consumers:
       - {file: billiebot_ws/src/billiebot_base/config/base_driver.yaml, key: base_bridge.ros__parameters.wheel_separation}
     ros_parameters:
-      - {node: base_bridge, name: wheel_separation}
+      - {node: motor_nano_driver, name: wheel_separation}
       - {node: config_probe, name: wheel_separation, role: demonstration}
     notes: Effective track width from a rotation test.
 
@@ -150,13 +145,14 @@ parameters:
     override_eligible: true
     procedure: CAL-ENC-01
     nominal:
-      owner: base_driver_legacy
-      file: billiebot_ws/src/billiebot_base/config/base_driver.yaml
-      key: base_bridge.ros__parameters.encoder_ticks_per_rev
-      provenance: motor datasheet / owner configuration (not CAD)
+      owner: registry
+      value: 2000.0
+      provenance: >-
+        historical V1 value (HW HF-05; motor datasheet / owner configuration, not CAD, not measured on V2);
+        re-homed from base_driver.yaml by owner decision OD-INC3-01. Characterization: VO-07
     consumers: []
     ros_parameters:
-      - {node: base_bridge, name: encoder_ticks_per_rev}
+      - {node: motor_nano_driver, name: encoder_counts_per_wheel_rev}
     notes: Quadrature counts per wheel revolution as counted by the firmware (x4 decoding).
 
   drive.motor_signs:
@@ -171,11 +167,14 @@ parameters:
     override_eligible: false
     procedure: VO-06
     nominal:
-      owner: base_driver_legacy
-      file: billiebot_ws/src/billiebot_base/config/base_driver.yaml
-      keys: [base_bridge.ros__parameters.left_motor_sign, base_bridge.ros__parameters.right_motor_sign]
-      provenance: unverified defaults (all +1); qualification is recorded in the PQR
+      owner: registry
+      value: [1, 1]
+      provenance: >-
+        UNVERIFIED default (not an observation of any harness); re-homed from base_driver.yaml by owner
+        decision OD-INC3-01. Qualification is VO-06 evidence recorded in the PQR
     consumers: []
+    ros_parameters:
+      - {node: motor_nano_driver, name: motor_signs}
     notes: "[left, right]. Accepted only with the VO-06 record; never overridable."
 
   drive.encoder_signs:
@@ -190,11 +189,14 @@ parameters:
     override_eligible: false
     procedure: VO-06
     nominal:
-      owner: base_driver_legacy
-      file: billiebot_ws/src/billiebot_base/config/base_driver.yaml
-      keys: [base_bridge.ros__parameters.left_encoder_sign, base_bridge.ros__parameters.right_encoder_sign]
-      provenance: unverified defaults (all +1); qualification is recorded in the PQR
+      owner: registry
+      value: [1, 1]
+      provenance: >-
+        UNVERIFIED default (not an observation of any harness); re-homed from base_driver.yaml by owner
+        decision OD-INC3-01. Qualification is VO-06 evidence recorded in the PQR
     consumers: []
+    ros_parameters:
+      - {node: motor_nano_driver, name: encoder_signs}
     notes: "[left, right]. Accepted only with the VO-06 record; never overridable."
 
   # ------------------------------------------------------------- power (Sensor Nano path)
@@ -218,8 +220,6 @@ parameters:
         Nano battery path (A0) and its future consumer battery_monitor (SW §14, IG-025)
     consumers: []
     legacy_copies:
-      - {file: billiebot_ws/src/billiebot_base/config/base_driver.yaml, key: base_bridge.ros__parameters.battery_divider_ratio,
-         note: legacy Motor Nano path (protected); not a battery source in V2}
       - {file: billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml, key: sensor_nano.battery.divider_ratio,
          note: bench copy}
     notes: Issue #44 reports measured resistors of ~46.73 kOhm / ~9.94 kOhm (k ≈ 5.70). Historical evidence only; no accepted record exists.
@@ -244,8 +244,6 @@ parameters:
         battery_monitor (SW §14, IG-025); the Nano AVcc depends on the USB/regulator supply
     consumers: []
     legacy_copies:
-      - {file: billiebot_ws/src/billiebot_base/billiebot_base/base_bridge.py, code_constant: 5.0, pattern: "adc_val * 5.0 / 1023.0",
-         note: legacy Motor Nano path literal (protected); not a battery source in V2}
       - {file: billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml, key: sensor_nano.battery.adc_reference_voltage,
          note: bench copy}
     notes: Historical 4.650 V rail measurement and ~4.573 V inferred reference are evidence only; no accepted record exists.
@@ -325,6 +323,8 @@ parameters:
       code_constant: 0.033
       pattern: "#define PID_RATE           30"
       provenance: RevB PID_INTERVAL = 1000 / PID_RATE = 33 ms (integer division)
+    ros_parameters:
+      - {node: motor_nano_driver, name: firmware_pid_interval}
 
   firmware.motor_nano.auto_stop_interval:
     register: P-MOB-05
@@ -342,6 +342,8 @@ parameters:
       code_constant: 0.5
       pattern: "#define AUTO_STOP_INTERVAL 500"
       provenance: RevB AUTO_STOP_INTERVAL 500 ms
+    ros_parameters:
+      - {node: motor_nano_driver, name: firmware_auto_stop_interval}
 
   firmware.motor_nano.min_effective_target:
     register: P-MOB-16
@@ -357,6 +359,8 @@ parameters:
       owner: registry
       value: 3.0
       provenance: derived from the RevB PID behaviour (SW P-MOB-16, [DER]); not measured
+    ros_parameters:
+      - {node: motor_nano_driver, name: firmware_min_effective_target}
 
   # ------------------------------------------------ safety timing (EA; billiebot_safety)
   safety.command_freshness_limit:
@@ -370,6 +374,8 @@ parameters:
     calibration_eligible: false
     override_eligible: false
     nominal: {owner: safety_timing}
+    ros_parameters:
+      - {node: motor_nano_driver, name: command_freshness_limit}
 
   safety.lease_renewal_period:
     register: P-SAF-01
@@ -394,6 +400,8 @@ parameters:
     calibration_eligible: false
     override_eligible: false
     nominal: {owner: safety_timing}
+    ros_parameters:
+      - {node: motor_nano_driver, name: lease_validity}
 
   # ------------------------------------------------- motion envelopes (RQ; billiebot_safety)
   motion.wheel_speed_limit:
@@ -408,31 +416,41 @@ parameters:
     override_eligible: false
     nominal: {owner: motion_envelopes}
     notes: Independent per-wheel limit. Body commands above it are scaled (V2-MOB-004), not rejected.
+    ros_parameters:
+      - {node: motor_nano_driver, name: wheel_speed_limit}
 
   envelope.normal.linear:
     {register: P-MOB-11, kind: scalar, unit: m/s, constraint: positive, required: true, change_class: RQ,
-     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes},
+     ros_parameters: [{node: motor_nano_driver, name: envelope_normal_linear}]}
   envelope.normal.angular:
     {register: P-MOB-11, kind: scalar, unit: rad/s, constraint: positive, required: true, change_class: RQ,
-     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes},
+     ros_parameters: [{node: motor_nano_driver, name: envelope_normal_angular}]}
   envelope.near_dog.linear:
     {register: P-MOB-12, kind: scalar, unit: m/s, constraint: positive, required: true, change_class: RQ,
-     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes},
+     ros_parameters: [{node: motor_nano_driver, name: envelope_near_dog_linear}]}
   envelope.near_dog.angular:
     {register: P-MOB-12, kind: scalar, unit: rad/s, constraint: positive, required: true, change_class: RQ,
-     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes},
+     ros_parameters: [{node: motor_nano_driver, name: envelope_near_dog_angular}]}
   envelope.manual.linear:
     {register: P-MOB-13, kind: scalar, unit: m/s, constraint: positive, required: true, change_class: RQ,
-     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes},
+     ros_parameters: [{node: motor_nano_driver, name: envelope_manual_linear}]}
   envelope.manual.angular:
     {register: P-MOB-13, kind: scalar, unit: rad/s, constraint: positive, required: true, change_class: RQ,
-     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes},
+     ros_parameters: [{node: motor_nano_driver, name: envelope_manual_angular}]}
   envelope.acceleration.linear:
     {register: P-MOB-14, kind: scalar, unit: m/s^2, constraint: positive, required: true, change_class: RQ,
-     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes},
+     ros_parameters: [{node: motor_nano_driver, name: envelope_acceleration_linear}]}
   envelope.acceleration.angular:
     {register: P-MOB-14, kind: scalar, unit: rad/s^2, constraint: positive, required: true, change_class: RQ,
-     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes},
+     ros_parameters: [{node: motor_nano_driver, name: envelope_acceleration_angular}]}
   envelope.min_linear_speed:
     register: P-MOB-16
     kind: scalar

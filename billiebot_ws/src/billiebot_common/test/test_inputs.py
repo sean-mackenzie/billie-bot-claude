@@ -49,7 +49,7 @@ def test_cli_and_launch_helper_resolve_equivalent_inputs_identically(full_root, 
                 + [x for k, v in common.items() for x in (f"--{k.replace('_', '-')}", v)]) == 0
     eff = resolve_for_launch(config_root=str(full_root), output_dir=str(tmp_path / "launch"), **common)
     cli = tmp_path / "cli" / "effective"
-    for name in ("identity.json", "effective_config.yaml", "ros/base_bridge.yaml", "ros/all_nodes.yaml"):
+    for name in ("identity.json", "effective_config.yaml", "ros/motor_nano_driver.yaml", "ros/all_nodes.yaml"):
         assert (cli / name).read_bytes() == (eff / name).read_bytes(), name
     text = (cli / "identity.json").read_text()
     assert '"firmware_identity": "PROVIDED"' in text and '"host_role": "pi"' in text

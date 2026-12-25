@@ -19,8 +19,8 @@ from billiebot_common.config.overrides import OverrideExpiryMonitor
 from billiebot_common.config.resolver import (ResolutionError, ResolverInputs, clear_outputs, resolve_and_write,
                                               resolve_configuration, write_outputs)
 
-from conftest import (BASE, ENVELOPE_VALUES, ENVELOPES, GEOM, NOW, SAFETY, SAFETY_VALUES, acc_rec, accepted_file, dump,
-                      ovr_rec, override_file, v2_file)
+from conftest import (ENVELOPE_VALUES, ENVELOPES, GEOM, NOW, SAFETY, SAFETY_VALUES, acc_rec, accepted_file, dump, ovr_rec,
+                      override_file, v2_file)
 
 
 PINNED_DIGEST = "863a8873ff5867d86422e0d291fd481773e1c17dac8d55817449a4e4205371c3"
@@ -84,7 +84,8 @@ def test_battery_authority_is_the_sensor_nano_path_not_the_legacy_copies(repo_ro
         assert spec["nominal"]["owner"] == "registry" and "Sensor Nano" in spec["nominal"]["provenance"]
         assert spec["consumers"] == []
         files = [c["file"] for c in spec["legacy_copies"]]
-        assert any("billiebot_base" in f for f in files), "the Motor Nano copy is listed as legacy"
+        # V2-MOB-018 / OD-INC3-01: the Motor Nano battery copies were removed with their consumer.
+        assert files == ["billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml"]
     assert reg["parameters"]["power.battery_divider_ratio"]["nominal"]["value"] == 6.0
     assert reg["parameters"]["power.adc_reference_voltage"]["nominal"]["value"] == 5.0
 
@@ -105,7 +106,7 @@ def test_identity_is_deterministic(full_root, tmp_path):
     assert a == b
     d1 = write_outputs(resolve(full_root, accepted=acc), tmp_path / "out1")
     d2 = write_outputs(resolve(full_root, accepted=acc), tmp_path / "out2")
-    for name in ("identity.json", "effective_config.yaml", "ros/base_bridge.yaml", "nav2_overlay.yaml"):
+    for name in ("identity.json", "effective_config.yaml", "ros/motor_nano_driver.yaml", "nav2_overlay.yaml"):
         assert (d1 / name).read_bytes() == (d2 / name).read_bytes(), name
 
 
@@ -131,7 +132,7 @@ def test_identity_is_sensitive_to_each_input(full_root, tmp_path, change):
     elif change == "host_role":
         kw["host_role"] = "jetson"
     elif change == "nominal_source":
-        p = full_root / BASE
+        p = full_root / GEOM
         p.write_text(p.read_text() + "\n# comment-only change of a nominal owner file\n")
     new = resolve(full_root, **kw).identity
     assert new["configuration_sha256"] != base["configuration_sha256"]
@@ -437,9 +438,9 @@ def test_outputs_and_overlays(full_root, tmp_path):
     out = write_outputs(res, tmp_path / "rt")
     names = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     assert names == [".billiebot-generated", "description/geometry.effective.yaml", "description_args.yaml", "effective_config.yaml",
-                     "identity.json", "nav2_overlay.yaml", "ros/all_nodes.yaml", "ros/base_bridge.yaml",
-                     "ros/config_probe.yaml"]
-    bb = yaml.safe_load((out / "ros/base_bridge.yaml").read_text())["base_bridge"]["ros__parameters"]
+                     "identity.json", "nav2_overlay.yaml", "ros/all_nodes.yaml", "ros/config_probe.yaml",
+                     "ros/motor_nano_driver.yaml"]
+    bb = yaml.safe_load((out / "ros/motor_nano_driver.yaml").read_text())["motor_nano_driver"]["ros__parameters"]
     assert bb["wheel_separation"] == 0.321 and bb["configuration_identity"] == res.identity["configuration_sha256"]
     args = yaml.safe_load((out / "description_args.yaml").read_text())
     geom = yaml.safe_load((out / "description/geometry.effective.yaml").read_text())
