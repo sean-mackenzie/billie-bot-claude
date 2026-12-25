@@ -55,6 +55,23 @@ executed `m`, is what ends the previous target; the host cannot confirm it. Reco
 relies on the reset of the Nano at port open (SW §12.3) to empty the buffer. Limits: bytes lost after the host
 has written a complete line are not visible to the driver, and the next request can execute the merged line once.
 
+**What an `OK` proves.** The Motor Nano answers every `m` with the same `OK`, without a number. It answers in order and at
+most once, so a reply can be late or lost but cannot overtake another one (SW §12.3, RevB). The driver credits a reply
+to the current request only if no earlier request can have caused it. Time, a quiet line or a repeated request do
+not end a doubt; the reply to a later request does. `/base/status` therefore separates:
+
+| Statement | Established by |
+|---|---|
+| `command_acknowledged`, `last_ack_age` | an `OK` that only this `m` can have caused |
+| the reason "the zero command is not acknowledged" ends | an `OK` that only a zero sent after the last target can have caused; which of several zeros is open |
+| wheels at rest | neither: only `measured_wheel_speed`, and no message says that motor power is present |
+
+Consequences: after a lost encoder reply the next poll waits until an `m` has been answered, and an inhibited driver
+sends one further `m 0 0` for that purpose. After up to three lost replies in a row the link recovers. Four or more can
+leave five unusable replies of one type, which is `FAULT_COMM`; after that fault no `m` is sent and a doubt stays until
+the process is restarted. Limits: a device that answered one line twice, or a corrupted line that forms another
+valid one, could not be recognized; the protocol has neither numbers nor checksums.
+
 **Contract for the supervisor (INC-4).** A lease with motion authority is honoured only in an epoch in which
 this driver has already received a lease *without* it (source `NONE` or validity 0). The supervisor starts
 each epoch that way and leaves it only on an operator request, so a driver that restarts, or sees a new

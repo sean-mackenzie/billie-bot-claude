@@ -456,9 +456,10 @@ claims:
       controls between them, ordering, epochs, a second publisher, expiry during a transaction. The oracle
       compares every m line with what was published, independently of the driver. A command from before or
       during a proximity hold (ZERO envelope) has no effect after its release. After a target that the host
-      wrote only in part and that could move a wheel, nothing more is written, so nothing executes it.
+      wrote only in part and that could move a wheel, nothing more is written, so nothing executes it. Late replies
+      to targets do not lead to a further target.
     outstanding: >-
-      Owner disposition of INC3-F01: after such a write the driver makes neither the zero attempt nor the encoder
+      Owner disposition of INC3-F01 (OD-INC3B-01): after such a write the driver makes neither the zero attempt nor the encoder
       polls of SW §13.4 FAULT_COMM, which RevB would append to the fragment. Bytes that are lost after the host has
       written a complete line cannot be known to the driver; the next request can then execute the merged line.
     tests:
@@ -466,7 +467,8 @@ claims:
          cases: [test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers,
                  test_authority_expiring_during_a_serial_transaction, test_a_hold_and_its_release_move_nothing,
                  "test_a_target_the_host_wrote_only_in_part[0]", "test_a_target_the_host_wrote_only_in_part[2]",
-                 "test_a_target_the_host_wrote_only_in_part[4]", "test_a_target_the_host_wrote_only_in_part[7]"]}
+                 "test_a_target_the_host_wrote_only_in_part[4]", "test_a_target_the_host_wrote_only_in_part[7]",
+                 "test_late_replies_to_targets_do_not_confirm_the_zero[85]", "test_late_replies_to_targets_do_not_confirm_the_zero[150]"]}
       - {tier: E1, module: billiebot_base.test.test_authorization, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_a_cut_target_is_never_executed_after_authority_ended,
@@ -484,7 +486,7 @@ claims:
       A second publisher is acted on after the next 0.1 s sample of the discovered ROS graph, not at once.
     outstanding: >-
       Cycle jitter on the Jetson (E6). After an incomplete write that could move a wheel no zero is sent; the
-      firmware's auto-stop is what remains (INC3-F01, owner disposition).
+      firmware's auto-stop is what remains (INC3-F01, owner disposition OD-INC3B-01).
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_time_from_loss_of_authority_to_zero_on_the_wire,
@@ -503,7 +505,9 @@ claims:
     outstanding_environments: []
     statement: >-
       Missing, late, malformed and truncated replies are counted; five consecutive failures of one transaction
-      type raise FLT-BASE-COMM; isolated ones are survived; no request is sent while the previous one is open.
+      type raise FLT-BASE-COMM; isolated ones are survived; no request is sent while the previous one is open, also
+      not when a late reply to an earlier one arrives (INC3B-F01). An OK is credited to a command only if no earlier
+      request can have caused it, under the RevB rule of one reply per line in order.
       An incomplete write is counted; one that could move a wheel raises FLT-BASE-COMM at once.
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
@@ -512,11 +516,16 @@ claims:
                  "test_persistent_reply_faults_end_in_the_communication_fault[no-reply-spec0-reply_timeouts]",
                  "test_persistent_reply_faults_end_in_the_communication_fault[truncated-spec3-malformed_replies]",
                  test_isolated_reply_faults_are_counted_and_survived,
-                 "test_a_target_the_host_wrote_only_in_part[2]", "test_a_target_the_host_wrote_only_in_part[4]"]}
+                 "test_a_target_the_host_wrote_only_in_part[2]", "test_a_target_the_host_wrote_only_in_part[4]",
+                 "test_late_replies_to_targets_do_not_confirm_the_zero[80]", "test_late_replies_to_targets_do_not_confirm_the_zero[85]",
+                 "test_late_replies_to_targets_do_not_confirm_the_zero[90]", "test_late_replies_to_targets_do_not_confirm_the_zero[150]",
+                 test_a_doubtful_stop_is_confirmed_by_a_later_certain_reply]}
+      - {tier: E1, module: billiebot_base.test.test_motor_reply_attribution, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_five_failures_of_one_type_fault_although_the_other_succeeds,
                  test_a_late_acknowledgement_is_not_taken_for_the_next_one,
                  test_an_ambiguous_encoder_reply_is_not_a_measurement,
+                 test_a_lost_encoder_reply_leaves_a_gap_and_the_next_covers_it,
                  test_unusable_encoder_replies_are_counted_and_never_measured]}
 
   - svo: SVO-MOB-012
