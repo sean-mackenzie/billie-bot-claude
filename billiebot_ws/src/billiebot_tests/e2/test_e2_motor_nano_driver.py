@@ -1,0 +1,719 @@
+"""E2: the installed motor_nano_driver against the RevB simulator on a PTY, with real ROS publishers (#71, #72).
+
+Every driver here is the installed executable, started by its launch file with resolver inputs written for the
+run (INC3-P03); nothing in it is patched or relaxed. Claims are made from the bytes the simulator decoded, on
+the clock shared with the station that published leases and commands. Kept apart throughout: command on the
+wire, `OK` (parse acknowledgement), simulated bridge output, and encoder response of a synthetic wheel.
+None of this is evidence of electrical behaviour, installed firmware, physical direction, stopping time or
+qualification (SW §32.8).
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import math
+import os
+import time
+from collections import Counter
+
+import pytest
+import yaml
+from nav_msgs.msg import Odometry
+from sensor_msgs.msg import JointState
+
+from billiebot_common.qos import Q_LATCHED, Q_STATE
+from billiebot_interfaces.msg import BaseStatus, DataSource, NodeStatus
+from billiebot_sim.isolation import open_validated
+from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, Row, Station, events, overlapping,
+                                                qualified_inputs, repository_inputs, start_driver, unauthorized, wire)
+from billiebot_tests.e2_harness.processes import wait_for
+from billiebot_tests.e2_harness.ros import DomainLease
+from billiebot_tests.e2_harness.simulators import start_simulator
+
+CYCLE, REPLY = 1 / 30, 0.020
+LATENCY = 0.050                                              # allowance for ROS delivery and container scheduling
+NO_IDENTITY = "the driver under test publishes no host runtime identity (IF-ROS-26 is host_monitor's)"
+DRIVE = Row("control", expect=(18, 77))                      # 0.20 m/s and 0.80 rad/s in the normal envelope (AN-03)
+STRAIGHT = Row("straight", v=0.10, w=0.0, expect=(31, 31))
+
+
+class Motor:
+    """One simulator, one driver and one station on one domain."""
+
+    def __init__(self, procs, run_dir, domain, evidence, inputs, *, name="motor", faults=(), config=None):
+        self.name, self.run_dir, self.procs, self.evidence = name, run_dir, procs, evidence
+        self.env = {"ROS_DOMAIN_ID": str(domain)}
+        scenario = run_dir / f"{name}-scenario.yaml"
+        scenario.write_text(yaml.safe_dump({"scenario_id": f"mn-{name}", "device": "motor_nano", "synthetic": True, "seed": 3,
+                                            "config": {"boot_silent_ms": 1000, **(config or {})}, "faults": list(faults)}))
+        self.sim = start_simulator(procs, f"{name}-sim", scenario=scenario)
+        evidence.scenario(self.sim)
+        self.station = Station(domain)
+        self.status = self.station.subscribe(BaseStatus, "/base/status", Q_STATE)
+        self.node = self.station.subscribe(NodeStatus, "/system/node_status", Q_LATCHED)
+        self.odom = self.station.subscribe(Odometry, "/odom", Q_STATE)
+        self.joints = self.station.subscribe(JointState, "/joint_states", Q_STATE)
+        self.inputs, self.starts = inputs, 0
+        self.start()
+
+    def start(self, **over):
+        self.starts += 1
+        args = {"port": self.sim.path, "endpoint_dir": self.sim.run_dir, "inputs": self.inputs, "env": self.env, **over}
+        self.driver = start_driver(self.procs, f"{self.name}-driver{self.starts}", "motor_nano_driver", **args)
+
+    def until(self, state: int, timeout_s: float = 30.0, after: float = 0.0):
+        name = next(n for n in dir(BaseStatus) if n.startswith("STATE_") and getattr(BaseStatus, n) == state)
+        end = time.monotonic() + timeout_s
+        while time.monotonic() < end:
+            for t, m in self.status[-40:]:
+                if t >= after and m.driver_state == state:
+                    return t, m
+            if not self.driver.process.alive():
+                raise AssertionError(f"driver exited: {self.driver.process.output()[-3000:]}")
+            time.sleep(0.01)
+        raise AssertionError(f"{name} not reached; last: {self.status[-1][1] if self.status else None}\n"
+                             f"{self.driver.process.output()[-2500:]}")
+
+    def drive(self, row: Row = DRIVE, seconds: float = 0.8):
+        """New authorization, then motion: the working control."""
+        self.station.hold(STANDBY, 0.15)
+        t = self.station.set(row)
+        self.until(BaseStatus.STATE_ACTIVE, 3.0, after=t)
+        time.sleep(seconds)
+        return t
+
+    def finish(self, *, authority=True, kill_sim=False) -> list:
+        """Stops everything and returns the wire trace, after the checks that hold for every run."""
+        identity = self.driver.identity()
+        self.station.set(None)
+        self.driver.stop()
+        self.sim.stop()
+        self.station.close()
+        trace = wire(self.sim)
+        assert {c for _, c, _ in trace} <= {"b", "e", "m", "r"}, Counter(c for _, c, _ in trace)
+        assert not overlapping(self.sim, REPLY), "a request was sent while the previous one was open"
+        bad, worst = unauthorized(trace, self.station.sent, LATENCY)
+        assert not bad, f"motor commands without authority: {bad[:5]}"
+        (self.run_dir / f"{self.name}-station.json").write_text(json.dumps(
+            {"sent": self.station.sent, "wire": trace, "largest_excess_over_cover_s": worst, "tolerance_s": LATENCY,
+             "base_status": [[t, m.driver_state, m.command_sent, m.command_acknowledged, list(map(int, m.target_cpf)), list(m.reasons)]
+                             for t, m in self.status]}))
+        self.evidence.set(configuration_identity=identity["configuration_sha256"])
+        return trace
+
+
+@pytest.fixture
+def motor(procs, run_dir, domain, evidence):
+    made = []
+    evidence.no_identity(NO_IDENTITY)
+
+    def make(inputs=None, **kw):
+        m = Motor(procs, run_dir, domain, evidence, inputs or qualified_inputs(run_dir / "inputs"), **kw)
+        made.append(m)
+        return m
+    yield make
+    for m in made:
+        try:
+            m.station.close()
+        except Exception:
+            pass
+
+
+def targets(trace, start=0.0, end=math.inf):
+    return [target for t, c, target in trace if c == "m" and start <= t < end]
+
+
+# ------------------------------------------------------------------------- start-up and ownership
+def test_repository_configuration_is_inhibited_whatever_is_published(motor, evidence):
+    """The default, unqualified configuration: role verified, one zero, polling only; reasons and identities
+    published; a valid lease with a fresh command changes nothing."""
+    m = motor(repository_inputs())
+    m.station.set(STANDBY)
+    t_inhibited, first = m.until(BaseStatus.STATE_INHIBITED)
+    m.station.hold(STANDBY, 0.3)
+    m.station.hold(DRIVE, 1.5)
+    ident = m.driver.identity()
+    reasons = " ".join(m.status[-1][1].reasons)
+    for text in ("safety.lease_validity", "no accepted motor and encoder signs", "no valid physical qualification record"):
+        assert text in reasons
+    s = m.status[-1][1]
+    assert s.role_verification.value == s.role_verification.VERIFIED and s.motor_power == BaseStatus.MOTOR_POWER_NOT_SENSED
+    assert s.firmware_identity_status == BaseStatus.FIRMWARE_IDENTITY_NOT_ESTABLISHED and s.firmware_identity == ""
+    assert not s.command_accepted and not s.command_sent and all(math.isnan(x) for x in s.target_wheel_speed)
+    # No wheel-speed limit is established, so no encoder delta can be judged plausible: nothing is measured.
+    assert not s.measured_valid and all(math.isnan(x) for x in s.measured_cpf) and not m.odom and not m.joints
+    n = m.node[-1][1]
+    assert n.node_name == "motor_nano_driver" and n.data_source.value == DataSource.MOCK and n.state == NodeStatus.STATE_DEGRADED
+    assert (n.configuration_identity, n.motion_configuration_identity) == (ident["configuration_sha256"], ident["motion_relevant_sha256"])
+    assert ident["status"]["qualification"]["record_status"] == "RECORD_NOT_ESTABLISHED"
+    # ownership: the lock is held; a second opener and a second driver are refused, the first is undisturbed
+    fd = open_validated(m.sim.path, m.sim.record)
+    with pytest.raises(BlockingIOError):
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    os.close(fd)
+    other_domain = DomainLease()
+    try:
+        other = Station(other_domain.domain)
+        got = other.subscribe(BaseStatus, "/base/status", Q_STATE)
+        second = start_driver(m.procs, "second", "motor_nano_driver", m.sim.path, m.sim.run_dir, m.inputs,
+                              env={"ROS_DOMAIN_ID": str(other_domain.domain)})
+        _, refused = other.wait("/base/status", lambda x: any("another owner" in r for r in x.reasons), 30.0, "refusal of the second driver")
+        assert refused.driver_state == BaseStatus.STATE_CLOSED and got
+        second.stop()
+        other.close()
+    finally:
+        other_domain.release()
+    # graph: the driver's inputs and outputs, and nothing else
+    node = m.station.node
+    subs = {t for t, _ in node.get_subscriber_names_and_types_by_node("motor_nano_driver", "/")}
+    pubs = {t for t, _ in node.get_publisher_names_and_types_by_node("motor_nano_driver", "/")}
+    assert subs - {"/parameter_events"} == {"/motion/cmd_authorized", "/safety/motion_authorization"}
+    assert pubs - {"/parameter_events", "/rosout"} == {"/base/status", "/odom", "/joint_states", "/system/node_status"}
+    services = {s.rsplit("/", 1)[1] for s, _ in node.get_service_names_and_types_by_node("motor_nano_driver", "/")}
+    assert all("parameter" in s for s in services), services
+    assert node.count_publishers("/tf") == node.count_publishers("/tf_static") == 0
+    for topic in ("/base/status", "/odom", "/joint_states"):
+        info, = node.get_publishers_info_by_topic(topic)
+        assert (info.qos_profile.reliability, info.qos_profile.durability) == (Q_STATE.reliability, Q_STATE.durability)
+    t = [x for x, _ in m.status if x >= t_inhibited]
+    assert (len(t) - 1) / (t[-1] - t[0]) == pytest.approx(30.0, rel=0.10)
+    trace = m.finish()
+    opened, = [t for t, e in events(m.sim, "CONNECT") if t < trace[0][0]]
+    letters = "".join(c for _, c, _ in trace)
+    assert letters.startswith("beeerme") and letters.count("b") == letters.count("r") == letters.count("m") == 1
+    assert trace[0][0] - opened >= 3.0 - 0.01 and targets(trace) == [(0, 0)]
+    assert not events(m.sim, "BAUD_MISMATCH", "RX_DISCARDED", "UNMODELED_SIDE_EFFECT", "UNDEFINED_BEHAVIOUR")
+    assert events(m.sim, "DISCONNECT")[-1][1]["detail"]["hupcl"] is False
+    evidence.set(first_command_after_open_s=round(trace[0][0] - opened, 3))
+
+
+# ------------------------------------------------------------------------- lease and source matrix
+def _old(k):
+    return lambda s: max(1, s.sequence - k)
+
+
+MATRIX = [
+    Row("navigation-normal", expect=(18, 77)),
+    Row("navigation-near-dog", envelope=2, expect=(12, 50)),
+    Row("navigation-zero-envelope", envelope=4, expect=(0, 0)),
+    Row("manual-manual", source=MANUAL, envelope=3, expect=(18, 75)),
+    Row("manual-near-dog", source=MANUAL, envelope=2, expect=(12, 50)),
+    Row("manual-zero-envelope", source=MANUAL, envelope=4, expect=(0, 0)),
+    Row("lease-envelope-above-the-configuration", lease={"envelope": (1, (5.0, 9.0, 5.0, 9.0, 9.0))},
+        command={"envelope": (1, (5.0, 9.0, 5.0, 9.0, 9.0))}, v=1.0, w=4.0, expect=(18, 77)),
+    Row("no-lease", False, send_lease=False),
+    Row("no-lease-manual", False, source=MANUAL, envelope=3, send_lease=False),
+    Row("lease-source-none", False, source=NONE, envelope=1, lease={"session_id": "e2-session"}, command={"source": NAVIGATION}),
+    Row("lease-source-none-command-manual", False, source=NONE, envelope=3, command={"source": MANUAL}),
+    Row("zero-validity", False, lease={"validity": 0.0}),
+    Row("envelope-none", False, envelope=0),
+    Row("nan-validity", False, lease={"validity": math.nan}),
+    Row("negative-validity", False, lease={"validity": -0.3}),
+    Row("unknown-source", False, lease={"source": 7}, command={"source": 7}),
+    Row("infinite-envelope", False, lease={"envelope": (1, (math.inf, 0.8, 0.25, 0.5, 1.5))}),
+    Row("no-session", False, lease={"session_id": ""}),
+    Row("navigation-without-mission", False, lease={"mission_id": ""}),
+    Row("navigation-with-manual-envelope", False, envelope=3),
+    Row("manual-with-normal-envelope", False, source=MANUAL, envelope=1),
+    Row("no-command", False, send_command=False),
+    Row("command-other-epoch", False, command={"epoch": 1}),
+    Row("command-future-sequence", False, command={"sequence": lambda s: s.sequence + 50}),
+    Row("command-revoked-sequence", False, command={"sequence": 1}),
+    Row("command-manual-under-navigation-lease", False, command={"source": MANUAL}),
+    Row("command-navigation-under-manual-lease", False, source=MANUAL, envelope=3, command={"source": NAVIGATION}),
+    Row("command-source-none", False, command={"source": NONE}),
+    Row("command-without-lease", False, command={"lease_present": False}),
+    Row("command-nan", False, command={"v": math.nan}),
+    Row("command-infinite", False, command={"w": math.inf}),
+    Row("command-without-input", False, command={"input_present": False}),
+    Row("command-other-envelope", False, command={"envelope": 2}),
+    Row("command-zero-stamp", False, command={"stamp": 0}),
+]
+
+
+def test_lease_and_source_matrix(motor, evidence):
+    """Every row after a fresh authorization: the exact wire target when it authorizes, no non-zero target
+    otherwise. A working control runs between groups of refused rows."""
+    m = motor()
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    windows = []
+    rows = []
+    for i, row in enumerate(MATRIX):
+        rows += ([DRIVE] if not row.authorizes and i % 6 == 0 else []) + [row]
+    for row in rows + [DRIVE]:
+        m.station.hold(STANDBY, 0.20)
+        windows.append((row, *m.station.hold(row, 0.70 if row.expect else 0.40)))
+    trace = m.finish()
+    result = {}
+    for row, start, end in windows:
+        got = targets(trace, start, end)
+        if row.expect is not None:
+            assert got and got[-1] == row.expect, (row.name, got[-3:])
+        else:
+            assert all(x == (0, 0) for x in got), (row.name, got)
+        result[row.name] = {"authorizes": row.authorizes, "last_target": got[-1] if got else None, "m_lines": len(got)}
+    assert sum(1 for r, *_ in windows if r is DRIVE) >= 4
+    (m.run_dir / "matrix.json").write_text(json.dumps(result, indent=1))
+    evidence.set(matrix_rows=len(MATRIX))
+
+
+def test_lease_ordering_epochs_and_publishers(motor):
+    """Sequences of leases rather than single contents: duplicates, reordering, a new epoch, a command that
+    outlives its lease, and a second publisher."""
+    m = motor()
+    st = m.station
+    st.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+
+    def expect_stop(row, limit, why):
+        """Motion under a lease that is not renewed ends; it does not come back while the row continues."""
+        t0 = st.set(row)
+        t, s = m.until(BaseStatus.STATE_INHIBITED, 2.0, after=t0)
+        assert t - t0 <= limit, (row.name, t - t0)
+        time.sleep(0.4)
+        assert m.status[-1][1].driver_state == BaseStatus.STATE_INHIBITED, why
+    for name, seq in (("duplicate-lease", 0), ("reordered-leases", 2)):
+        m.drive()
+        held = st.sequence
+        # The first lease of the row is already a repetition: authority ends 0.30 s after the last new one.
+        expect_stop(Row(name, lease_effect="none", lease={"sequence": held - seq}, command={"sequence": held}), 0.30 + CYCLE + LATENCY, name)
+    m.drive()
+    held = st.sequence
+    expect_stop(Row("command-under-an-expired-lease", command={"sequence": held}), 0.30 + CYCLE + LATENCY, "its own lease ended")
+    # A supervisor restart: new epoch, granting at once. Nothing moves until that epoch has been in standby.
+    m.drive()
+    st.epoch, st.sequence = st.epoch + 1, 0
+    expect_stop(Row("new-epoch-without-authorization", False), CYCLE + LATENCY, "a new epoch needs its own authorization")
+    assert any("new operator authorization" in r for r in m.status[-1][1].reasons)
+    m.drive()
+    # The previous epoch speaks again: ignored, and the current grant is undisturbed.
+    t0 = time.time()
+    m.station._send_lease({"epoch": st.epoch - 1, "sequence": 10**6, "source": 1, "validity": 0.3, "envelope": 1, "session_id": "x",
+                           "mission_id": "y"}, st.node.get_clock().now(), Row("retired-epoch", lease_effect="none"))
+    time.sleep(0.3)
+    assert m.until(BaseStatus.STATE_ACTIVE, 1.0, after=t0 + 0.2)
+    # A second publisher on either topic.
+    from billiebot_common.qos import NOMINAL_RATE_HZ, q_cmd
+    from billiebot_interfaces.msg import MotionAuthorization, MotionCommand
+    conflicts = []
+    for msg, topic in ((MotionCommand, "/motion/cmd_authorized"), (MotionAuthorization, "/safety/motion_authorization")):
+        m.drive()
+        t0 = time.time()
+        extra = st.node.create_publisher(msg, topic, q_cmd(NOMINAL_RATE_HZ[topic]))
+        t, s = m.until(BaseStatus.STATE_INHIBITED, 3.0, after=t0)
+        assert any("FLT-ARB-PUBLISHER" in r for r in s.reasons), s.reasons
+        st.node.destroy_publisher(extra)
+        time.sleep(0.5)
+        assert m.status[-1][1].driver_state == BaseStatus.STATE_INHIBITED     # the running grant does not resume
+        conflicts.append((t0, t))
+    m.drive()
+    trace = m.finish()
+    for t0, t in conflicts:
+        assert (0, 0) in targets(trace, t0, t + CYCLE + LATENCY)
+    assert targets(trace)[-1] == (0, 0)
+
+
+# ------------------------------------------------------------------------------ loss of authority
+def test_time_from_loss_of_authority_to_zero_on_the_wire(motor, evidence):
+    """SVO-MOB-010, SVO-SAF-005: revocation, lease silence, command silence, silence of both. The bound is one
+    driver cycle, plus the reply deadline of a transaction in progress, plus the latency allowance."""
+    m = motor()
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    losses = []
+    for k in range(3):
+        for kind, row in (("revocation", STANDBY), ("lease-silence", Row("lease-silence", send_lease=False)),
+                          ("command-silence", Row("command-silence", send_command=False)), ("silence", None)):
+            m.drive(seconds=0.35 + 0.011 * k)
+            t = m.station.set(row)
+            time.sleep(0.5)
+            # Everything published by the row in force until then authorized motion; what follows does not.
+            before = [s for s in m.station.sent if s["t"] < t and s["authorizes"]]
+            last = {x: [s["t"] for s in before if s["kind"] == x][-1] for x in ("lease", "command")}
+            due = {"revocation": t, "lease-silence": last["lease"] + 0.30, "command-silence": last["command"] + 0.25,
+                   "silence": min(last["command"] + 0.25, last["lease"] + 0.30)}[kind]
+            losses.append((kind, t, due))
+    trace = m.finish()
+    delays = {}
+    for kind, t, due in losses:
+        zero = next(x for x, c, target in trace if c == "m" and target == (0, 0) and x >= t)
+        after = [target for x, c, target in trace if c == "m" and zero < x < t + 0.5]
+        assert after == [], (kind, after)                                    # one zero, then no `m`
+        assert zero - due <= CYCLE + REPLY + LATENCY, (kind, zero - due)
+        delays.setdefault(kind, []).append(round(zero - due, 4))
+    (m.run_dir / "authority-loss.json").write_text(json.dumps(delays, indent=1))
+    evidence.set(authority_loss_to_zero_s=json.dumps(delays, sort_keys=True))
+
+
+def test_authority_expiring_during_a_serial_transaction(motor, evidence):
+    """Every reply takes 12 ms and each lease lasts 45 ms of the 100 ms between leases: authority ends again and
+    again while the driver waits on the port. finish() checks every non-zero target against the leases."""
+    m = motor(faults=[{"fault": "late_reply", "trigger": {"at_command": 8}, "params": {"delay_ms": 12}}])
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    t, end = m.station.hold(Row("short-leases", lease={"validity": 0.045}), 4.0)
+    trace = m.finish()
+    got = targets(trace, t, end)
+    assert got.count((0, 0)) >= 20 and len(got) - got.count((0, 0)) >= 20    # motion and a zero in most periods
+    evidence.set(nonzero_targets=len(got) - got.count((0, 0)), zeros=got.count((0, 0)))
+
+
+def test_driver_crash_and_restart(motor, evidence):
+    """The layer below (firmware auto-stop, simulated output) when the driver dies; then a new driver process
+    under the still running grant stays inhibited until a new authorization."""
+    m = motor()
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT)
+    t_kill = time.time()
+    m.driver.process.kill()
+    time.sleep(1.0)
+    m.start()
+    t, s = m.until(BaseStatus.STATE_INHIBITED, after=t_kill + 1.0)
+    time.sleep(0.8)
+    s = m.status[-1][1]
+    assert s.driver_state == BaseStatus.STATE_INHIBITED and any("new operator authorization" in r for r in s.reasons)
+    m.drive(STRAIGHT)
+    # Orderly shutdown while moving: the last line is a zero.
+    t_stop = time.time()
+    trace = m.finish()
+    last_before = [t for t, c, _ in trace if c == "m" and t < t_kill + 0.1][-1]
+    stop = next(t for t, e in events(m.sim, "AUTO_STOP") if t > last_before)
+    assert 0.5 < stop - last_before <= 0.5 + 0.02, stop - last_before        # strictly greater than 500 ms
+    assert targets(trace, t_kill + 0.1, t) == [(0, 0)] or targets(trace, t_kill + 0.1, t) == []
+    assert targets(trace, t_stop)[-1] == (0, 0)
+    assert len(events(m.sim, "CONNECT")) == 2                                # one open per driver process
+    evidence.set(simulated_auto_stop_after_last_m_s=round(stop - last_before, 4))
+
+
+# --------------------------------------------------------------------------------- communication
+def fault(name, at, **params):
+    clear = params.pop("clear", None)
+    return {"fault": name, "trigger": {"at_command": at}, "params": params, **({"clear": clear} if clear else {})}
+
+
+@pytest.mark.parametrize("name, spec, counter", [
+    ("no-reply", fault("no_reply", 60), "reply_timeouts"),
+    ("late-reply", fault("late_reply", 60, delay_ms=30), "reply_timeouts"),
+    ("garbage", fault("corrupted_reply", 60, mode="garbage"), "malformed_replies"),
+    ("truncated", fault("corrupted_reply", 60, mode="truncate"), "malformed_replies")])
+def test_persistent_reply_faults_end_in_the_communication_fault(motor, name, spec, counter):
+    m = motor(name=name, faults=[spec])
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT, seconds=0.0)
+    t, s = m.until(BaseStatus.STATE_FAULT_COMM, 10.0)
+    assert any("FLT-BASE-COMM" in r for r in s.reasons)
+    n_odom = len(m.odom)
+    m.station.hold(STANDBY, 0.3)
+    m.station.hold(STRAIGHT, 1.0)                                            # a new authorization does not recover it
+    s = m.status[-1][1]
+    assert s.driver_state == BaseStatus.STATE_FAULT_COMM and getattr(s, counter) >= 5 and not s.measured_valid
+    assert m.node[-1][1].state == NodeStatus.STATE_FAULT and len(m.odom) <= n_odom + 1
+    trace = m.finish()
+    applied = events(m.sim, "FAULT_ACTIVATED")[0][0]
+    assert t - applied <= 5 * (CYCLE + 4 * REPLY) + LATENCY
+    after = [(c, x) for tt, c, x in trace if tt > t]
+    assert {c for c, _ in after} == {"e"} and targets(trace)[-1] == (0, 0)   # its zero attempt, then polling only
+    assert len(events(m.sim, "CONNECT")) == 1
+
+
+def test_isolated_reply_faults_are_counted_and_survived(motor):
+    faults = [fault("no_reply", 60, clear={"count": 1}), fault("late_reply", 100, delay_ms=60, clear={"count": 1}),
+              fault("corrupted_reply", 140, mode="bitflip", index=0, bit=6, clear={"count": 1}),
+              fault("corrupted_reply", 180, mode="garbage", clear={"count": 1})]
+    m = motor(faults=faults)
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT, seconds=4.0)
+    s = m.status[-1][1]
+    assert s.driver_state == BaseStatus.STATE_ACTIVE and s.reply_timeouts >= 3 and s.malformed_replies >= 2
+    trace = m.finish()
+    assert len(events(m.sim, "FAULT_CLEARED")) == 4 and targets(trace)[-2] == (31, 31)
+    # Travel is not lost with a reply: the accepted samples cover the gaps.
+    travelled = sum(1 for _ in m.odom)
+    x = m.odom[-1][1].pose.pose.position.x
+    span = m.odom[-1][0] - next(t for t, o in m.odom if o.twist.twist.linear.x > 0.05)
+    assert travelled > 100 and x == pytest.approx(0.1 * span, rel=0.15)
+
+
+def test_the_device_disappearing_is_terminal(motor):
+    m = motor()
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT)
+    m.sim.process.kill()
+    t, s = m.until(BaseStatus.STATE_FAULT_COMM, 5.0)
+    assert any("not reopened" in r for r in s.reasons)
+    time.sleep(1.0)
+    assert m.status[-1][1].driver_state == BaseStatus.STATE_FAULT_COMM and m.driver.process.alive()
+    m.evidence.set(configuration_identity=m.driver.identity()["configuration_sha256"], raw_note="simulator killed: no event file")
+
+
+# --------------------------------------------------------------------------- resets and encoders
+@pytest.mark.parametrize("name, silent_ms", [("short-boot", 5), ("long-boot", 1000)])
+def test_a_reset_of_the_device_stops_all_motor_commands(motor, name, silent_ms):
+    """A reset shorter than the reply tolerance shows as counts near zero (FAULT_RESET). With a normal silent
+    boot the communication fault comes first, and the reset is recognized when the device answers again."""
+    m = motor(name=name, faults=[{"fault": "reset", "trigger": {"at_command": 160}, "params": {"boot_silent_ms": silent_ms}}])
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT, seconds=0.0)
+    want = BaseStatus.STATE_FAULT_RESET if silent_ms < 20 else BaseStatus.STATE_FAULT_COMM
+    t, s = m.until(want, 10.0)
+    m.station.hold(STANDBY, 0.3)
+    m.station.hold(STRAIGHT, 1.5)
+    s = m.status[-1][1]
+    assert s.driver_state == want and s.resets_detected == 1 and s.odometry_discontinuity and not s.measured_valid
+    assert any("FLT-BASE-RESTART" in r for r in s.reasons)
+    trace = m.finish()
+    reset = events(m.sim, "RESET")[-1][0]
+    assert all(x == (0, 0) for x in targets(trace, reset + REPLY)) and not targets(trace, t)
+    assert not [o for tt, o in m.odom if tt > t]                             # nothing integrated across the reset
+    assert max(o.twist.twist.linear.x for _, o in m.odom) < 0.25
+
+
+def test_a_sensor_nano_on_the_motor_port_gets_no_command(motor):
+    """Protocol level: the endpoint is the expected one, the device behind it is not (SVO-MOB-007)."""
+    m = motor(faults=[{"fault": "wrong_role", "trigger": {"at_us": 0}}])
+    m.station.set(DRIVE)
+    t, s = m.until(BaseStatus.STATE_FAULT_ROLE)
+    m.station.hold(STANDBY, 0.3)
+    m.station.hold(DRIVE, 1.0)
+    s = m.status[-1][1]
+    assert s.driver_state == BaseStatus.STATE_FAULT_ROLE and any("FLT-ROLE-MOTOR" in r for r in s.reasons)
+    assert s.role_verification.value == s.role_verification.FAILED and not m.odom
+    assert m.finish() == [] and not events(m.sim, "RX_DISCARDED", "RX_IGNORED")   # not one byte was sent
+
+
+def test_counter_wrap_torn_reads_and_odometry(motor, evidence):
+    """The left counter is placed just below 2^31 at the first sample and runs through the wrap. The right
+    one's first sample is torn at a 16-bit boundary (131071 for 65535 -> 65536); later it jumps by 400."""
+    faults = [{"fault": "torn_encoder_count", "trigger": {"at_command": 7}, "clear": {"count": 1},
+               "params": {"wheel": "left", "preset": 2**31 - 300, "step": 1, "split_bytes": 1}},
+              {"fault": "torn_encoder_count", "trigger": {"at_command": 7}, "clear": {"count": 1},
+               "params": {"wheel": "right", "preset": 65535, "step": 1, "split_bytes": 2}},
+              {"fault": "torn_encoder_count", "trigger": {"at_command": 170}, "clear": {"count": 1},
+               "params": {"wheel": "right", "step": 400, "split_bytes": 1}}]
+    m = motor(faults=faults)
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT, seconds=3.5)
+    st = [s for _, s in m.status]
+    odom, joints = [o for _, o in m.odom], [j for _, j in m.joints]
+    trace = m.finish()
+    presets = [e["detail"] for _, e in events(m.sim, "TEST_PRESET")]
+    assert presets and presets[0]["count"] == 2**31 - 300
+    # Wrap: about 30 * 31 counts/s pass the boundary within the first half second of motion.
+    speeds = [o.twist.twist.linear.x for o in odom]
+    assert max(speeds) < 0.2 and min(speeds) > -0.01
+    stamps = [o.header.stamp.sec + o.header.stamp.nanosec * 1e-9 for o in odom]
+    assert all(b > a for a, b in zip(stamps, stamps[1:]))
+    assert all(a.header.stamp == b.header.stamp for a, b in zip(odom, joints))
+    for o in odom:
+        p, t = o.pose.covariance, o.twist.covariance
+        assert all(p[7 * i] > 0 and t[7 * i] > 0 for i in range(6))
+        assert o.header.frame_id == "odom" and o.child_frame_id == "base_link"
+    assert joints[-1].name == ["left_wheel_joint", "right_wheel_joint"]
+    # The jump of 400 makes the simulated firmware loop brake the right wheel, so the path curves a little.
+    assert sum(joints[-1].position) / 2 * 0.034 == pytest.approx(odom[-1].pose.pose.position.x, rel=0.05)
+    # AN-05 at the last sample, from the published values: v and w variances for these wheel speeds.
+    vl, vr = (w * 0.034 for w in joints[-1].velocity)
+    dt = CYCLE
+    q = (2 * math.pi * 0.034 / 2000) ** 2 / 6
+    sum_var = sum(0.05 ** 2 * abs(v) * dt + q for v in (vl, vr))
+    v = (vl + vr) / 2
+    assert odom[-1].twist.covariance[0] == pytest.approx(sum_var / (4 * dt ** 2) + (v * 0.020 / math.sqrt(12) / dt) ** 2, rel=0.35)
+    rejected = max(s.rejected_samples for s in st)
+    evidence.set(rejected_samples=rejected, torn_reads=len(events(m.sim, "TORN_READ")))
+    assert rejected == 2 and st[-1].odometry_discontinuity and st[-1].driver_state == BaseStatus.STATE_ACTIVE
+    assert [e["detail"]["reported"] for _, e in events(m.sim, "TORN_READ")][1] == 131071
+    # The torn value never became motion: the wheels start at zero and no single step is a jump.
+    turns = [[p * 2000 / (2 * math.pi) for p in j.position] for j in joints]
+    assert turns[0] == [0.0, 0.0] and max(abs(b[i] - a[i]) for a, b in zip(turns, turns[1:]) for i in (0, 1)) < 100
+
+
+def test_reversed_simulated_feedback_is_visible_and_not_repaired(motor, evidence):
+    """The right wheel's counts run against its drive. No host sign repairs this: the firmware loop runs away in
+    the simulation. The driver shows the wrong direction or rejects the samples, and never odometry that says
+    the command was followed. (Detection and latching: INC-4, #73.)"""
+    m = motor(faults=[{"fault": "reversed_feedback_sign", "trigger": {"at_us": 0}, "params": {"wheel": "right"}}])
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    t0 = m.drive(STRAIGHT, seconds=1.5)
+    late = [s for t, s in m.status if t > t0 + 0.8]
+    wrong = [s for s in late if s.measured_valid and s.measured_wheel_speed[1] < 0 and s.tracking_error[1] > 0.05]
+    faulted = [s for s in late if s.driver_state == BaseStatus.STATE_FAULT_COMM or s.rejected_samples]
+    assert wrong or faulted
+    followed = [o for t, o in m.odom if t > t0 + 0.8 and abs(o.twist.twist.angular.z) < 0.1 and o.twist.twist.linear.x > 0.08]
+    assert not followed
+    m.finish()
+    evidence.set(samples_showing_wrong_direction=len(wrong), samples_rejected_or_faulted=len(faulted))
+
+
+def test_stalled_wheels_raise_the_no_motion_indication(motor):
+    """`OK` without encoder movement: acknowledged, not moving, and said so within 1.0 s plus one cycle."""
+    m = motor(config={"wheel": {"breakaway_pwm": 255}})
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    t0 = m.drive(STRAIGHT, seconds=1.6)
+    s = m.status[-1][1]
+    assert s.command_sent and s.command_acknowledged and s.no_motion_suspected
+    assert list(s.measured_wheel_speed) == [0.0, 0.0] and s.tracking_error[0] == pytest.approx(0.1, abs=0.01)
+    first = next(t for t, x in m.status if x.no_motion_suspected)
+    assert 1.0 <= first - t0 <= 1.0 + 0.2 + CYCLE + LATENCY                  # the ramp to the threshold takes 0.1 s
+    m.finish()
+
+
+# --------------------------------------------------------------------- configuration and isolation
+def test_small_targets_and_effective_values(motor, evidence, run_dir):
+    """r comes from the snapshot (here an accepted synthetic 0.0400 m), is reported with its layer, and changes the
+    counts; 1 and 2 counts per frame are reported below the minimum effective target."""
+    r = 0.0400
+    m = motor(qualified_inputs(run_dir / "inputs", accept={"drive.wheel_radius": (r, "m", "CAL-ODOM-01")}))
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    seen = []
+    for v in (0.10, 0.008, 0.004, 0.001):
+        want = int(v * 2000 * 0.033 / (2 * math.pi * r) + 0.5)
+        t0 = m.drive(Row(f"v{v}", v=v, w=0.0, expect=(want, want)), seconds=0.5)
+        s = m.status[-1][1]
+        assert list(s.target_cpf) == [want, want] and s.below_min_effective is (want < 3), (v, s.target_cpf)
+        seen.append((v, want, t0, time.time()))
+    out = m.driver.process.output()
+    assert "drive.wheel_radius=accepted_calibration" in out and "drive.wheel_separation=nominal" in out
+    trace = m.finish()
+    for v, want, t0, t1 in seen:
+        assert targets(trace, t0, t1)[-1] == (want, want)
+    evidence.set(targets_cpf=json.dumps([(v, n) for v, n, *_ in seen]))
+
+
+NOT_QUALIFIED = {"left": {"qualified": False}, "right": {"qualified": True}, "harness_identity": "test-harness", "evidence": "synthetic"}
+GATES = {
+    "control": ({}, None),
+    "no-record": ({"omit": ("pqr",)}, "no valid physical qualification record"),
+    "left-wheel-not-qualified": ({"pqr": {"motor_direction_encoder_sign": NOT_QUALIFIED}}, "direction and encoder-sign"),
+    "no-harness-identity": ({"pqr": {"motor_direction_encoder_sign": {**NOT_QUALIFIED, "left": {"qualified": True},
+                                                                     "harness_identity": None}}}, "qualification record"),
+    "other-configuration": ({"pqr": {"configuration_identity__motion_relevant_sha256": "0" * 64}}, "configuration identity"),
+    "other-calibration": ({"pqr": {"calibration_status__accepted_calibration_sha256": "0" * 64}}, "accepted-calibration record"),
+    "firmware-not-established": ({"omit": ("firmware_identity",)}, "firmware applicability"),
+    "other-firmware": ({"firmware": {"motor_nano": {"source_commit": "abc1234", "build": "another"}}}, "firmware applicability"),
+    "no-accepted-signs": ({"signs": False}, "no accepted motor and encoder signs"),
+    "inconsistent-signs": ({"motor": (1, -1)}, "inconsistent sign record for the right wheel"),
+    "no-safety-timing": ({"planned": False}, "not established in the configuration"),
+}
+
+
+@pytest.mark.parametrize("group", [0, 1, 2])
+def test_one_changed_prerequisite_keeps_the_driver_inhibited(procs, run_dir, evidence, group):
+    """Each case has its own simulator, driver, station and domain; the cases of a group run at the same time."""
+    evidence.no_identity(NO_IDENTITY)
+    names = ["control"] + [n for n in GATES if n != "control"][group::3]
+    leases, motors = [DomainLease() for _ in names], {}
+    try:
+        for lease, name in zip(leases, names):
+            motors[name] = Motor(procs, run_dir, lease.domain, evidence, qualified_inputs(run_dir / name, **GATES[name][0]), name=name)
+            motors[name].station.set(STANDBY)
+        for name, m in motors.items():
+            m.until(BaseStatus.STATE_INHIBITED, 60.0)
+        for m in motors.values():
+            m.station.set(DRIVE)
+        time.sleep(1.5)
+        ids = {}
+        for name, m in motors.items():
+            s = m.status[-1][1]
+            why = GATES[name][1]
+            if why is None:
+                assert s.driver_state == BaseStatus.STATE_ACTIVE, s.reasons
+            else:
+                assert s.driver_state == BaseStatus.STATE_INHIBITED and any(why in r for r in s.reasons), (name, s.reasons)
+                assert s.lease_valid or name == "no-safety-timing"
+            trace = m.finish()
+            got = [x for x in targets(trace) if x != (0, 0)]
+            assert bool(got) is (why is None), (name, got[:3])
+            ids[name] = m.driver.identity()["configuration_sha256"]
+        evidence.set(configuration_identity=";".join(f"{k}={v}" for k, v in ids.items()))
+    finally:
+        for m in motors.values():
+            try:
+                m.station.close()
+            except Exception:
+                pass
+        for lease in leases:
+            lease.release()
+
+
+def test_nothing_is_opened_without_a_validated_endpoint_and_snapshot(procs, run_dir, evidence, domain):
+    """Isolation is decided before the open: another role's endpoint, an alias, another PTY, a stale record, a
+    physical path, a physical data source, and a changed snapshot or overlay. The simulators see no client."""
+    evidence.no_identity(NO_IDENTITY)
+    inputs = qualified_inputs(run_dir / "inputs")
+    sim = start_simulator(procs, "motor-sim", device="motor_nano")
+    sensor = start_simulator(procs, "sensor-sim", device="sensor_nano")
+    stale = start_simulator(procs, "stale-sim", device="motor_nano")
+    for s in (sim, sensor, stale):
+        evidence.scenario(s)
+    stale.stop()
+    alias = run_dir / "alias"
+    alias.symlink_to(sim.path)
+    base = start_driver(procs, "resolve", "motor_nano_driver", "", "", inputs, env={"ROS_DOMAIN_ID": str(domain)})
+    ident = base.identity()
+    cases = {"other-role": (sensor.path, sensor.run_dir, "role"), "alias": (str(alias), sim.run_dir, "not the simulator endpoint"),
+             "other-pty": (sensor.path, sim.run_dir, "not the simulator endpoint"),
+             "stale": (stale.path, stale.run_dir, "endpoint refused"), "physical-path": ("/dev/ttyUSB0", sim.run_dir, "endpoint refused"),
+             "no-record": (sim.path, run_dir, "no simulator endpoint record"), "unnamed": ("", "", "must name")}
+    leases, stations = [], {}
+    try:
+        for name, (port, directory, _) in cases.items():
+            leases.append(DomainLease())
+            env = {"ROS_DOMAIN_ID": str(leases[-1].domain)}
+            stations[name] = Station(leases[-1].domain)
+            stations[name].subscribe(BaseStatus, "/base/status", Q_STATE)
+            start_driver(procs, name, "motor_nano_driver", str(port), str(directory), inputs, env=env)
+        for name, (_, _, why) in cases.items():
+            _, s = stations[name].wait("/base/status", lambda x: bool(x.reasons), 60.0, name)
+            assert s.driver_state == BaseStatus.STATE_CLOSED and any(why in r for r in s.reasons), (name, s.reasons)
+        # The snapshot and the overlay: the node started directly, as the launch starts it, with one thing changed.
+        effective = base.identity_file.parent
+        params = effective / "ros" / "motor_nano_driver.yaml"
+        changed = run_dir / "overlay.yaml"
+        changed.write_text(params.read_text().replace("wheel_radius: 0.034", "wheel_radius: 0.035"))
+        assert changed.read_text() != params.read_text()
+        from billiebot_common.config import identity
+        snap = identity.snapshot_digest(ident)
+        frames = ["odom_frame:=odom", "base_frame:=base_link", "left_joint_name:=left_wheel_joint", "right_joint_name:=right_wheel_joint"]
+        for name, file, sha, why in (("overlay", changed, snap, "wheel_radius"), ("snapshot", params, "f" * 64, "snapshot"),
+                                     ("no-overlay", None, snap, "FLT-CFG")):
+            leases.append(DomainLease())
+            stations[name] = Station(leases[-1].domain)
+            stations[name].subscribe(BaseStatus, "/base/status", Q_STATE)
+            stations[name].subscribe(NodeStatus, "/system/node_status", Q_LATCHED)
+            args = ["data_source:=MOCK", f"port:={sim.path}", f"endpoint_dir:={sim.run_dir}", f"effective_dir:={effective}",
+                    f"snapshot_identity:={sha}", *frames]
+            argv = ["ros2", "run", "billiebot_base", "motor_nano_driver", "--ros-args"]
+            argv += ["--params-file", str(file)] if file else []
+            for a in args:
+                argv += ["-p", a]
+            procs.start(name, argv, env={"ROS_DOMAIN_ID": str(leases[-1].domain)})
+        for name, why in (("overlay", "wheel_radius"), ("snapshot", "snapshot"), ("no-overlay", "FLT-CFG")):
+            _, s = stations[name].wait("/base/status", lambda x: bool(x.reasons), 60.0, name)
+            assert s.driver_state == BaseStatus.STATE_CLOSED and any("FLT-CFG" in r and why in r for r in s.reasons), (name, s.reasons)
+            _, n = stations[name].wait("/system/node_status", lambda x: x.state == NodeStatus.STATE_FAULT, 10.0, name)
+            assert not n.configuration_loaded
+        # The launch itself refuses the physical data source under the non-physical contract, and an absent one.
+        for name, source in (("physical", "PHYSICAL"), ("no-source", "")):
+            p = start_driver(procs, name, "motor_nano_driver", sim.path, sim.run_dir, inputs, data_source=source).process
+            wait_for(lambda: not p.alive(), 30.0, f"refusal of data source {source!r}")
+            assert p.returncode() != 0 and "data_source" in p.output()
+    finally:
+        for s in stations.values():
+            s.close()
+        for lease in leases:
+            lease.release()
+    evidence.set(configuration_identity=ident["configuration_sha256"])
+    for s in (sim, sensor):
+        s.stop()
+        assert not events(s, "CONNECT", "COMMAND"), "a simulator saw a client"

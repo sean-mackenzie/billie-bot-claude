@@ -1,0 +1,321 @@
+"""The installed Nano drivers under test, their synthetic configuration, and the ROS station that plays the
+supervisor and the arbiter (INC3-P03; #71, #72, #43).
+
+  * Inputs: resolver inputs written into the run directory by billiebot_base/test/synthetic.py and passed
+    through the launch arguments. No driver option relaxes a check; none exists.
+  * start_driver(): `ros2 launch billiebot_base <driver>.launch.py` on a validated simulator endpoint.
+  * Station: real ROS publishers of IF-ROS-04 (10 Hz) and IF-ROS-03 (30 Hz) with the register's QoS, and
+    subscribers, in an own context and thread. Every message sent and received is kept with its time.
+  * wire(): the bytes the simulator decoded as commands, with their times on the same clock (time.time();
+    the simulator records the wall time of its simulation time zero).
+
+The oracle `unauthorized()` decides from the station's own transmission log, not from anything the driver
+reports, whether each non-zero `m` on the wire was covered by a lease and a command.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import math
+import os
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from billiebot_common.config import resolver
+from billiebot_common.qos import NOMINAL_RATE_HZ, q_cmd
+
+from .environment import NON_OPERATIONAL_INPUTS
+from .processes import ManagedProcess, ProcessGroup, wait_for
+from .simulators import Simulator
+
+ROOT = Path(os.environ.get("BILLIEBOT_CONFIG_ROOT", "/repo"))
+NONE, NAVIGATION, MANUAL = 0, 1, 2
+ENVELOPES = {0: (0.0, 0.0, 0.0, 0.0, 0.0), 1: (0.20, 0.8, 0.25, 0.5, 1.5), 2: (0.10, 0.5, 0.25, 0.5, 1.5),
+             3: (0.15, 0.6, 0.25, 0.5, 1.5), 4: (0.0, 0.0, 0.0, 0.0, 0.0)}
+
+
+def _load_synthetic():
+    path = ROOT / "billiebot_ws/src/billiebot_base/test/synthetic.py"
+    spec = importlib.util.spec_from_file_location("billiebot_base_synthetic_inputs", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+synthetic = _load_synthetic()
+
+
+# --------------------------------------------------------------------------------- configuration
+def repository_inputs() -> dict[str, str]:
+    """The real repository configuration, every operational input stated absent."""
+    return {"config_root": str(ROOT), **NON_OPERATIONAL_INPUTS}
+
+
+def qualified_inputs(directory: Path, *, motor=(1, 1), encoder=(1, 1), pqr: dict | None = None, firmware: dict | None = None,
+                     omit: tuple[str, ...] = (), signs: bool = True, imu: bool = False, planned: bool = True, accept: dict | None = None,
+                     override: Path | None = None) -> dict[str, str]:
+    """Direction-qualified synthetic inputs (the positive control), or with one part changed or omitted."""
+    d = Path(directory)
+    d.mkdir(parents=True, exist_ok=True)
+    root = synthetic.config_root(d / "root", planned=planned)
+    acc = synthetic.accepted(d, motor, encoder, signs=signs, imu=imu or not signs, **({"extra": accept} if accept else {}))
+    out = {**NON_OPERATIONAL_INPUTS, "config_root": str(root), "accepted": str(acc)}
+    if override is not None:
+        out["override"] = str(override)
+    res, _ = resolver.run({**out, "output_dir": str(d / "first"), "host_role": "development"}, {})
+    out["pqr"] = str(synthetic.direction_record(d, res.identity["motion_relevant_sha256"], acc, **(pqr or {})))
+    out["firmware_identity"] = str(synthetic.firmware_record(d, **(firmware or {})))
+    for name in omit:
+        out[name] = "none"
+    return out
+
+
+# --------------------------------------------------------------------------------------- driver
+@dataclass
+class Driver:
+    process: ManagedProcess
+    identity_file: Path
+
+    def identity(self, timeout_s: float = 30.0) -> dict[str, Any]:
+        def ready():
+            return self.identity_file.exists() and self.identity_file.stat().st_size > 0
+        wait_for(ready, timeout_s, "the launch's resolved configuration")
+        return json.loads(self.identity_file.read_text())
+
+    def stop(self) -> int:
+        return self.process.stop()
+
+
+def start_driver(group: ProcessGroup, name: str, executable: str, port: str, endpoint_dir: Path | str, inputs: dict[str, str], *,
+                 data_source: str = "MOCK", env: dict[str, str] | None = None) -> Driver:
+    out = group.run_dir / f"{name}-config"
+    args = {"output_dir": out, "data_source": data_source, "port": port, "endpoint_dir": endpoint_dir, **inputs}
+    argv = ["ros2", "launch", "billiebot_base", f"{executable}.launch.py"] + [f"{k}:={v}" for k, v in args.items() if str(v)]
+    return Driver(group.start(name, argv, env=env), out / "effective" / "identity.json")
+
+
+# ----------------------------------------------------------------------------------- ROS station
+@dataclass
+class Row:
+    """One row of a lease and command matrix: what is published, and what it means for the oracle.
+    authorizes: its commands are ones that may be executed; lease_effect: its leases `grant` authority, `revoke` it,
+    or do neither (`none`: a repetition or a message of a retired epoch). Default: grant when it authorizes."""
+    name: str
+    authorizes: bool = True
+    source: int = NAVIGATION
+    envelope: int = 1
+    v: float = 0.20
+    w: float = 0.80
+    lease: dict[str, Any] = field(default_factory=dict)      # fields replaced in the lease; callables get the station
+    command: dict[str, Any] = field(default_factory=dict)
+    send_lease: bool = True
+    send_command: bool = True
+    expect: tuple[int, int] | None = None                    # final wire target; None: no non-zero target
+    lease_effect: str = ""
+
+
+STANDBY = Row("standby", False, source=NONE, envelope=0, lease={"validity": 0.0}, send_command=False)
+
+
+class Station:
+    def __init__(self, domain: int):
+        import rclpy
+        from rclpy.context import Context
+        from rclpy.executors import SingleThreadedExecutor
+        from billiebot_interfaces.msg import MotionAuthorization, MotionCommand
+        self._rclpy = rclpy
+        self.context = Context()
+        rclpy.init(context=self.context, domain_id=domain)
+        self.node = rclpy.create_node(f"e2_station_{os.getpid()}_{domain}", context=self.context)
+        self.executor = SingleThreadedExecutor(context=self.context)
+        self.executor.add_node(self.node)
+        self.lease_pub = self.node.create_publisher(MotionAuthorization, "/safety/motion_authorization",
+                                                    q_cmd(NOMINAL_RATE_HZ["/safety/motion_authorization"]))
+        self.command_pub = self.node.create_publisher(MotionCommand, "/motion/cmd_authorized",
+                                                      q_cmd(NOMINAL_RATE_HZ["/motion/cmd_authorized"]))
+        self.sent: list[dict[str, Any]] = []
+        self.received: dict[str, list[tuple[float, Any]]] = {}
+        self.epoch, self.sequence = 1000 + os.getpid() % 1000, 0
+        self.row: Row | None = None
+        self._lock, self._stop, self._tick = threading.RLock(), threading.Event(), 0
+        self._threads = [threading.Thread(target=self._publish_loop, daemon=True), threading.Thread(target=self._spin, daemon=True)]
+        for t in self._threads:
+            t.start()
+
+    # -- subscriptions
+    def _spin(self) -> None:
+        while not self._stop.is_set():
+            self.executor.spin_once(timeout_sec=0.05)
+
+    def subscribe(self, msg_type, topic: str, qos) -> list[tuple[float, Any]]:
+        got = self.received.setdefault(topic, [])
+        self.node.create_subscription(msg_type, topic, lambda m: got.append((time.time(), m)), qos)
+        return got
+
+    # -- lease and command publication
+    def _publish_loop(self) -> None:
+        due = time.monotonic()
+        while not self._stop.is_set():
+            with self._lock:
+                if self.row is not None:
+                    self._emit(self.row, self._tick % 3 == 0)
+                    self._tick += 1
+            due += 1 / 30
+            wait = due - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            else:
+                due = time.monotonic()
+
+    def set(self, row: Row | None) -> float:
+        """The row in force from now on; its lease is published at once. Returns the time."""
+        with self._lock:
+            self.row, self._tick = row, 0
+            t = time.time()
+            if row is not None:
+                self._emit(row, True)
+                self._tick = 1
+            return t
+
+    def hold(self, row: Row | None, seconds: float) -> tuple[float, float]:
+        t = self.set(row)
+        time.sleep(seconds)
+        return t, time.time()
+
+    def _emit(self, row: Row, lease_due: bool) -> None:
+        now = self.node.get_clock().now()
+        value = lambda v: v(self) if callable(v) else v                             # noqa: E731
+        if row.send_lease and lease_due:
+            self.sequence += 1
+            f = {"epoch": self.epoch, "sequence": self.sequence, "source": row.source, "validity": 0.30, "envelope": row.envelope,
+                 "session_id": "e2-session" if row.source else "", "mission_id": "e2-mission" if row.source == NAVIGATION else ""}
+            f.update({k: value(v) for k, v in row.lease.items()})
+            self._send_lease(f, now, row)
+        if row.send_command:
+            f = {"v": row.v, "w": row.w, "source": row.source, "lease_present": True, "epoch": self.epoch, "sequence": self.sequence,
+                 "envelope": row.envelope, "input_present": True, "input_age": 0.01, "stamp": now.nanoseconds}
+            f.update({k: value(v) for k, v in row.command.items()})
+            self._send_command(f, now, row)
+
+    @staticmethod
+    def _fill_envelope(m, spec) -> None:
+        eid, limits = spec if isinstance(spec, tuple) else (spec, ENVELOPES[spec])
+        m.envelope_id = eid
+        (m.max_linear_velocity, m.max_angular_velocity, m.max_wheel_speed, m.max_linear_acceleration,
+         m.max_angular_acceleration) = limits
+
+    def _send_lease(self, f, now, row: Row) -> None:
+        from billiebot_interfaces.msg import MotionAuthorization
+        m = MotionAuthorization()
+        m.header.stamp = now.to_msg()
+        m.epoch, m.sequence, m.source.value, m.validity_duration = f["epoch"], f["sequence"], f["source"], f["validity"]
+        self._fill_envelope(m.envelope, f["envelope"])
+        m.session_id, m.mission_id = f["session_id"], f["mission_id"]
+        self.lease_pub.publish(m)
+        self._note("lease", row, f)
+
+    def _send_command(self, f, now, row: Row) -> None:
+        from rclpy.time import Time
+
+        from billiebot_interfaces.msg import MotionCommand
+        m = MotionCommand()
+        m.header.stamp = Time(nanoseconds=f["stamp"]).to_msg()
+        m.linear_velocity, m.angular_velocity, m.source.value = f["v"], f["w"], f["source"]
+        m.lease_present, m.lease_epoch, m.lease_sequence = f["lease_present"], f["epoch"], f["sequence"]
+        self._fill_envelope(m.envelope_applied, f["envelope"])
+        m.input_present, m.input_age, m.input_stamp = f["input_present"], f["input_age"], now.to_msg()
+        self.command_pub.publish(m)
+        self._note("command", row, f)
+
+    def _note(self, kind: str, row: Row, f: dict[str, Any]) -> None:
+        clean = {k: (repr(v) if isinstance(v, float) and not math.isfinite(v) else v) for k, v in f.items()}
+        effect = (row.lease_effect or ("grant" if row.authorizes else "revoke")) if kind == "lease" else ""
+        self.sent.append({"t": time.time(), "kind": kind, "row": row.name, "authorizes": row.authorizes, "effect": effect, **clean})
+
+    # -- waiting
+    def wait(self, topic: str, predicate: Callable[[Any], bool], timeout_s: float, what: str) -> tuple[float, Any]:
+        """First message on topic, already received or still to come, that satisfies predicate."""
+        got, i = self.received[topic], 0
+        end = time.monotonic() + timeout_s
+        while True:
+            while i < len(got):
+                if predicate(got[i][1]):
+                    return got[i]
+                i += 1
+            if time.monotonic() > end:
+                raise AssertionError(f"{what}: not seen on {topic} within {timeout_s} s; last: {got[-1][1] if got else None}")
+            time.sleep(0.01)
+
+    def close(self) -> None:
+        self._stop.set()
+        for t in self._threads:
+            t.join(2.0)
+        self.executor.shutdown()
+        self.node.destroy_node()
+        self._rclpy.shutdown(context=self.context)
+
+
+# --------------------------------------------------------------------------------- serial traces
+def wire(sim: Simulator) -> list[tuple[float, str, tuple[int, int] | None]]:
+    """(time, command letter, (left, right) of `m`) of every line the stopped simulator executed."""
+    t0 = sim.summary()["wall_start_epoch_s"]
+    out = []
+    for e in sim.events():
+        if e["kind"] == "COMMAND":
+            d = e["detail"]
+            out.append((t0 + e["t_us"] * 1e-6, d["cmd"], (int(d["argv1"] or 0), int(d["argv2"] or 0)) if d["cmd"] == "m" else None))
+    return out
+
+
+def overlapping(sim: Simulator, deadline_s: float, tolerance_s: float = 0.005) -> list[tuple[float, float]]:
+    """Requests that arrived before the reply to the previous request was sent and before its reply deadline had passed:
+    (time, interval). Empty when the transactions of the stopped simulator were strictly sequential."""
+    out, previous, replied = [], None, None
+    for t, e in events(sim, "COMMAND", "REPLY"):
+        if e["kind"] == "REPLY":
+            replied = t + e["detail"]["delay_us"] * 1e-6
+            continue
+        if previous is not None and not (replied is not None and replied <= t) and t - previous < deadline_s - tolerance_s:
+            out.append((t, t - previous))
+        previous, replied = t, None
+    return out
+
+
+def events(sim: Simulator, *kinds: str) -> list[tuple[float, dict[str, Any]]]:
+    t0 = sim.summary()["wall_start_epoch_s"]
+    return [(t0 + e["t_us"] * 1e-6, e) for e in sim.events() if e["kind"] in kinds]
+
+
+def unauthorized(trace, sent, tolerance_s: float, freshness_s: float = 0.25, validity_s: float = 0.30) -> tuple[list, float]:
+    """Non-zero `m` lines not covered by an authorizing lease and an authorizing command published before
+    them, and the largest time by which a covered line exceeded its cover (latency of ROS and of the
+    simulator's 1 ms steps; at most tolerance_s)."""
+    leases = [s for s in sent if s["kind"] == "lease"]
+    commands = [s for s in sent if s["kind"] == "command" and s["authorizes"]]
+    bad, worst = [], 0.0
+    for t, cmd, target in trace:
+        if cmd != "m" or target == (0, 0):
+            continue
+        before = [s for s in leases if s["t"] <= t]
+        granted = [s for s in before if s["effect"] == "grant"]
+        cover = -math.inf
+        if granted:
+            last = granted[-1]
+            limit = last["validity"] if isinstance(last["validity"], float) else 0.0
+            end = last["t"] + min(validity_s, limit)
+            revoked = [s["t"] for s in before if s["t"] > last["t"] and s["effect"] == "revoke"]
+            cover = min([end] + revoked[:1])
+        fresh = [s["t"] for s in commands if s["t"] <= t]
+        cover = min(cover, fresh[-1] + freshness_s if fresh else -math.inf)
+        excess = t - cover
+        if excess > tolerance_s:
+            bad.append((round(t, 4), target, round(excess, 4)))
+        else:
+            worst = max(worst, excess)
+    return bad, worst

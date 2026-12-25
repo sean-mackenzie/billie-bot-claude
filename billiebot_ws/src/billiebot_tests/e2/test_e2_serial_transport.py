@@ -1,7 +1,7 @@
 """E2: device simulators through Linux PTYs (SW §12.3, §12.4, §31.4; #102, #104).
 
 A real host-side serial client (termios, raw mode, select) talks to the simulator processes. These
-results show the simulators and the transport, not a driver (drivers are INC-3) and not the devices.
+results show the simulators and the transport, not a driver (test_e2_motor_nano_driver.py, test_e2_sensor_nano_driver.py) and not the devices.
 PTY limits (no USB, DTR, electrical behaviour or baud timing) are listed in billiebot_sim/README.md.
 """
 
@@ -17,18 +17,17 @@ from ament_index_python.packages import get_package_share_directory
 from billiebot_tests.e2_harness.simulators import SerialClient, start_simulator
 
 
-def _historical_parser():
-    """The existing pure-Python Sensor Nano parser, loaded from its source file as an independent test
-    consumer. No package dependency on billiebot_sensor_tests (a bench package with device SDKs)."""
-    root = Path(os.environ.get("BILLIEBOT_CONFIG_ROOT", "/repo"))
-    path = root / "billiebot_ws/src/billiebot_sensor_tests/billiebot_sensor_tests/sensor_nano/protocol.py"
-    spec = importlib.util.spec_from_file_location("historical_sensor_nano_protocol", path)
+def _reference_decoder():
+    """billiebot_sim's test-only decoder, loaded from its source file. It shares no code with the
+    production decoder (billiebot_base) or with the simulator's emitter."""
+    path = Path(os.environ.get("BILLIEBOT_CONFIG_ROOT", "/repo")) / "billiebot_ws/src/billiebot_sim/test/reference_decoder.py"
+    spec = importlib.util.spec_from_file_location("sensor_nano_reference_decoder", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-historical = _historical_parser()
+decode = _reference_decoder().decode
 
 SCENARIOS = Path(get_package_share_directory("billiebot_sim")) / "scenarios"
 BOOT_S = 1.0  # SYNTHETIC boot interval of the shipped scenarios
@@ -122,11 +121,8 @@ def test_sensor_nano_stream_through_a_pty(procs, evidence):
     c = SerialClient(sim, 115200)
     raw = c.read_for(4.0)
     c.close()
-    asm, stats, recs = historical.SerialLineAssembler(), historical.StreamStats(), []
-    for line in asm.feed(raw):
-        r = historical.parse_line(line)
-        stats.note_record(r)
-        recs.append((line[0], r))
+    recs, errors, stats = decode(raw)
+    assert not errors
     assert recs[0][0] == "S" and recs[0][1].seq == 0
     assert stats.crc_errors == stats.sequence_gaps == stats.stream_restarts == 0
     imu = [r.t_us for k, r in recs if k == "I"]
@@ -139,12 +135,7 @@ def test_sensor_nano_stream_faults_through_a_pty(procs, evidence):
     c = SerialClient(sim, 115200)
     raw = c.read_for(9.0)
     c.close()
-    stats = historical.StreamStats()
-    for line in historical.SerialLineAssembler().feed(raw):
-        try:
-            stats.note_record(historical.parse_line(line))
-        except historical.CrcError:
-            stats.note_crc_error()
+    _, _, stats = decode(raw)
     assert stats.sequence_gaps == 2 and stats.records_missed == 2       # the corrupted line + the lost record
     assert stats.stream_restarts == 1                                    # the reset fault at 6 s
     sim.stop()
@@ -165,13 +156,6 @@ def test_baud_mismatch_yields_no_valid_record(procs, evidence):
     c = SerialClient(sim, 57600)
     raw = c.read_for(3.5)
     c.close()
-    ok = 0
-    for line in historical.SerialLineAssembler().feed(raw):
-        try:
-            historical.parse_line(line)
-            ok += 1
-        except historical.ProtocolError:
-            pass
-    assert ok == 0
+    assert decode(raw)[0] == []
     sim.stop()
     assert any(e["kind"] == "BAUD_MISMATCH" for e in sim.events())

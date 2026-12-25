@@ -16,6 +16,10 @@
   <depend>billiebot_interfaces</depend>
   <exec_depend>billiebot_sim</exec_depend>
   <exec_depend>billiebot_common</exec_depend>
+  <!-- E2: the installed drivers under test and the messages the station publishes and receives -->
+  <exec_depend>billiebot_base</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
