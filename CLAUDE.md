@@ -48,8 +48,13 @@ others; `AGENTS.md` points here). Keep them short; the sources below hold the en
   [`tools/calibration`](tools/calibration/README.md)). Nominal CAD values are never calibrated values.
   Accepted calibration is a reviewed record; temporary overrides stay outside the repository.
 - 18 operational files are protected by [`tools/validation/`](tools/validation/README.md) in mode
-  `ebr-strict`. Do not edit them, the policy or the CAD tag, and do not regenerate CAD artifacts,
-  without explicit owner authorization. Before any PR, run:
+  `phase-minus-1`:
+  - Tier 1 (10 files) is byte-protected. Do not edit it.
+  - Tier 2 (8 files) may receive non-geometric software edits that an authorized assignment calls
+    for, while `T2-BASE`, `T2-NAV`, `T2-URDF` and `T2-LAUNCH` pass. Do not change its protected
+    geometry fields, and do not move or remove a file; measured values never go into these files.
+- Do not make a geometry revision (ICP §9.5), change the policy, its mode (procedure GOV-A, ICP §9.4)
+  or the CAD tag, or regenerate CAD artifacts, without explicit owner authorization. Before any PR, run:
 
   ```bash
   tools/onshape/.venv/bin/python tools/validation/cad_baseline_guard.py --base-ref origin/main

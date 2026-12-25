@@ -18,7 +18,7 @@ schema_version: 1
 # phase-minus-1 : Tier 1 files byte-identical; Tier 2 files may carry non-geometric software
 #                 changes, provided every protected geometry field is unchanged (semantic check).
 # Switching the enforced mode is an owner decision.
-enforced_mode: ebr-strict
+enforced_mode: phase-minus-1
 
 anchor:
   tag: billiebot-cad-ros-baseline-v1.0.0

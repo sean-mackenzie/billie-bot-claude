@@ -18,8 +18,8 @@ CAD pipeline venv (`tools/onshape/.venv`, installed with `pip install -e "tools/
 
 ```bash
 PY=tools/onshape/.venv/bin/python
-$PY tools/validation/cad_baseline_guard.py                         # enforced mode (ebr-strict)
-$PY tools/validation/cad_baseline_guard.py --mode phase-minus-1    # evaluate the semantic mode
+$PY tools/validation/cad_baseline_guard.py                         # enforced mode (phase-minus-1)
+$PY tools/validation/cad_baseline_guard.py --mode ebr-strict       # evaluate: are all 18 files still byte-identical?
 $PY tools/validation/cad_baseline_guard.py --base-ref origin/main  # also fail on policy changes
 $PY -m pytest -q -p no:cacheprovider tools/validation/tests        # mutation tests
 ```
@@ -29,7 +29,7 @@ clone without them **fails**. It does not skip.
 
 ## The two tiers and the two modes
 
-| | `ebr-strict` (enforced now) | `phase-minus-1` (future; owner switches `enforced_mode`) |
+| | `ebr-strict` (stricter; evaluate with `--mode`) | `phase-minus-1` (enforced now) |
 |---|---|---|
 | Tier 1: 10 pure CAD/generated files (`geometry.yaml`, generated xacros, legacy NoIR yaml, description `CMakeLists.txt`) | Whole-file SHA-256 | Whole-file SHA-256 |
 | Tier 2: 8 mixed files (`base_driver.yaml`, `nav2_params.yaml`, `billiebot.urdf.xacro`, `imu.xacro`, four launch files) | Whole-file SHA-256 | Semantic: protected geometry fields must be unchanged; other edits allowed |
@@ -82,19 +82,26 @@ working-tree `billiebot-onshape sync-check`, which compares against the working-
 ## Governance
 
 The policy anchor, the Tier 1/Tier 2 inventory, the protected fields and `enforced_mode`
-are governance-controlled. Changing any of them requires an **explicit owner-authorized
-governance procedure**. That procedure is not yet defined; it is deferred to the V2
-engineering baseline closeout. Until it is defined:
+are governance-controlled. Changing any of them requires an explicit owner authorization.
 
-- `enforced_mode` stays `ebr-strict`. The owner retained it on 2026-12-01 for the remaining
-  EBR documentation activities. `phase-minus-1` will be considered when substantive
-  operational software development begins.
-- The outline below describes the expected shape of a legitimate CAD revision. It is not an
-  approved procedure.
+- **Mode.** `enforced_mode` is `phase-minus-1`. It changes, in either direction, only through
+  procedure GOV-A of the approved Integration and Commissioning Plan
+  ([ICP §9.4](../../docs/design/BILLIEBOT_V2_INTEGRATION_COMMISSIONING_PLAN.md)): an
+  owner-authorized pull request limited to the files listed there, with no protected-file edit.
+  `GOV-01` fails on that pull request by design, and only the owner changes the ruleset to merge it.
+- **Permitted without a governance action.** Non-geometric software changes in the eight Tier 2
+  files, in an ordinary authorized pull request, while `T2-BASE`, `T2-NAV`, `T2-URDF` and
+  `T2-LAUNCH` pass.
+- **Geometry revisions** (ICP §9.5). GOV-A and `phase-minus-1` do not permit a change to a Tier 1
+  file, to a protected semantic field, or to the policy inventory or anchor. Such a change follows
+  the next section.
+- **Superseded launch files** (ICP §9.6). `14_full_bringup.launch.py`, `pi.launch.py` and
+  `perception.launch.py` stay in place. Removing or moving one changes the inventory.
 
 ## Legitimate CAD changes
 
-Do not edit protected files by hand. A geometry revision goes through the CAD-to-ROS
+Do not edit protected geometry by hand: neither a Tier 1 file nor a protected field of a Tier 2
+file. A geometry revision (ICP §9.5) goes through the CAD-to-ROS
 pipeline (`tools/onshape`, `docs/md/BILLIEBOT_CAD_TO_ROS_PIPELINE.md`): extract, compare,
 validate, approve, apply. After the owner approves the result:
 

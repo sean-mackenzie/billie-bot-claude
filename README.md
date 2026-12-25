@@ -101,10 +101,14 @@ CLAUDE.md, AGENTS.md          instructions for AI coding agents
 ## CAD protection
 
 The accepted CAD-to-ROS baseline (`billiebot-cad-ros-baseline-v1.0.0`) is defined by
-[`tools/validation/cad_baseline_policy.yaml`](tools/validation/cad_baseline_policy.yaml). Eighteen
-operational files must stay byte-identical (`ebr-strict`), and CI enforces this. A geometry change
-goes through the [CAD-to-ROS pipeline](docs/md/BILLIEBOT_CAD_TO_ROS_PIPELINE.md) (§23), owner
-approval and a new tag; changing the protection mode is an owner decision.
+[`tools/validation/cad_baseline_policy.yaml`](tools/validation/cad_baseline_policy.yaml). It protects
+eighteen operational files, and CI enforces it in mode `phase-minus-1`: the 10 Tier 1 files must stay
+byte-identical; the 8 Tier 2 files may carry non-geometric software changes while their protected
+geometry is unchanged (four semantic checks). A geometry change goes through the
+[CAD-to-ROS pipeline](docs/md/BILLIEBOT_CAD_TO_ROS_PIPELINE.md) (§23), owner approval and a new tag
+(ICP §9.5). Changing the protection mode is an owner decision that follows procedure GOV-A
+([ICP §9.4](docs/design/BILLIEBOT_V2_INTEGRATION_COMMISSIONING_PLAN.md)); see
+[`tools/validation`](tools/validation/README.md).
 
 ```bash
 tools/onshape/.venv/bin/python tools/validation/cad_baseline_guard.py --base-ref origin/main
