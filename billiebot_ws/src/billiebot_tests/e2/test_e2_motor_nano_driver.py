@@ -29,7 +29,7 @@ from billiebot_common.qos import Q_LATCHED, Q_STATE
 from billiebot_interfaces.msg import BaseStatus, DataSource, NodeStatus
 from billiebot_sim.isolation import open_validated
 from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, HostFaults, Row, Station, events, overlapping,
-                                                qualified_inputs, repository_inputs, start_driver, unauthorized, wire,
+                                                qualified_inputs, replies, repository_inputs, start_driver, unauthorized, wire,
                                                 wrong_baud)
 from billiebot_tests.e2_harness.processes import wait_for
 from billiebot_tests.e2_harness.ros import DomainLease
@@ -518,6 +518,73 @@ def test_persistent_reply_faults_end_in_the_communication_fault(motor, name, spe
     after = [(c, x) for tt, c, x in trace if tt > t]
     assert {c for c, _ in after} == {"e"} and targets(trace)[-1] == (0, 0)   # its zero attempt, then polling only
     assert len(events(m.sim, "CONNECT")) == 1
+
+
+def stop_in_doubt(m, seconds):
+    """A clean stop as the control; then motion until the scenario's faults show, and authority ends after the driver's
+    second report of a failure. Returns (time of the clean stop, time of the second stop)."""
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT, seconds=0.3)
+    t_clean = m.station.hold(STANDBY, 0.4)[0]
+    m.drive(STRAIGHT, seconds=0.0)
+    failures = lambda s: s.reply_timeouts + s.malformed_replies                             # noqa: E731
+    base = failures(m.status[-1][1])
+    wait_for(lambda: len({failures(s) for _, s in m.status[-8:] if failures(s) > base}) >= 2, 10.0, "two failing cycles")
+    t_stop = m.station.set(STANDBY)
+    time.sleep(seconds)
+    return t_clean, t_stop
+
+
+def unconfirmed(s):
+    return any("the zero command is not acknowledged" in r for r in s.reasons)
+
+
+@pytest.mark.parametrize("delay_ms", [80, 85, 90, 150])
+def test_late_replies_to_targets_do_not_confirm_the_zero(motor, evidence, delay_ms):
+    """INC3B-F01. From one command on every reply is late and those to `m 0 0` are lost, so each `OK` that arrives after the
+    stop answers a target. The simulator records which. No status may credit one to the zero. How many cycles pass before
+    the stop depends on the host; the assertions do not (E1 covers every schedule)."""
+    m = motor(name=f"stale-{delay_ms}", faults=[fault("late_reply", 150, delay_ms=delay_ms), fault("no_reply", 150, request="m 0 0")])
+    t_clean, t_stop = stop_in_doubt(m, 1.0)
+    m.station.hold(STRAIGHT, 0.5)                                            # nothing resumes
+    status = list(m.status)
+    trace, answered = m.finish(), replies(m.sim)
+    began = events(m.sim, "FAULT_ACTIVATED")[0][0]
+    assert t_clean < began < t_stop
+    zeros = [t for t, c, x in trace if c == "m" and x == (0, 0) and t > began]
+    stale = [d for t, d, request, reply in answered if reply == "OK" and request == "m 31 31" and t < zeros[0] < d]
+    assert stale and not [r for r in answered if r[2] == "m 0 0" and r[0] > began], "the stimulus did not occur"
+    assert zeros[0] - t_stop <= CYCLE + 2 * REPLY + LATENCY and set(targets(trace, zeros[0])) == {(0, 0)} and len(zeros) <= 7
+    # The control: the zero of the clean stop, answered in time, is acknowledged and confirmed.
+    clean = [s for t, s in status if t_clean < t < t_clean + 0.4 and s.driver_state == BaseStatus.STATE_INHIBITED]
+    assert any(s.command_sent and s.command_acknowledged and list(s.target_cpf) == [0, 0] for s in clean) and not unconfirmed(clean[-1])
+    # Replies this late acknowledge nothing at all, and no status after the zero calls it confirmed.
+    # A report of the cycle before the zero may still be on its way; it says ACTIVE.
+    late = [(t, s) for t, s in status if t > zeros[0] and s.driver_state != BaseStatus.STATE_ACTIVE]
+    assert len([t for t, _ in late if t > stale[-1]]) >= 10, "no status after the arrival of the stale replies"
+    assert all(unconfirmed(s) for _, s in late), [(round(t - zeros[0], 3), s.command_acknowledged, unconfirmed(s)) for t, s in late][:12]
+    assert not [t for t, s in status if t > began + LATENCY and s.command_acknowledged]
+    assert late[-1][1].driver_state == BaseStatus.STATE_FAULT_COMM and "FLT-BASE-COMM" in late[-1][1].reasons[0]
+    evidence.set(stale_ok_after_first_zero_s=json.dumps([round(d - zeros[0], 4) for d in stale]), zeros_sent=len(zeros),
+                 reports_after_the_zero=len(late))
+
+
+def test_a_doubtful_stop_is_confirmed_by_a_later_certain_reply(motor):
+    """Two late replies and one lost reply to a zero, then a timely link: the zero is repeated and confirmed, no fault."""
+    m = motor(faults=[fault("late_reply", 150, delay_ms=45, clear={"count": 2}),
+                      fault("no_reply", 150, request="m 0 0", clear={"count": 1})])
+    _, t_stop = stop_in_doubt(m, 0.8)
+    s = m.status[-1][1]
+    assert s.driver_state == BaseStatus.STATE_INHIBITED and not unconfirmed(s)
+    m.drive(STRAIGHT, seconds=0.5)
+    assert m.status[-1][1].command_acknowledged and list(m.status[-1][1].target_cpf) == [31, 31]
+    status = list(m.status)
+    trace, answered = m.finish(), replies(m.sim)
+    lost = events(m.sim, "REPLY_SUPPRESSED")[0][0]
+    confirmed = next(t for t, s in status if t > lost + LATENCY and s.driver_state == BaseStatus.STATE_INHIBITED and not unconfirmed(s))
+    assert any(unconfirmed(s) for t, s in status if lost < t < confirmed)
+    assert [r for r in answered if r[2] == "m 0 0" and lost < r[0] and r[1] <= confirmed]
 
 
 @pytest.mark.parametrize("k", [0, 2, 4, 7])

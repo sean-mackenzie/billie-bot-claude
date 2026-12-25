@@ -140,6 +140,7 @@ class MotorNanoFirmware:
         self.drive: list[Drive | None] = [None, None]
         self.blocked_until: int | None = None
         self.pending_reply = b""
+        self.answering: deque[tuple[int, str]] = deque()   # (number, text) of executed commands whose reply is not out yet
         self.autostop_firing = False
         self.resetPID()  # setup(): initMotorController(); resetPID();
 
@@ -265,6 +266,7 @@ class MotorNanoFirmware:
                          argv2=a2.decode("latin-1"), modeled_as="wrap modulo 2^16")
         cmd = self.cmd
         self.commands += 1
+        self.answering.append((self.commands, " ".join(x for x in (chr(cmd), a1.decode("latin-1"), a2.decode("latin-1")) if x)))
         self.log.add("COMMAND", cmd=chr(cmd) if 32 <= cmd < 127 else cmd, argv1=a1.decode("latin-1"),
                      argv2=a2.decode("latin-1"), arg1=arg1, arg2=arg2, millis=self.millis)
         if cmd in GENERIC_PIN_COMMANDS:

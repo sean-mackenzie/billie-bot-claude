@@ -17,6 +17,17 @@ def test_no_reply_suppresses_the_reply_but_the_command_executes():
     assert kinds.count("FAULT_ACTIVATED") == 1 and kinds.count("FAULT_CLEARED") == 1
 
 
+def test_no_reply_can_be_limited_to_one_request_and_every_reply_names_its_command():
+    d = booted_motor(faults=[{"fault": "no_reply", "trigger": {"at_command": 2}, "params": {"request": "m 0 0"}},
+                             {"fault": "late_reply", "trigger": {"at_command": 2}, "params": {"delay_ms": 50}}])
+    assert cmd(d, "m 0 0\r") == b"OK\r\n"                     # not active yet
+    d.write(b"m 20 20\rm 0 0\re\r")                           # executed in one pass; the second one is not answered
+    d.advance(100_000)
+    assert d.read() == b"OK\r\n0 0\r\n" and d.fw.moving == 0
+    seen = [(e.kind, e.detail["command"], e.detail["request"]) for e in d.log.events if e.kind.startswith("REPLY")]
+    assert seen == [("REPLY", 1, "m 0 0"), ("REPLY", 2, "m 20 20"), ("REPLY_SUPPRESSED", 3, "m 0 0"), ("REPLY", 4, "e")]
+
+
 def test_late_reply_delays_and_queues_later_replies():
     d = booted_motor(faults=[{"fault": "late_reply", "trigger": {"at_command": 1}, "clear": {"count": 1},
                               "params": {"delay_ms": 300}}])

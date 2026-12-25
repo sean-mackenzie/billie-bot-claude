@@ -319,6 +319,16 @@ def events(sim: Simulator, *kinds: str) -> list[tuple[float, dict[str, Any]]]:
     return [(t0 + e["t_us"] * 1e-6, e) for e in sim.events() if e["kind"] in kinds]
 
 
+def replies(sim: Simulator) -> list[tuple[float, float, str, str]]:
+    """(executed, delivered, request, reply) of every reply the stopped simulator sent, in order. The simulator's own
+    record of which request caused a reply; replies queue behind a late one."""
+    out, free = [], 0.0
+    for t, e in events(sim, "REPLY"):
+        free = max(free, t + e["detail"]["delay_us"] * 1e-6)
+        out.append((t, free, e["detail"]["request"], e["detail"]["text"].strip()))
+    return out
+
+
 PTY_DEFAULT_BAUD = 38400
 
 

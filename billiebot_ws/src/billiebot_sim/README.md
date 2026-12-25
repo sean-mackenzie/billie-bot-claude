@@ -64,7 +64,9 @@ clears that a fault supports; anything else is refused when the scenario loads, 
 `duration_us`. `wrong_role` is a persistent device substitution (another device answers on the
 port) and has no clear. Fault time is the simulation clock, also for records stamped ahead of it.
 A reset fault's boot duration is the one of the specification applied at that reset. Random choices (which byte to corrupt)
-use the scenario seed only, so a scenario replays identically.
+use the scenario seed only, so a scenario replays identically. `no_reply` can be limited to one command text
+(`params: {request: "m 0 0"}`). Every Motor Nano reply event names the command that caused it (`command`, `request`): the
+simulator's record, which is not on the wire.
 
 | Device | Faults |
 |---|---|
