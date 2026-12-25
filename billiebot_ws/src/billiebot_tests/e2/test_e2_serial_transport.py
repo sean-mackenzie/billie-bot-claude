@@ -1,7 +1,8 @@
 """E2: device simulators through Linux PTYs (SW §12.3, §12.4, §31.4; #102, #104).
 
 A real host-side serial client (termios, raw mode, select) talks to the simulator processes. These
-results show the simulators and the transport, not a driver (test_e2_motor_nano_driver.py, test_e2_sensor_nano_driver.py) and not the devices.
+results show the simulators and the transport, not a driver (see test_e2_motor_nano_driver.py and
+test_e2_sensor_nano_driver.py) and not the devices.
 PTY limits (no USB, DTR, electrical behaviour or baud timing) are listed in billiebot_sim/README.md.
 """
 
@@ -135,7 +136,7 @@ def test_sensor_nano_stream_faults_through_a_pty(procs, evidence):
     c = SerialClient(sim, 115200)
     raw = c.read_for(9.0)
     c.close()
-    _, _, stats = decode(raw)
+    _, errors, stats = decode(raw)
     assert stats.sequence_gaps == 2 and stats.records_missed == 2       # the corrupted line + the lost record
     assert stats.stream_restarts == 1                                    # the reset fault at 6 s
     sim.stop()
@@ -144,10 +145,11 @@ def test_sensor_nano_stream_faults_through_a_pty(procs, evidence):
     assert len(failed) == 3 and all(not e["detail"]["seq_consumed"] for e in failed)
     assert [e["kind"] for e in events].count("CRC_ERROR_INJECTED") == 1
     # A reset that interrupts a line leaves a fragment that joins the first line after the boot: one more
-    # CRC failure at the host, as on the wire. Whether a line was in flight depends on wall-clock timing.
+    # damaged line at the host (a CRC failure, or a malformed frame if the cut was inside the CRC field).
+    # Whether a line was in flight depends on wall-clock timing.
     reset = next(e for e in events if e["kind"] == "RESET" and e["detail"]["reason"] == "fault")
     truncated = 1 if reset["detail"]["pending_tx_discarded"] else 0
-    assert stats.crc_errors == 1 + truncated
+    assert len(errors) == 1 + truncated and stats.crc_errors >= 1
 
 
 def test_baud_mismatch_yields_no_valid_record(procs, evidence):

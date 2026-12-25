@@ -26,7 +26,8 @@ from billiebot_common.qos import Q_LATCHED, Q_STATE
 from billiebot_interfaces.msg import BaseStatus, DataSource, NodeStatus
 from billiebot_sim.isolation import open_validated
 from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, Row, Station, events, overlapping,
-                                                qualified_inputs, repository_inputs, start_driver, unauthorized, wire)
+                                                qualified_inputs, repository_inputs, start_driver, unauthorized, wire,
+                                                wrong_baud)
 from billiebot_tests.e2_harness.processes import wait_for
 from billiebot_tests.e2_harness.ros import DomainLease
 from billiebot_tests.e2_harness.simulators import start_simulator
@@ -183,7 +184,7 @@ def test_repository_configuration_is_inhibited_whatever_is_published(motor, evid
     letters = "".join(c for _, c, _ in trace)
     assert letters.startswith("beeerme") and letters.count("b") == letters.count("r") == letters.count("m") == 1
     assert trace[0][0] - opened >= 3.0 - 0.01 and targets(trace) == [(0, 0)]
-    assert not events(m.sim, "BAUD_MISMATCH", "RX_DISCARDED", "UNMODELED_SIDE_EFFECT", "UNDEFINED_BEHAVIOUR")
+    assert not wrong_baud(m.sim, 57600) and not events(m.sim, "RX_DISCARDED", "UNMODELED_SIDE_EFFECT", "UNDEFINED_BEHAVIOUR")
     assert events(m.sim, "DISCONNECT")[-1][1]["detail"]["hupcl"] is False
     evidence.set(first_command_after_open_s=round(trace[0][0] - opened, 3))
 

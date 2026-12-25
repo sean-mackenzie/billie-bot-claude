@@ -21,7 +21,7 @@ from sensor_msgs.msg import FluidPressure, Imu, MagneticField, Temperature
 
 from billiebot_common.qos import Q_LATCHED, Q_SENSOR, Q_STATE
 from billiebot_interfaces.msg import BatteryRaw, DataSource, NodeStatus, SensorNanoStatus
-from billiebot_tests.e2_harness.drivers import Station, events, qualified_inputs, repository_inputs, start_driver
+from billiebot_tests.e2_harness.drivers import Station, events, qualified_inputs, repository_inputs, start_driver, wrong_baud
 from billiebot_tests.e2_harness.simulators import start_simulator
 
 NO_IDENTITY = "the driver under test publishes no host runtime identity (IF-ROS-26 is host_monitor's)"
@@ -160,7 +160,7 @@ def test_nominal_stream_topics_rates_units_and_stamps(sensor, evidence):
     assert n.configuration_identity == ident["configuration_sha256"]
     connect = events(s.sim, "CONNECT")
     first = min(x[0][0] for x in s.measurements if x)
-    assert len(connect) == 1 and first - connect[0][0] >= SETTLE and connect[0][1]["detail"]["client_baud"] == 115200
+    assert len(connect) == 1 and first - connect[0][0] >= SETTLE and not wrong_baud(s.sim, 115200)
     evidence.set(first_measurement_after_open_s=round(first - connect[0][0], 3), battery_rate_hz=round(rate(s.battery), 3))
 
 

@@ -292,6 +292,18 @@ def events(sim: Simulator, *kinds: str) -> list[tuple[float, dict[str, Any]]]:
     return [(t0 + e["t_us"] * 1e-6, e) for e in sim.events() if e["kind"] in kinds]
 
 
+PTY_DEFAULT_BAUD = 38400
+
+
+def wrong_baud(sim: Simulator, baud: int, setup_s: float = 0.1) -> list:
+    """Evidence that the client used another line speed than `baud`. A PTY starts at the kernel's default, which the
+    simulator may observe between the driver's open and its line setup, before any byte is sent: not counted."""
+    opened = [t for t, _ in events(sim, "CONNECT")]
+    seen = [(t, e["detail"]["client_baud"]) for t, e in events(sim, "CONNECT", "BAUD_MISMATCH")]
+    return [(t, b) for t, b in seen if b != baud
+            and not (b == PTY_DEFAULT_BAUD and any(0.0 <= t - o <= setup_s for o in opened))]
+
+
 def unauthorized(trace, sent, tolerance_s: float, freshness_s: float = 0.25, validity_s: float = 0.30) -> tuple[list, float]:
     """Non-zero `m` lines not covered by an authorizing lease and an authorizing command published before
     them, and the largest time by which a covered line exceeded its cover (latency of ROS and of the
