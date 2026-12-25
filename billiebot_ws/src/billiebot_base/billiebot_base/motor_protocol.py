@@ -53,6 +53,13 @@ def motor_request(left: int, right: int, limit: int) -> bytes:
     return line + CR
 
 
+def may_move(fragment: bytes) -> bool:
+    """Whether the start of a request, left unterminated in the firmware's line buffer, could execute as a non-zero
+    `m`. RevB has no way to discard such a fragment: later characters are appended to it, and the next CR runs
+    it with `atoi` of whatever each argument holds, a missing one being 0. Without a digit 1 to 9 both are 0."""
+    return fragment.startswith(b"m") and any(c in b"123456789" for c in fragment)
+
+
 def classify(line: bytes) -> tuple[str, tuple[int, int] | None]:
     """(kind, counts) of one reply line without its CR LF."""
     if line == b"OK":

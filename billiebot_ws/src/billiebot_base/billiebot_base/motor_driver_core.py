@@ -16,6 +16,8 @@ number, so alignment is tracked per reply shape:
     arrives in the full window: it is not used as a measurement or an acknowledgement, and it counts as a
     failure of that transaction. Two arriving means the last one is the current one.
   * A reply that belongs to no request, of any shape, is counted and makes its shape suspect again.
+  * After an ambiguous reply the line is watched again before the shape is trusted. A first zero does not wait
+    for that; it is then acknowledged only by as many `OK` as can be due, or by a repeated zero.
 Failures are counted per transaction type; five in a row of EITHER type is FAULT_COMM, so a type that
 keeps failing is not hidden by another that succeeds.
 
@@ -27,20 +29,31 @@ first thing, without waiting for the quiet period and without the per-cycle chan
 `m 0 0` on entry to INHIBITED is sent once. It is repeated only while it has not been acknowledged (so
 that a failed write is not taken for a delivered zero), which the failure limit bounds; then no `m` is sent
 and the firmware's own auto-stop holds the outputs at zero.
+
+Incomplete writes (INC3-F01). The driver keeps the bytes the host has accepted since the last CR, which is what
+the firmware's line buffer can hold at most:
+  * nothing, or one letter: the next request replaces the letter, so the link is still aligned;
+  * the start of an `m` that can only execute as `m 0 0`: a CR ends it before the next request, as a transaction of
+    its own. Its `OK` is never taken for the acknowledgement of the request after it;
+  * the start of an `m` with a digit 1 to 9, or an unknown number of bytes: ANY later line, a zero or an `e`
+    included, would first execute the fragment. The driver goes to FAULT_COMM at once and writes nothing more
+    in this process, not even at shutdown. No zero is sent and none is reported: `zero_unconfirmed` stays
+    true. What ends the last executed target is the firmware's auto-stop, which the host cannot confirm.
+    SW §13.4 asks for a zero attempt and `e` polling in FAULT_COMM; RevB cannot give both that and V2-MOB-009.
 """
 
 from __future__ import annotations
 
 import math
 import time
-from collections import deque
-from dataclasses import dataclass
+from collections import Counter, deque
+from dataclasses import dataclass, replace
 from typing import Callable
 
 from . import diff_drive as dd
 from . import encoder as enc
 from . import motor_protocol as mp
-from .authorization import AuthorizationGate, Decision
+from .authorization import LIMIT_FIELDS, AuthorizationGate, Decision
 from .driver_config import MotorConfiguration
 from .serial_port import PortError, PortLost
 
@@ -89,6 +102,7 @@ class Reply:
     ambiguous: bool = False
     t_sent: float = math.nan
     t_reply: float = math.nan
+    written: bool = False                        # the host accepted the whole request
 
 
 @dataclass(frozen=True)
@@ -150,12 +164,15 @@ class MotorDriver:
         self.encoder_reset = "not attempted"
         self._reader = mp.ReplyReader()
         self._fail = {mp.COUNTS: 0, mp.OK: 0}
-        self._missing: set[str] = set()          # shapes with a reply that may still arrive
+        self._due: Counter[str] = Counter()      # per shape: replies to earlier lines that may still arrive
+        self._probation: set[str] = set()        # shapes cleared by the next quiet period
         self._quiet_needed = False
-        self._write_broken = False
+        self._line: bytes | None = b""           # accepted by the host since the last CR; None: not known
         self._phase, self._phase_t = "", 0.0
         self._still: list[tuple[int, int]] = []
         self._zero_pending = False
+        self._interruptions = 0                  # of the authority, as seen at the start of this cycle
+        self._zero_tried = False                 # written in full since authority was lost
         self._previous = (0.0, 0.0)              # continuous wheel target sent last [m/s]
         self._in_force: tuple[tuple[int, int], bool] | None = None   # (target counts, acknowledged) since the last m
         self.tracker = enc.EncoderTracker(config.r, config.n, config.wheel_max, config.encoder_signs)
@@ -194,7 +211,10 @@ class MotorDriver:
             elif self.state in (INHIBITED, ACTIVE):
                 self._run()
             elif self.state in (FAULT_COMM, FAULT_RESET) and self.port is not None:
-                self._poll_encoders(faulted=True)
+                if self._unsafe():
+                    self._stray(self.port.read(0.0))                 # receive only: a line would run the fragment
+                else:
+                    self._poll_encoders(faulted=True)
         except PortLost as exc:
             self._lost(str(exc))
         return self._report()
@@ -217,6 +237,7 @@ class MotorDriver:
             self.port = None
         self._quiet_needed = False
         self._in_force = None
+        self._zero_pending = self._zero_pending or self.state == ACTIVE
         if self.state not in FAULTS:
             self.state, self.fault_reasons = FAULT_COMM, [f"{FLT_COMM}: {why}; the port is not reopened"]
             if self.role != ROLE_VERIFIED:
@@ -224,11 +245,11 @@ class MotorDriver:
 
     def close(self) -> None:
         """Process shutdown: a last zero if a non-zero target may be in force, with its acknowledgement awaited
-        so that it has left the host, then the port is closed."""
+        so that it has left the host, then the port is closed. Nothing is written after a fragment that may move."""
         if self.port is None:
             return
         try:
-            if self.state == ACTIVE or (self._zero_pending and self.state not in FAULTS):
+            if not self._unsafe() and (self.state == ACTIVE or (self._zero_pending and self.state not in FAULTS)):
                 self._send_zero()
         except PortError:
             pass
@@ -244,14 +265,21 @@ class MotorDriver:
     def _stray(self, data: bytes) -> None:
         """Lines that arrive while no request is outstanding."""
         for kind, _ in self._reader.feed(data):
-            if kind in self._missing:
-                self.counters.late_replies += 1
-                self._missing.discard(kind)
-            elif kind == mp.MALFORMED:
-                self.counters.malformed_replies += 1
-            else:
-                self.counters.unexpected_replies += 1
-                self._missing.add(kind)
+            self._unmatched(kind)
+
+    def _unmatched(self, kind: str) -> None:
+        if kind == mp.MALFORMED:
+            self.counters.malformed_replies += 1
+        elif self._due[kind]:
+            self.counters.late_replies += 1
+            self._due[kind] -= 1
+        else:
+            self.counters.unexpected_replies += 1
+            self._due[kind] += 1                                     # replies and requests have slipped
+
+    def _unsafe(self) -> bool:
+        """A further byte could end a line that moves a wheel."""
+        return self._line is None or mp.may_move(self._line)
 
     def _settle_line(self, preempt: Callable[[], bool] = lambda: False) -> None:
         """Before a request: take what is already there, and after a time-out wait for a quiet line."""
@@ -267,51 +295,63 @@ class MotorDriver:
                     self._stray(data)
                     end = self.clock() + quiet
             else:
-                self._quiet_needed = False
+                if now >= end:                                       # quiet, not merely the time limit
+                    self._quiet_needed = False
+                    for kind in self._due:                           # one unseen reply stays suspect, once
+                        self._due[kind] = 0 if kind in self._probation else min(1, self._due[kind])
+                    self._probation.clear()
         if self._reader.partial:                                     # an unterminated fragment answers nothing
             self.counters.malformed_replies += 1
             self._reader.clear()
 
     def _transact(self, request: bytes, expect: str, timeout: float) -> Reply:
-        """One request and its reply. `_settle_line` has been called; nothing else is in progress."""
-        if self._write_broken:                                       # end a fragment left by an incomplete write
-            request = mp.CR + request
+        """One request and its reply. `_settle_line` has been called; nothing else is in progress. The only
+        place that writes."""
+        if self._unsafe():
+            return Reply(False)
+        if b" " in self._line and request != mp.CR:                  # past the letter: only a CR ends it
+            failures = dict(self._fail)
+            self._transact(mp.CR, mp.OK, timeout)                    # executes as `m 0 0`, with its own reply
+            self._fail = failures                                    # neither a success nor a failure of its class
+            if self._line:
+                return self._failed(expect)
+        before = self._line
+        self._line = None                                            # not known while, or if, the write fails
         sent = self.port.write(request, timeout)
+        if 0 < sent <= len(request):
+            self._line = request[:sent].rsplit(mp.CR, 1)[-1]
+        elif sent == 0:
+            self._line = before
         if sent != len(request):
             self.counters.write_failures += 1
-            self._write_broken = True
             return self._failed(expect)
-        self._write_broken = False
         t_sent = self.clock()
-        deadline, suspect = t_sent + timeout, expect in self._missing
+        deadline, need = t_sent + timeout, self._due[expect] + 1
         got: list[tuple[tuple[int, int] | None, float]] = []
-        while (now := self.clock()) < deadline and (suspect or not got):
+        while (now := self.clock()) < deadline and len(got) < need:
             data = self.port.read(deadline - now)
             for kind, counts in self._reader.feed(data) if data else ():
                 if kind == expect:
                     got.append((counts, self.clock()))
-                elif kind == mp.MALFORMED:
-                    self.counters.malformed_replies += 1
-                elif kind in self._missing:
-                    self.counters.late_replies += 1
-                    self._missing.discard(kind)
                 else:
-                    self.counters.unexpected_replies += 1
+                    self._unmatched(kind)
         if not got:
             self.counters.reply_timeouts += 1
-            self._missing.add(expect)
+            self._due[expect] += 1
             self._quiet_needed = True
-            return self._failed(expect)
-        self._missing.discard(expect)
+            return replace(self._failed(expect), written=True)
+        self._due[expect] = max(0, need - len(got))
         counts, t_reply = got[-1]
         self.counters.late_replies += len(got) - 1
-        if suspect and len(got) == 1:
+        if len(got) < need:
+            self._quiet_needed = True
+            self._probation.add(expect)
             self.counters.ambiguous_replies += 1
             self._count_failure(expect)
-            return Reply(False, counts, True, t_sent, t_reply)
+            return Reply(False, counts, True, t_sent, t_reply, True)
         if expect in self._fail:
             self._fail[expect] = 0
-        return Reply(True, counts, False, t_sent, t_reply)
+        return Reply(True, counts, False, t_sent, t_reply, True)
 
     def _count_failure(self, expect: str) -> None:
         if expect in self._fail:
@@ -382,10 +422,13 @@ class MotorDriver:
 
     def _enter_inhibited(self) -> None:
         self.state, self._zero_pending, self._previous = INHIBITED, True, (0.0, 0.0)
+        self._zero_tried = False
 
     def _run(self) -> None:
-        if self.state == ACTIVE and not self._decide().permitted:
-            self._enter_inhibited()
+        d = self._decide()
+        if self.state == ACTIVE and (not d.permitted or d.interruptions != self._interruptions):
+            self._enter_inhibited()                                  # also for a hold or revocation that is over already
+        self._interruptions = d.interruptions
         if self._zero_pending:
             self._send_zero()
             if self.state in FAULTS:
@@ -401,9 +444,9 @@ class MotorDriver:
         d = self._decide()
         plan = self._plan(d) if d.permitted else None
         last = self._decide()                                        # the instant of transmission
-        if last.permitted and plan is not None and (last.v, last.w, last.envelope) != (d.v, d.w, d.envelope):
+        if last.permitted and plan is not None and (last.v, last.w, last.envelope, last.issued) != (d.v, d.w, d.envelope, d.issued):
             plan = self._plan(last)
-        if not last.permitted or plan is None:
+        if not last.permitted or last.interruptions != self._interruptions or plan is None:
             self._enter_inhibited()
             self._send_zero()
             return
@@ -412,7 +455,10 @@ class MotorDriver:
 
     def _plan(self, d: Decision) -> tuple[dd.WheelTarget, tuple[float, float], bool]:
         """(integer target, continuous target, scaled) for an authorized command."""
-        c, env = self.cfg, self.cfg.limits_for(d.envelope)
+        c = self.cfg
+        # The limits in force now AND those the command was issued under: neither relaxes the other.
+        active, issued = c.limits_for(d.envelope), c.limits_for(d.issued)
+        env = replace(active, **{f: min(getattr(active, f), getattr(issued, f)) for f in LIMIT_FIELDS})
         v, w, s = dd.scale_to_limits(d.v, d.w, c.b, env.wheel, env.linear, env.angular)
         bound = dd.wheel_step_bound(env.linear_acceleration, env.angular_acceleration, c.b, self.settings.cycle_s,
                                     self.settings.step_factor)
@@ -426,25 +472,25 @@ class MotorDriver:
         return dd.quantize(nxt, c.r, c.n, c.tf, limit, c.min_effective), nxt, s < 1.0
 
     def _send_zero(self) -> None:
-        self._settle_line(preempt=lambda: True)                      # a stop does not wait for a quiet line
+        self._settle_line(preempt=lambda: not self._zero_tried)      # a first stop does not wait for a quiet line
         self._send(dd.WheelTarget((0, 0), (0.0, 0.0), False, False), (0.0, 0.0))
 
     def _send(self, target: dd.WheelTarget, continuous: tuple[float, float]) -> None:
         wire = (self.cfg.motor_signs[0] * target.counts[0], self.cfg.motor_signs[1] * target.counts[1])
         limit = max(abs(wire[0]), abs(wire[1]))
         r = self._transact(mp.motor_request(wire[0], wire[1], limit), mp.OK, self.settings.reply_timeout_s)
-        written = not self._write_broken
         self._previous = continuous
         self._acked = r.ok
-        if written:
+        if r.written:
             self._sent = (target, wire, r.ok)
             self._in_force = (target.counts, r.ok)
+            self._zero_tried = target.counts == (0, 0)
         else:
-            # An incomplete line. The CR that must precede the next request will execute whatever part of
-            # it arrived, possibly one wheel's target alone: the next request is therefore a zero.
             self._in_force = None
-            if self.state not in FAULTS:
-                self._enter_inhibited()
+            if self._unsafe():
+                self._framing_lost()
+            elif self.state not in FAULTS:
+                self._enter_inhibited()                              # a zero is the next request
         if r.ok:
             self._last_ack = r.t_reply
         if target.counts == (0, 0) and self._zero_pending and r.ok:
@@ -456,6 +502,13 @@ class MotorDriver:
         if self._fail[worst] >= self.settings.failure_limit and self.state not in FAULTS:
             what = "encoder" if worst == mp.COUNTS else "motor"
             self._fault(FAULT_COMM, f"{FLT_COMM}: {self._fail[worst]} consecutive {what} replies missing or unusable")
+
+    def _framing_lost(self) -> None:
+        """No zero attempt and no polling: either would execute the fragment first."""
+        held = "an unknown part of a command" if self._line is None else f"`{self._line.decode('ascii')}`"
+        self.state, self._zero_pending, self._previous = FAULT_COMM, True, (0.0, 0.0)
+        self.fault_reasons = [f"{FLT_COMM}: incomplete motor command: {held} may be in the Motor Nano's line buffer and "
+                              "any further line would execute it; nothing more is sent, no zero command was issued"]
 
     def _fault(self, state: int, why: str) -> None:
         attempt_zero = state == FAULT_COMM
@@ -470,6 +523,8 @@ class MotorDriver:
         r = self._transact(mp.encoder_request(), mp.COUNTS, self.settings.reply_timeout_s)
         if r.counts is None:
             self._gap = True
+            if self._unsafe() and not faulted:
+                self._framing_lost()
             if not faulted:
                 self._check_failures()
             return
@@ -522,7 +577,9 @@ class MotorDriver:
         elif self.state == ACTIVE:
             reasons = ()
         else:
-            reasons = d.reasons or (("the zero command is not acknowledged yet",) if self._zero_pending else ())
+            reasons = d.reasons
+        if self._zero_pending and self.state not in (CLOSED, BOOT_WAIT, VERIFYING):
+            reasons += ("the zero command is not acknowledged",)
         speed = None
         if self._measured is not None:
             speed = tuple(dd.frame_speed(m, c.r, c.n, c.tf) for m in self._measured)

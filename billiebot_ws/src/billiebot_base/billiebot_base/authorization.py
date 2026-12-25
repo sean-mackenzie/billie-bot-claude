@@ -5,7 +5,9 @@ Motion is permitted at an instant only if ALL of these hold (`evaluate`):
   * a held lease, granted for a source, whose validity, timed from ITS receipt here, has not expired;
   * a command received less than the freshness limit ago, issued under a lease received here in the same
     grant and itself still within its validity, for the lease's source and under that lease's envelope;
-  * exactly the declared single publisher on each of the two topics (`set_publishers`);
+  * no second publisher on either topic in the latest sample of the ROS graph (`set_publishers`). The node takes
+    a sample every 0.1 s; an evaluation uses the last one and does not query the graph, so a second publisher
+    is acted on only after discovery and the next sample. Until then its messages are judged by content;
   * nothing that blocks motion permanently in this process (`blocks`: configuration, qualification, signs).
 
 Leases (the newest sequence of the current epoch counts; there is no replay protection, SW §23.3):
@@ -20,6 +22,19 @@ Leases (the newest sequence of the current epoch counts; there is no replay prot
   * A malformed lease or command is treated as an absent one: what is held is dropped.
   * Any loss of authority (expiry, revocation, change of source, session or mission, conflict) drops the held
     command: motion needs a command received afterwards under a lease received afterwards.
+
+The ZERO envelope (proximity hold, SW §22.6; INC3-F02) keeps the lease but permits no motion:
+  * a command issued under it is executed as zero, whatever velocity it carries;
+  * its first lease discards the held command and every earlier lease of the grant as a basis for commands, so
+    that a command from before the hold is refused whenever it arrives;
+  * the first lease without it does the same with everything received during the hold. Releasing the hold
+    therefore moves nothing: that takes a new command issued under a lease received after the release.
+  * a hold or revocation that arrives late, after a newer lease, still disqualifies what was issued up to it.
+A lease that never arrives cannot be known here. The topics keep one message, so a hold shorter than the time
+between two takes can be missed; one longer than the lease validity cannot, because the grant then expires.
+
+Between other envelopes a renewal does not interrupt motion. A held command is limited by the newest lease
+and by the lease it was issued under, so a relaxed limit applies only to commands issued after it.
 A validity above the configured lease validity is limited to it.
 
 At exactly the limit (to within EPS, the resolution of the arithmetic) a lease or command is expired.
@@ -40,6 +55,7 @@ SOURCE_ENVELOPES = {SOURCE_NAVIGATION: (ENV_NORMAL, ENV_NEAR_DOG, ENV_ZERO),
 ENVELOPE_NAMES = {ENV_NONE: "NONE", ENV_NORMAL: "NORMAL", ENV_NEAR_DOG: "NEAR_DOG", ENV_MANUAL: "MANUAL", ENV_ZERO: "ZERO"}
 FLT_PUBLISHER = "FLT-ARB-PUBLISHER"
 EPS = 1e-9                                        # [s]
+LIMIT_FIELDS = ("linear", "angular", "wheel", "linear_acceleration", "angular_acceleration")
 
 
 def expired(received: float, limit: float, now: float) -> bool:
@@ -56,7 +72,7 @@ class Envelope:
     angular_acceleration: float
 
     def limits(self) -> tuple[float, ...]:
-        return (self.linear, self.angular, self.wheel, self.linear_acceleration, self.angular_acceleration)
+        return tuple(getattr(self, f) for f in LIMIT_FIELDS)
 
     def problem(self) -> str | None:
         if self.envelope_id not in ENVELOPE_NAMES:
@@ -143,6 +159,8 @@ class Decision:
     v: float = 0.0
     w: float = 0.0
     envelope: Envelope | None = None             # the newest lease's envelope: limits for this instant
+    issued: Envelope | None = None               # the envelope the command was issued under: limits it as well
+    interruptions: int = 0                       # changes when authority ended or was held, however briefly
     lease_valid: bool = False
     lease_epoch: int = 0
     lease_sequence: int = 0
@@ -164,7 +182,8 @@ class _Grant:
     lease: Lease
     received: float
     validity: float
-    history: "OrderedDict[int, tuple[float, float, int]]" = field(default_factory=OrderedDict)  # seq -> (rx, validity, envelope)
+    # Leases a command may have been issued under: sequence -> (received, validity, envelope).
+    history: "OrderedDict[int, tuple[float, float, Envelope]]" = field(default_factory=OrderedDict)
 
 
 class AuthorizationGate:
@@ -186,6 +205,7 @@ class AuthorizationGate:
         self._why_no_lease = "no motion lease received"
         self._why_no_command = "no authorized command received"
         self._conflict = ""
+        self._interruptions = 0
 
     # ------------------------------------------------------------------------------ inputs
     def set_publishers(self, command: int, lease: int) -> None:
@@ -219,6 +239,10 @@ class AuthorizationGate:
                 self.counters.stale_leases += 1
                 if lease.sequence == self._sequence and not lease.grants_motion() and self._grant is not None:
                     self._revoke()
+                elif self._grant is not None and (lease.envelope.envelope_id == ENV_ZERO or not lease.grants_motion()):
+                    if lease.sequence == self._sequence:
+                        self._grant.lease = lease
+                    self._disqualify(lease.sequence, "a hold or revocation was received late")
                 return
             self._sequence = lease.sequence
             if not lease.grants_motion():
@@ -240,8 +264,11 @@ class AuthorizationGate:
                 self._drop("no command received under the current lease")
                 self._grant = _Grant(lease, now, validity)
             g = self._grant
+            held, hold = (x.envelope.envelope_id == ENV_ZERO for x in (g.lease, lease))
+            if held != hold:
+                self._disqualify(None, "motion is held (ZERO envelope)" if hold else "the hold was released")
             g.lease, g.received, g.validity = lease, now, validity
-            g.history[lease.sequence] = (now, validity, lease.envelope.envelope_id)
+            g.history[lease.sequence] = (now, validity, lease.envelope)
             while len(g.history) > 32:
                 g.history.popitem(last=False)
 
@@ -263,7 +290,7 @@ class AuthorizationGate:
         with self._lock:
             self._expire(now)
             g = self._grant
-            held = dict(lease_valid=g is not None, lease_epoch=g.lease.epoch if g else 0,
+            held = dict(interruptions=self._interruptions, lease_valid=g is not None, lease_epoch=g.lease.epoch if g else 0,
                         lease_sequence=g.lease.sequence if g else 0)
             reasons = list(self.blocks)
             if self._conflict:
@@ -278,7 +305,8 @@ class AuthorizationGate:
                 return Decision(False, tuple(reasons), **held)
             assert g is not None and self._command is not None
             c = self._command[0]
-            return Decision(True, (), c.v, c.w, g.lease.envelope, **held)
+            v, w = (0.0, 0.0) if g.lease.envelope.envelope_id == ENV_ZERO else (c.v, c.w)
+            return Decision(True, (), v, w, g.lease.envelope, c.envelope, **held)
 
     # ------------------------------------------------------------------------------ internals
     @staticmethod
@@ -291,11 +319,12 @@ class AuthorizationGate:
             return "the command's source is not the lease's source"
         entry = g.history.get(c.sequence)
         if entry is None:
-            return "the command names a lease that was not received in this grant"
-        received, validity, envelope_id = entry
+            return "the command names a lease that was not received in this grant, or not since a hold began or ended"
+        received, validity, envelope = entry
         if expired(received, validity, now):
             return "the lease the command was issued under has expired"
-        if c.envelope.envelope_id != envelope_id:
+        if (c.envelope.envelope_id != envelope.envelope_id
+                or any(x > y + EPS for x, y in zip(c.envelope.limits(), envelope.limits()))):
             return "the command was not clamped to its lease's envelope"
         return None
 
@@ -310,11 +339,24 @@ class AuthorizationGate:
         if self._last_stamp is not None and self.freshness is not None and expired(self._last_stamp[1], self.freshness, now):
             self._last_stamp = None                # a restarted arbiter or a stepped clock can resume
 
+    def _disqualify(self, upto: int | None, why: str) -> None:
+        """The leases of the grant up to a sequence (None: all), and the held command if it was issued under one of
+        them (None: whatever it names), no longer permit motion."""
+        assert self._grant is not None
+        for s in [s for s in self._grant.history if upto is None or s <= upto]:
+            del self._grant.history[s]
+        if upto is None:
+            self._interruptions += 1
+        if self._command is not None and (upto is None or self._command[0].sequence <= upto):
+            self._command = None
+            self._why_no_command = f"no authorized command received since {why}"
+
     def _revoke(self) -> None:
         self.counters.revocations += 1
         self._drop("the supervisor revoked the lease")
 
     def _drop(self, why: str) -> None:
+        self._interruptions += 1
         self._grant = None
         self._command = None
         self._why_no_lease = why

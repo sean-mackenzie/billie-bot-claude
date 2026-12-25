@@ -8,6 +8,8 @@ timing is exact and repeatable. It is not a motor model: encoder counts follow t
 
 from __future__ import annotations
 
+import re
+
 from billiebot_base import motor_driver_core as core
 from billiebot_base.authorization import (ENV_MANUAL, ENV_NEAR_DOG, ENV_NORMAL, SOURCE_NAVIGATION,
                                           SOURCE_NONE, AuthorizationGate, Command, Envelope, Lease)
@@ -40,13 +42,35 @@ def configuration(**changes) -> MotorConfiguration:
     return MotorConfiguration(**base)
 
 
+def revb_parse(line: bytes) -> tuple[bytes, int, int]:
+    """(command letter, arg1, arg2) that RevB executes for the characters since the last CR: `loop()` and
+    `runCommand()` of ROSArduinoBridge.ino, character by character. Before the first space each character
+    replaces the command; afterwards characters are appended to the current argument; atoi reads the leading integer."""
+    cmd, argv, arg = b"", [b"", b"", b""], 0
+    for c in (line[i:i + 1] for i in range(len(line))):
+        if c == b" ":
+            arg = min(arg + 1, 2)
+        elif arg == 0:
+            cmd = c
+        else:
+            argv[arg] += c
+    assert max(map(len, argv)) < 16, "argument buffer overflow in the firmware"
+    values = [int(m.group()) if (m := re.match(rb"[+-]?[0-9]+", a)) else 0 for a in argv]
+    return cmd, values[1], values[2]
+
+
 class FakeMotorPort:
     """latency: request-to-reply time. `rules` maps the 1-based number of a request (counted over all lines)
-    or a predicate to one of: "drop", ("delay", s), ("reply", bytes), ("raise", None), ("short", n)."""
+    or a predicate to one of: "drop", ("delay", s), ("reply", bytes), ("extra", bytes), ("raise", None), and for the
+    write itself: ("short", n) the host accepts n bytes; ("lose", n) it reports all, the device receives n;
+    ("vanish", n) n bytes leave and the write fails. `lines` holds the raw characters of each executed line,
+    `executed` what RevB makes of them."""
 
     def __init__(self, clock: Clock, latency: float = 0.003, signs=(1, 1)):
         self.clock, self.latency, self.signs = clock, latency, signs
         self.lines: list[tuple[float, bytes]] = []
+        self.executed: list[tuple[float, bytes, int, int]] = []
+        self.written: list[tuple[float, bytes]] = []      # every accepted write, terminated or not
         self.rules: list[tuple[object, object]] = []
         self.pending: list[tuple[float, bytes]] = []
         self.counts = [0.0, 0.0]
@@ -70,15 +94,16 @@ class FakeMotorPort:
     def _answer(self, line: bytes) -> bytes:
         now = self.clock.t
         self._integrate(now)
-        if line == b"b":
+        cmd, *args = revb_parse(line)
+        self.executed.append((now, cmd, *args))
+        if cmd == b"b":
             return b"57600\r\n"
-        if line == b"e":
+        if cmd == b"e":
             return b"%d %d\r\n" % (int(self.counts[0]), int(self.counts[1]))
-        if line == b"r":
+        if cmd == b"r":
             self.counts = [0.0, 0.0]
             return b"OK\r\n"
-        if line.startswith(b"m "):
-            args = [int(a or 0) for a in line[2:].split(b" ")] + [0]        # a missing argument is atoi("") = 0
+        if cmd == b"m":
             self.target, self.t_last_m = (args[0], args[1]), now
             return b"OK\r\n"
         return b"Invalid Command\r\n"
@@ -86,18 +111,24 @@ class FakeMotorPort:
     # -- port interface
     def write(self, data: bytes, timeout: float) -> int:
         assert not self.closed
-        sent = len(data)
+        sent, received, gone = len(data), len(data), False
         for rule in list(self.rules):
-            if rule[1][0] == "short" and self._matches(rule[0], (self._rx + data).rstrip(b"\r")):
+            if rule[1][0] in ("short", "lose", "vanish") and self._matches(rule[0], (self._rx + data).strip(b"\r")):
                 self.rules.remove(rule)
-                sent = rule[1][1]
-                self.clock.t += timeout
+                received = min(rule[1][1], len(data))
+                sent = len(data) if rule[1][0] == "lose" else received
+                gone = rule[1][0] == "vanish"
+                self.clock.t += 0.0 if rule[1][0] == "lose" else timeout
                 break
-        self._rx += data[:sent]
+        if sent:
+            self.written.append((self.clock.t, data[:sent]))
+        self._rx += data[:received]
         while b"\r" in self._rx:
             line, self._rx = self._rx.split(b"\r", 1)
             if line:
                 self._line(line)
+        if gone:
+            raise PortLost("write failed: EIO")
         return sent
 
     def _matches(self, when, line: bytes) -> bool:
@@ -114,6 +145,8 @@ class FakeMotorPort:
                     at += action[1]
                 elif action[0] == "reply":
                     reply = action[1]
+                elif action[0] == "extra":
+                    reply += action[1]
                 elif action[0] == "raise":
                     raise PortLost("write failed: EIO")
         self.pending.append((at, reply))

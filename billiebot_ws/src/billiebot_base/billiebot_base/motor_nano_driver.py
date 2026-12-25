@@ -132,6 +132,7 @@ class MotorNanoDriver(Node):
 
     # ------------------------------------------------------------------------------- executor
     def _check_publishers(self) -> None:
+        """A sample of the graph as discovered so far. The serial thread uses the latest sample; it never queries."""
         self.gate.set_publishers(self.count_publishers(COMMAND_TOPIC), self.count_publishers(LEASE_TOPIC))
 
     def _publish_invalid(self) -> None:

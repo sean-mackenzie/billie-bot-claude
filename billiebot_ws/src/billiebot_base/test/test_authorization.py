@@ -253,6 +253,125 @@ def test_the_newest_lease_limits_the_held_command(s):
     assert d.permitted and d.envelope == NEAR_DOG               # the driver clamps to it
 
 
+# ---------------------------------------------------------------------- hold and limits (INC3-F02)
+HOLDS = [(NAV, NORMAL), (NAV, NEAR_DOG), (MAN, MANUAL), (MAN, NEAR_DOG)]
+
+
+@pytest.mark.parametrize("source, envelope", HOLDS)
+@pytest.mark.parametrize("released", HOLDS)
+def test_a_hold_disqualifies_everything_before_its_release(s, source, envelope, released):
+    granted(s, source=source, envelope=envelope)
+    old = s.seq
+    s.command(source=source, envelope=envelope)
+    assert permitted(s)
+    s.lease(source=source, envelope=ZERO)
+    assert not permitted(s) and "held" in reasons(s) and s.gate.evaluate(s.clock.t).lease_valid
+    s.command(0.1, source=source, envelope=ZERO)
+    d = s.gate.evaluate(s.clock.t)
+    assert d.permitted and (d.v, d.w) == (0.0, 0.0)
+    held = s.seq
+    s.lease(source=released[0], envelope=released[1])
+    assert not permitted(s)
+    for sequence, e in ((old, envelope), (held, envelope), (held, ZERO)):       # delivered after the release
+        s.command(0.1, source=source, envelope=e, sequence=sequence)
+        assert not permitted(s), (sequence, e)
+    s.command(source=released[0], envelope=released[1])
+    assert permitted(s)
+
+
+def test_a_zero_command_is_authorized_during_the_hold_and_ends_with_it(s):
+    granted(s)
+    s.lease(envelope=ZERO)
+    s.command(0.0, envelope=ZERO)
+    s.lease(envelope=ZERO)                                      # a renewed hold is not a new one
+    d = s.gate.evaluate(s.clock.t)
+    assert d.permitted and (d.v, d.w) == (0.0, 0.0) and d.envelope == ZERO
+    s.lease()
+    assert not permitted(s) and "released" in reasons(s)
+
+
+@pytest.mark.parametrize("late", [dict(envelope=ZERO), dict(source=0, validity=0.0, envelope=NONE, session_id="", mission_id="")])
+def test_a_hold_or_revocation_overtaken_by_a_newer_lease_still_disqualifies(s, late):
+    granted(s)
+    s.command()
+    old = s.seq
+    s.seq += 1
+    s.lease()                                                   # old + 2 arrives first
+    assert permitted(s)
+    s.seq = old
+    s.lease(**late)                                             # old + 1
+    assert not permitted(s) and "late" in reasons(s) and s.gate.counters.stale_leases == 1
+    s.seq = old + 2
+    s.command()                                                 # the newest lease itself stands
+    assert permitted(s)
+
+
+def test_a_hold_with_a_repeated_sequence_holds(s):
+    granted(s)
+    s.command()
+    s.seq -= 1
+    s.lease(envelope=ZERO)
+    s.command()
+    assert not permitted(s)
+    s.lease()
+    s.command()
+    assert permitted(s)
+
+
+def test_compatible_renewals_do_not_interrupt_motion(s):
+    """30 Hz commands under 10 Hz leases, each command naming the lease before the newest one."""
+    granted(s)
+    s.command()
+    issued = {s.seq: NORMAL}
+    for i in range(60):
+        previous = s.seq
+        s.clock.t += 1 / 30
+        if i % 3 == 0:
+            e = (NORMAL, NEAR_DOG)[i // 15 % 2]
+            s.lease(envelope=e)
+            issued[s.seq] = e
+        assert permitted(s), i
+        s.command(sequence=previous, envelope=issued[previous])
+        assert permitted(s), i
+
+
+@pytest.mark.parametrize("field", ["linear", "angular", "wheel", "linear_acceleration", "angular_acceleration"])
+def test_a_command_with_wider_limits_than_its_lease_is_refused(s, field):
+    granted(s)
+    s.command(envelope=replace(NORMAL, **{field: getattr(NORMAL, field) * 1.01}))
+    assert not permitted(s) and "not clamped" in reasons(s)
+    tighter = replace(NORMAL, **{field: getattr(NORMAL, field) * 0.5})
+    s.command(envelope=tighter)
+    d = s.gate.evaluate(s.clock.t)
+    assert d.permitted and d.issued == tighter and d.envelope == NORMAL
+
+
+def test_a_release_does_not_extend_an_expired_command_or_lease(s):
+    granted(s)
+    s.lease(envelope=ZERO)
+    s.clock.t += 0.30                                           # the hold itself expired: the whole grant is gone
+    assert not s.gate.evaluate(s.clock.t).lease_valid
+    s.lease()
+    s.command(sequence=s.seq - 1)
+    assert not permitted(s)
+    s.command()
+    assert permitted(s)
+    s.clock.t += 0.25
+    s.lease()
+    assert not permitted(s) and "stale" in reasons(s)
+
+
+def test_a_second_publisher_acts_only_through_a_sample(s):
+    """The gate keeps the last sample of the graph; evaluating it is not a query. Between samples a second publisher is
+    not known, and what it sends is judged like any other message."""
+    granted(s)
+    s.command()
+    s.gate.set_publishers(1, 1)
+    assert permitted(s)                                         # a second publisher may exist by now
+    s.gate.set_publishers(2, 1)                                 # the next sample
+    assert not permitted(s)
+
+
 # ------------------------------------------------------------------------------------ publishers
 @pytest.mark.parametrize("command, lease", [(2, 1), (1, 2), (3, 3)])
 def test_a_second_publisher_revokes_and_needs_a_new_authorization(s, command, lease):
