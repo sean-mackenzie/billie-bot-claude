@@ -15,8 +15,10 @@ import fcntl
 import json
 import math
 import os
+import signal
 import time
 from collections import Counter
+from pathlib import Path
 
 import pytest
 import yaml
@@ -455,6 +457,35 @@ def test_driver_crash_and_restart(motor, evidence):
     assert targets(trace, t_stop)[-1] == (0, 0)
     assert len(events(m.sim, "CONNECT")) == 2                                # one open per driver process
     evidence.set(simulated_auto_stop_after_last_m_s=round(stop - last_before, 4))
+
+
+def test_repeated_interrupts_do_not_lose_the_last_zero(motor):
+    """Ctrl-C on a launch signals the node twice. Replies take 12 ms, so that the serial thread is nearly always inside
+    a transaction when the signals arrive: the last line is still a zero, and the process ends in order."""
+    m = motor(faults=[{"fault": "late_reply", "trigger": {"at_command": 8}, "params": {"delay_ms": 12}}])
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT)
+    node, = [int(p.name) for p in Path("/proc").iterdir() if p.name.isdigit() and _child_of(p, m.driver.process.pid)]
+    t = time.time()
+    for _ in range(5):
+        try:
+            os.kill(node, signal.SIGINT)
+        except ProcessLookupError:
+            break
+        time.sleep(0.002)
+    wait_for(lambda: not m.driver.process.alive(), 10.0, "the end of the driver and its launch")
+    output = m.driver.process.output()
+    trace = m.finish()
+    assert targets(trace, t)[-1:] == [(0, 0)], "no zero was written at shutdown"
+    assert "Traceback" not in output, output[-2000:]
+
+
+def _child_of(p, parent):
+    try:
+        return int((p / "stat").read_text().rsplit(")", 1)[1].split()[1]) == parent
+    except (OSError, ValueError):
+        return False
 
 
 # --------------------------------------------------------------------------------- communication

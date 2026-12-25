@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import os
+import signal
 import sys
 import threading
 import time
@@ -231,7 +232,15 @@ class MotorNanoDriver(Node):
         self.joints.publish(j)
 
 
+def _first_interrupt(signum, frame) -> None:
+    """SIGINT ends the process once. Ctrl-C on a launch reaches this process twice, from the terminal and from the
+    launch; a second KeyboardInterrupt would end the wait for the serial thread before its last zero is written."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
 def main(argv: list[str] | None = None) -> int:
+    signal.signal(signal.SIGINT, _first_interrupt)   # before rclpy.init, whose own handler calls this one
     rclpy.init(args=argv)
     node = MotorNanoDriver()
     try:

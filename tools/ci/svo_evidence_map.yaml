@@ -731,7 +731,8 @@ claims:
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers,
-                 test_driver_crash_and_restart, test_a_hold_and_its_release_move_nothing]}
+                 test_driver_crash_and_restart, test_a_hold_and_its_release_move_nothing,
+                 test_repeated_interrupts_do_not_lose_the_last_zero]}
 
   - svo: SVO-SAF-017
     issues: [71]
