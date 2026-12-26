@@ -42,7 +42,8 @@ def test_closure_matches_colcon_reference() -> None:
         # 5 since INC-2 (#104): billiebot_tests declares its E2 run-time dependencies billiebot_sim and
         # billiebot_common (SW Table 30-1: the mocked-integration closure contains tests, sim, common, ...)
         # 6 since INC-3: E2 runs the installed drivers of billiebot_base
-        "ci_simulation": 6,
+        # 7 since INC-4 (#88): E2 runs the installed supervisor and arbiter of billiebot_safety
+        "ci_simulation": 7,
     }
     for name, expected in cases.items():
         inner, _ = pc.closure(PKGS, CFG["profiles"][name]["runtime_roots"])

@@ -172,7 +172,7 @@ claims:
       - {tier: E2, module: e2.test_e2_runtime_identity, cases: [test_operational_records_in_standard_locations_cannot_contaminate_e2]}
 
   - svo: SVO-CFG-004
-    issues: [98, 71, 43]
+    issues: [98, 71, 43, 88]
     scope: partial
     required_environments: [E2]
     outstanding_environments: []
@@ -181,11 +181,13 @@ claims:
       resolved, bound to the complete snapshot (status included) by a digest the launch passes
       independently; a mismatched or modified snapshot publishes nothing; two synthetic hosts publish
       equal shared and distinct host-specific identities on one graph, every host's identity kept. Both
-      Nano drivers report the identity of the snapshot they verified and refuse another one.
+      Nano drivers report the identity of the snapshot they verified and refuse another one. The supervisor
+      compares every node with its own host's identity and the shared and motion-relevant identities across
+      hosts; a host with a deliberately different motion-relevant value is latched and named.
     outstanding: >-
-      Detection of a deliberately divergent node and the cross-host comparison (safety supervisor,
-      INC-4); identity reporting by the other consumer nodes (later increments).
+      Identity reporting by the other consumer nodes (later increments).
     tests:
+      - {tier: E2, module: e2.test_e2_safety_chain, cases: [test_manual_and_navigation_controls, test_a_divergent_host_and_a_late_one]}
       - {tier: E2, module: e2.test_e2_motor_nano_driver, cases: [test_repository_configuration_is_inhibited_whatever_is_published, test_nothing_is_opened_without_a_validated_endpoint_and_snapshot]}
       - {tier: E2, module: e2.test_e2_sensor_nano_driver, cases: [test_nominal_stream_topics_rates_units_and_stamps]}
       - {tier: E2, module: e2.test_e2_runtime_identity,
@@ -360,19 +362,20 @@ claims:
          cases: [test_small_targets_and_effective_values]}
 
   - svo: SVO-MOB-004
-    issues: [72]
-    scope: partial
+    issues: [72, 89]
+    scope: complete
     required_environments: [E1]
     outstanding_environments: []
     statement: >-
-      The library of the driver scales both wheels by one factor: curvature within 1 % (exact before
-      quantization), the faster wheel at the limit, the integer realization never above it.
-    outstanding: >-
-      The same rule in the motion arbiter, to which the requirement is also allocated (#73, INC-4).
+      Driver and arbiter scale both wheels by one factor: curvature within 1 % and the faster wheel at the limit,
+      for the continuous command. The integer target is a separate step (OD-INC4-02): never above any limit, with an
+      error of curvature that is reported apart and larger than 1 % for small targets.
     tests:
       - {tier: E1, module: billiebot_base.test.test_diff_drive, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_one_common_scale_preserves_curvature, test_design_worked_example,
                  test_degenerate_envelopes_stop, test_limit_counts_never_realize_an_overspeed]}
+      - {tier: E1, module: billiebot_safety.test.test_arbiter_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test", cases: [test_over_limit_commands_keep_their_curvature]}
+      - {tier: E1, module: billiebot_base.test.test_integer_limits, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E2, module: e2.test_e2_motor_nano_driver, supporting: true,
          cases: [test_lease_and_source_matrix]}
 
@@ -447,7 +450,7 @@ claims:
                  test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers]}
 
   - svo: SVO-MOB-009
-    issues: [71]
+    issues: [71, 89]
     scope: partial
     required_environments: [E2]
     outstanding_environments: []
@@ -459,10 +462,12 @@ claims:
       wrote only in part and that could move a wheel, nothing more is written, so nothing executes it. Late replies
       to targets do not lead to a further target.
     outstanding: >-
-      Owner disposition of INC3-F01 (OD-INC3B-01): after such a write the driver makes neither the zero attempt nor the encoder
-      polls of SW §13.4 FAULT_COMM, which RevB would append to the fragment. Bytes that are lost after the host has
+      By OD-INC3B-01 (approved, https://github.com/sean-mackenzie/billie-bot-claude/pull/120#issuecomment-8081700131)
+      the driver makes neither the zero attempt nor the encoder polls of SW §13.4 FAULT_COMM after such a write; the text of
+      SW §13.4 is reconciled in its next revision. Residual limits of the transport: bytes that are lost after the host has
       written a complete line cannot be known to the driver; the next request can then execute the merged line.
     tests:
+      - {tier: E2, module: e2.test_e2_safety_chain, cases: [test_manual_and_navigation_controls, test_proximity_hold_and_restriction_for_both_sources, "test_production_eligibility_refuses_every_mode[repository]", "test_production_eligibility_refuses_every_mode[synthetic-inputs]"]}
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers,
                  test_authority_expiring_during_a_serial_transaction, test_a_hold_and_its_release_move_nothing,
@@ -477,7 +482,7 @@ claims:
                  test_the_next_process_depends_on_the_reset_at_open]}
 
   - svo: SVO-MOB-010
-    issues: [71]
+    issues: [71, 89]
     scope: partial
     required_environments: [E2]
     outstanding_environments: [E6]
@@ -486,7 +491,7 @@ claims:
       A second publisher is acted on after the next 0.1 s sample of the discovered ROS graph, not at once.
     outstanding: >-
       Cycle jitter on the Jetson (E6). After an incomplete write that could move a wheel no zero is sent; the
-      firmware's auto-stop is what remains (INC3-F01, owner disposition OD-INC3B-01).
+      firmware's auto-stop is what remains, by OD-INC3B-01 (approved, https://github.com/sean-mackenzie/billie-bot-claude/pull/120#issuecomment-8081700131).
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_time_from_loss_of_authority_to_zero_on_the_wire,
@@ -564,34 +569,44 @@ claims:
                  test_counter_wrap_torn_reads_and_odometry]}
 
   - svo: SVO-MOB-014
-    issues: [71, 72]
+    issues: [73, 71, 72]
     scope: partial
     required_environments: [E2]
     outstanding_environments: [E6]
     statement: >-
-      Targets, measured wheel speeds and their difference are published; a stalled wheel and motion with a zero
-      target are indicated.
+      Targets, measured wheel speeds and their difference are published. One or both simulated wheels stalled:
+      FLT-BASE-NOMOTION within 1.0 s plus one cycle of the first contradicting frame; wheels turned while inhibited:
+      FLT-BASE-UNCMD within 0.3 s plus one cycle; both latched by the supervisor. Encoder sampling and the frame of the
+      onset add up to two driver cycles, 0.05 s are allowed for scheduling; the values are recorded.
     outstanding: >-
-      The faults FLT-BASE-NOMOTION and FLT-BASE-UNCMD and their latching (#73, INC-4); false-alarm rate on
-      hardware (E6).
+      False-alarm rate on hardware (E6, #105).
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
-         cases: [test_stalled_wheels_raise_the_no_motion_indication]}
+         cases: [test_stalled_wheels_raise_the_no_motion_fault]}
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: ["test_measured_motion_that_contradicts_the_target[stall-left-fault0-FLT-BASE-NOMOTION-0-1.0]",
+                 "test_measured_motion_that_contradicts_the_target[stall-both-fault1-FLT-BASE-NOMOTION-None-1.0]",
+                 "test_measured_motion_that_contradicts_the_target[overspeed-right-fault2-FLT-BASE-TRACK-1-0.3]",
+                 "test_measured_motion_that_contradicts_the_target[reversed-left-fault3-FLT-BASE-TRACK-0-0.3]",
+                 "test_wheels_that_turn_without_a_command[after-a-stop]",
+                 "test_wheels_that_turn_without_a_command[never-authorized]"]}
+      - {tier: E1, module: billiebot_base.test.test_motion_consistency, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_no_motion_is_suspected_after_one_second, test_motion_with_a_zero_target_is_flagged,
                  test_tracking_error_is_target_minus_measured]}
 
   - svo: SVO-MOB-015
-    issues: [72]
+    issues: [72, 89]
     scope: partial
     required_environments: [E2]
     outstanding_environments: [E3]
     statement: >-
-      The driver bounds the change of the wheel targets per cycle (P-MOB-15) and a zero is never stepped or
-      delayed.
+      The arbiter limits the acceleration of body speeds, the driver bounds the change of the wheel targets per cycle
+      (P-MOB-15), and a zero is never stepped or delayed.
     outstanding: >-
-      The acceleration limit upstream (velocity smoother) and E3 (INC-11).
+      The velocity smoother of Nav2 (#75) and E3 (INC-11).
     tests:
+      - {tier: E1, module: billiebot_safety.test.test_arbiter_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test", cases: [test_acceleration_and_immediate_zero]}
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_lease_and_source_matrix, test_time_from_loss_of_authority_to_zero_on_the_wire]}
       - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
@@ -636,16 +651,19 @@ claims:
          cases: [test_repository_configuration_is_inhibited_whatever_is_published]}
 
   - svo: SVO-MOB-019
-    issues: [72]
+    issues: [72, 89]
     scope: partial
     required_environments: [E1]
     outstanding_environments: []
     statement: >-
       The limits the driver applies are registered parameters or named constants of the driver modules, reported
-      with their layer; none has a silent default.
+      with their layer; none has a silent default. The owners of safety timing and motion envelopes are active; supervisor and
+      arbiter read them from the verified snapshot only.
     outstanding: >-
-      The production owners of the safety timing and envelopes (INC-4) and the Nav2 limits (INC-11).
+      The Nav2 limits (#75, INC-11).
     tests:
+      - {tier: E1, module: billiebot_safety.test.test_settings, configuration: "NOT_APPLICABLE: compares resolved values with the design table written in the test",
+         cases: [test_values_are_the_designs, test_a_missing_owner_blocks_and_is_named]}
       - {tier: E1, module: billiebot_base.test.test_driver_config, configuration: recorded,
          cases: [test_the_parameter_mapping_is_the_registry_mapping,
                  test_absent_safety_owners_block_and_are_named, test_the_lease_never_raises_a_configured_limit]}
@@ -714,47 +732,70 @@ claims:
                  "test_settling_records_processed_late_are_not_published[3.6]"]}
 
   - svo: SVO-SAF-004
-    issues: [71]
+    issues: [89, 71]
     scope: partial
     required_environments: [E2]
     outstanding_environments: [E6]
     statement: >-
-      The driver enforces lease and command expiry with its own monotonic clock: silence of the arbiter side
-      gives zero within 0.25 s plus one cycle.
+      Supervisor killed: the arbiter's output is zero within 0.30 s plus one cycle. Arbiter killed: the
+      driver's zero is executed by the simulator within 0.25 s plus one cycle. Three trials each; the
+      asserted bound adds 0.05 s for container scheduling and the comparison without it is a property of
+      each result (criterion SVO-SAF-004). Upstream producers and mode eligibility are synthetic;
+      supervisor, arbiter, drivers and identities are the installed processes.
     outstanding: >-
-      Supervisor and arbiter (#73, INC-4); timing on the Jetson (E6).
+      Timing on the Jetson (E6, #105).
     tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: ["test_a_process_that_dies_ends_motion_and_its_restart_starts_none[supervisor]",
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[arbiter]",
+                 "test_a_process_that_is_held_up_resumes_no_motion[arbiter]",
+                 "test_a_process_that_is_held_up_resumes_no_motion[supervisor]",
+                 "test_authority_lost_while_the_port_is_busy[slow-replies]"]}
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_time_from_loss_of_authority_to_zero_on_the_wire]}
+      - {tier: E1, module: billiebot_safety.test.test_arbiter_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_lease_validity_boundary,
+                 test_input_freshness_boundary]}
 
   - svo: SVO-SAF-005
-    issues: [71]
-    scope: partial
+    issues: [89, 71]
+    scope: complete
     required_environments: [E2]
     outstanding_environments: []
     statement: >-
-      Absent, expired, malformed, wrong-epoch and wrong-sequence leases, a ZERO envelope and a restart of the driver
-      give zero; motion resumes only on a new authorization, after a hold only on a new command issued under it.
-    outstanding: >-
-      Restart of the real supervisor and arbiter (INC-4).
+      Absent, expired, malformed, wrong-epoch and wrong-sequence leases give zero at the driver, and a
+      restart of each of the three processes gives zero until a new request is accepted. A hold or
+      revocation whose own message was not received still invalidates older commands. Upstream producers and
+      mode eligibility are synthetic; supervisor, arbiter, drivers and identities are the installed
+      processes.
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
-         cases: [test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers,
-                 test_driver_crash_and_restart, test_a_hold_and_its_release_move_nothing,
+         cases: [test_lease_and_source_matrix,
+                 test_lease_ordering_epochs_and_publishers,
+                 test_driver_crash_and_restart,
+                 test_a_hold_and_its_release_move_nothing,
                  test_repeated_interrupts_do_not_lose_the_last_zero]}
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: ["test_a_process_that_dies_ends_motion_and_its_restart_starts_none[supervisor]",
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[arbiter]",
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[motor_nano_driver]",
+                 "test_a_process_that_is_held_up_resumes_no_motion[arbiter]",
+                 "test_a_process_that_is_held_up_resumes_no_motion[supervisor]",
+                 test_a_receiver_that_misses_a_whole_hold_still_drops_older_commands]}
+      - {tier: E1, module: billiebot_safety.test.test_arbiter_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-SAF-017
-    issues: [71]
+    issues: [71, 88]
     scope: partial
     required_environments: [E1, E2]
     outstanding_environments: []
     statement: >-
       The driver subscribes to no /cmd_vel and offers no /e_stop or /set_mode; EStop.srv and its server are
-      removed.
+      removed. IF-ROS-03, its only command input, has the motion arbiter as sole publisher.
     outstanding: >-
-      The legacy /cmd_vel publishers and /set_mode of the mission package, and the arbiter as only command
-      source (INC-4 and later).
+      The legacy /cmd_vel publishers and /set_mode of the mission package (INC-12).
     tests:
+      - {tier: E2, module: e2.test_e2_safety_chain, cases: [test_the_qos_of_the_live_endpoints]}
       - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
          cases: [test_no_forbidden_topic_name_appears_anywhere,
                  test_the_only_subscriptions_are_the_command_and_the_lease,
@@ -778,30 +819,42 @@ claims:
          cases: [test_repository_configuration_is_inhibited_whatever_is_published]}
 
   - svo: SVO-SAF-019
-    issues: [71]
-    scope: partial
-    required_environments: [E2]
-    outstanding_environments: [E1, E6]
+    issues: [89, 71]
+    scope: outstanding
+    required_environments: []
+    outstanding_environments: [E1, E2, E6]
     statement: >-
-      With the layers above stopped the driver sends zero within 0.25 s plus one cycle; with the driver killed
-      the simulated firmware stops 0.5 s after the last m.
+      The literal criterion, motion ends within 0.30 s, 0.25 s and 0.5 s, is NOT MET in simulation. Measured
+      here is the zero command: it is on the wire within those limits plus one cycle for the arbiter and
+      driver layers, and the simulated auto-stop acts 0.50 to 0.52 s after the last m. The simulated wheels
+      are measured at rest about 0.25 to 0.3 s after the zero (criterion SVO-SAF-019 motion end, recorded
+      per trial). The wheel model is synthetic, but no wheel stops when the command does, and AN-08 derives
+      the time to the zero command only.
     outstanding: >-
-      The arbiter bound (INC-4) and the auto-stop of the installed firmware (E6, VO-01).
+      Owner reconciliation of the criterion with AN-08 and RevB (strictly more than 500 ms); then the
+      evidence, including the installed firmware (VO-01) and E6 (#105).
     tests:
-      - {tier: E2, module: e2.test_e2_motor_nano_driver,
-         cases: [test_time_from_loss_of_authority_to_zero_on_the_wire, test_driver_crash_and_restart]}
+      - {tier: E2, module: e2.test_e2_safety_chain, supporting: true,
+         cases: ["test_a_process_that_dies_ends_motion_and_its_restart_starts_none[supervisor]",
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[arbiter]",
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[motor_nano_driver]"]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver, supporting: true,
+         cases: [test_time_from_loss_of_authority_to_zero_on_the_wire,
+                 test_driver_crash_and_restart]}
 
   - svo: SVO-IF-001
-    issues: [71, 43]
+    issues: [71, 43, 88]
     scope: partial
     required_environments: [E1, E2]
     outstanding_environments: []
     statement: >-
-      IF-ROS-05, -06, -07 and -11 to -14 have one publisher each on the graph of the drivers; the duplicate
+      IF-ROS-03 to -07, -11 to -14 and -17 have one publisher each on the graph of the drivers; the duplicate
       sensor bridge and base_bridge are removed.
     outstanding: >-
       The other rows of the register, with their producers.
     tests:
+      - {tier: E2, module: e2.test_e2_safety_chain, cases: [test_the_qos_of_the_live_endpoints]}
+      - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files", cases: [test_each_safety_topic_has_one_publishing_file]}
       - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
          cases: [test_published_topics]}
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
@@ -810,15 +863,18 @@ claims:
          cases: [test_nominal_stream_topics_rates_units_and_stamps]}
 
   - svo: SVO-IF-004
-    issues: [71, 43]
+    issues: [71, 43, 88]
     scope: partial
     required_environments: [E1, E2]
     outstanding_environments: [E6]
     statement: >-
-      The QoS of the driver interfaces equals the register; rates are within 10 % in E2.
+      The QoS of the driver and safety-core interfaces equals the register, offered and requested profiles are
+      compatible on the live graph; driver rates are within 10 % in E2. /motion/cmd_nav is subscribed without a deadline,
+      because a standard Nav2 publisher offers none.
     outstanding: >-
       The other interfaces; rates on the targets (E6).
     tests:
+      - {tier: E2, module: e2.test_e2_safety_chain, cases: [test_the_qos_of_the_live_endpoints]}
       - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
          cases: [test_qos_contracts]}
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
@@ -873,3 +929,285 @@ claims:
                  "test_role_verification_fails_without_measurements[motor-nano-on-the-port-kw0]",
                  test_link_silence_and_queued_data,
                  test_the_device_disappears_and_the_same_endpoint_returns_once]}
+
+  - svo: SVO-SAF-001
+    issues: [88]
+    scope: partial
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      safety_supervisor and motion_arbiter are separately installed executables; neither loads the other's
+      decision code and the package depends on no mission or navigation package.
+    outstanding: >-
+      The mission manager of V2 does not exist yet (INC-12); its separation is inspected with it.
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_two_executables_and_neither_loads_the_other,
+                 test_no_dependency_on_mission_navigation_or_legacy_packages,
+                 test_decision_modules_use_no_ros]}
+
+  - svo: SVO-SAF-002
+    issues: [88]
+    scope: complete
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      A second publisher of IF-ROS-03, with and without messages, and one of IF-ROS-04 latch
+      FLT-ARB-PUBLISHER within 1.0 s plus one supervisor cycle, without allowance, and the driver inhibits;
+      the latch cannot be cleared while the conflict lasts. The count is polled: a conflict shorter than
+      discovery and one sample can be missed, and nothing is authenticated. Upstream producers and mode
+      eligibility are synthetic; supervisor, arbiter, drivers and identities are the installed processes.
+    tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: [test_a_second_or_missing_publisher_latches_and_inhibits]}
+      - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_publisher_faults,
+                 test_an_arbiter_that_falls_silent_latches_before_dds_notices,
+                 test_no_grant_and_no_clear_while_a_receiver_sees_a_second_publisher]}
+
+  - svo: SVO-SAF-003
+    issues: [88]
+    scope: complete
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      While one source drives, the other publishes opposite or over-limit commands with a valid context;
+      none of them reaches IF-ROS-03 or the wire. Upstream producers and mode eligibility are synthetic;
+      supervisor, arbiter, drivers and identities are the installed processes.
+    tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: [test_manual_and_navigation_controls]}
+      - {tier: E1, module: billiebot_safety.test.test_arbiter_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_the_unselected_source_never_reaches_the_output]}
+
+  - svo: SVO-SAF-006
+    issues: [88]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Truth table of the supervisor: for each source every combination of its applicable conditions is
+      requested, and only the one with all of them satisfied is granted (E1). Through the installed
+      processes each condition is falsified alone, and the production eligibility refuses both modes. C13
+      selects ZERO on an otherwise valid grant.
+    outstanding: >-
+      C5 with the real battery chain (#44) and C6 against real and mismatched qualification records (#91),
+      both INC-5. In E2 mode eligibility comes from a test provider.
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_supervisor_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_every_combination_of_conditions,
+                 test_each_condition_alone_refuses_a_request,
+                 test_unknown_evidence_counts_as_failed]}
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: [test_manual_and_navigation_controls,
+                 "test_an_input_that_goes_silent_withdraws_navigation[fast]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[power-and-pose]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[supervision-and-dog]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[three-seconds-a]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[three-seconds-b]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[three-seconds-c]",
+                 "test_an_input_that_says_no_withdraws_navigation[0]",
+                 "test_an_input_that_says_no_withdraws_navigation[1]",
+                 "test_production_eligibility_refuses_every_mode[repository]",
+                 "test_production_eligibility_refuses_every_mode[synthetic-inputs]",
+                 test_manual_needs_no_navigation_evidence_and_loses_nothing_with_it,
+                 test_a_divergent_host_and_a_late_one]}
+
+  - svo: SVO-SAF-007
+    issues: [88]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      For the codes FLT-SUP-LOSS, -SUP-RESTART, -OP-STOP, -ARB-PUBLISHER, -ROLE-SENSOR, -CFG, -BASE-COMM,
+      -RESTART, -NOMOTION, -TRACK and -UNCMD: latched, refused while the cause persists where a test keeps
+      it, cleared by the operator's session afterwards, clearing authorizes nothing.
+    outstanding: >-
+      Every class A code and the absence of any other clearing path (#90, INC-5).
+    tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: [test_software_stop_timing_and_latches_across_a_supervisor_restart,
+                 test_a_second_or_missing_publisher_latches_and_inhibits,
+                 test_a_divergent_host_and_a_late_one,
+                 "test_wheels_that_turn_without_a_command[after-a-stop]",
+                 "test_wheels_that_turn_without_a_command[never-authorized]",
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[supervisor]",
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[arbiter]",
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[motor_nano_driver]"]}
+      - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_all_latches_must_be_cleared,
+                 test_a_latch_survives_a_restart_with_its_record,
+                 test_software_stop_is_always_accepted]}
+
+  - svo: SVO-SAF-008
+    issues: [88]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E6]
+    statement: >-
+      A stop request inhibits at once and latches FLT-OP-STOP: ten trials, the zero is executed by the
+      simulator within 0.17 s of the request. Upstream producers and mode eligibility are synthetic;
+      supervisor, arbiter, drivers and identities are the installed processes.
+    outstanding: >-
+      The console control and stop orchestration (#90, INC-10); timing on the Jetson (E6).
+    tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: [test_software_stop_timing_and_latches_across_a_supervisor_restart]}
+
+  - svo: SVO-SAF-010
+    issues: [88]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      After each start of the supervisor the lease source is NONE until a request with a session is
+      accepted; a grant in force before a crash is not resumed.
+    outstanding: >-
+      The complete restart matrix of fault classes (#90).
+    tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: [test_manual_and_navigation_controls,
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[supervisor]",
+                 test_software_stop_timing_and_latches_across_a_supervisor_restart]}
+      - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_every_epoch_begins_without_authority_and_nothing_starts_by_itself]}
+
+  - svo: SVO-SAF-011
+    issues: [73]
+    scope: complete
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The status message has the six fields; motor power has the single value not sensed, in the definition,
+      the source and the published status. An OK is reported as acknowledgement, measured wheel motion
+      separately, and missing feedback as unavailable.
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_the_six_motion_status_items_and_no_power_feedback]}
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: [test_manual_and_navigation_controls,
+                 "test_authority_lost_while_the_port_is_busy[partial-write]"]}
+
+  - svo: SVO-SAF-012
+    issues: [73]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E6]
+    statement: >-
+      Wheels turned from outside while inhibited, and wheels that keep turning after a stop, latch
+      FLT-BASE-UNCMD from simulated encoder counts; the alert states that software cannot remove motor power
+      and that the operator must intervene.
+    outstanding: >-
+      Hardware (E6, #105).
+    tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: ["test_wheels_that_turn_without_a_command[after-a-stop]",
+                 "test_wheels_that_turn_without_a_command[never-authorized]"]}
+      - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_fault_texts_state_their_ambiguity_and_the_needed_action,
+                 test_continued_motion_latches_after_three_seconds_with_the_required_text]}
+
+  - svo: SVO-SAF-015
+    issues: [88]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      Each of the inputs heartbeat, power, mission, pose, transform, state estimate, localization context,
+      scan, costmaps, Nav2 servers, dog state, detector, Pi link, both driver statuses and arbiter output is
+      stopped alone; its condition is false within its limit plus one supervisor cycle of the last sample.
+      The asserted bound adds 0.05 s for delivery and container scheduling; the values are in
+      condition_false_after_limit_s. The producers other than the drivers and the arbiter are synthetic.
+    outstanding: >-
+      The literal criterion has no allowance. The time from the last sample to the published condition contains
+      two deliveries besides the 0.1 s cycle, and single trials exceed one cycle by about a millisecond (criterion
+      SVO-SAF-015 in the results). Real producers of the upstream inputs come with their increments (INC-5, -9, -11, -12).
+    tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: ["test_an_input_that_goes_silent_withdraws_navigation[fast]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[power-and-pose]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[supervision-and-dog]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[three-seconds-a]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[three-seconds-b]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[three-seconds-c]",
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[arbiter]",
+                 "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[motor_nano_driver]",
+                 test_a_sensor_driver_that_falls_silent_withdraws_either_source]}
+      - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_a_late_input_ends_authority_within_its_limit_and_one_cycle,
+                 test_exact_age_limits]}
+      - {tier: E1, module: billiebot_safety.test.test_hold, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+
+  - svo: SVO-SAF-016
+    issues: [89]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Randomized inputs to the arbiter never exceed the body, wheel and acceleration limits of the active
+      envelope, also when the configured or qualified ones are smaller (E1). The envelope switches at 2.0 m
+      and to ZERO at 0.6 m for both sources (OD-INC4-03), and the hold outlasts the mission that set it (E1,
+      E2).
+    outstanding: >-
+      Integrated behaviour with the mission manager (#11, INC-12).
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_arbiter_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_randomized_inputs_never_exceed_any_limit,
+                 test_tightened_limits_hold_at_once_and_relaxed_ones_are_ramped]}
+      - {tier: E1, module: billiebot_safety.test.test_supervisor_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_the_hold_selects_zero_for_a_mission_and_survives_everything_else,
+                 test_a_known_near_dog_limits_manual_driving_and_its_absence_does_not]}
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: [test_proximity_hold_and_restriction_for_both_sources]}
+
+  - svo: SVO-NAV-012
+    issues: [88]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E3, E6]
+    statement: >-
+      Scan stopped: the navigation source is withdrawn and the zero executed by the simulator within 0.67 s;
+      costmaps that are not current and an inactive Nav2 server withdraw it independently of the scan. The
+      producers are synthetic.
+    outstanding: >-
+      Simulation with the real costmaps (E3, INC-11) and the robot (E6, #57).
+    tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: ["test_an_input_that_goes_silent_withdraws_navigation[fast]",
+                 "test_an_input_that_goes_silent_withdraws_navigation[three-seconds-b]",
+                 "test_an_input_that_says_no_withdraws_navigation[0]",
+                 "test_an_input_that_says_no_withdraws_navigation[1]"]}
+
+  - svo: SVO-MSN-010
+    issues: [88]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E3]
+    statement: >-
+      Dog placed inside 0.6 m, then lost from view: zero for the mission; after its cancellation a new
+      mission is refused with proximity hold active; an area-clear confirmation is refused while a current
+      position contradicts it and accepted afterwards; clearance needs 3 s without a gap. Synthetic dog
+      positions and mission manager.
+    outstanding: >-
+      The mission manager's behaviour and outcomes (#11, INC-12), the dog-state producer (INC-9) and E3.
+    tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: [test_proximity_hold_and_restriction_for_both_sources]}
+      - {tier: E1, module: billiebot_safety.test.test_hold, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+
+  - svo: SVO-IF-005
+    issues: [88]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      A host whose runtime identity names another interface version, or another definitions digest, latches
+      FLT-CFG with the reason and every request is refused.
+    outstanding: >-
+      Mission readiness as an interface (IF-ROS-25, INC-7), and the check on two real hosts.
+    tests:
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: [test_a_host_with_another_interface_version_is_refused]}
+      - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_an_incompatible_host_refuses_both_sources]}
+
