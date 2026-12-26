@@ -252,6 +252,7 @@ def test_lease_and_source_matrix(motor, evidence):
     for row in rows + [DRIVE]:
         m.station.hold(STANDBY, 0.20)
         windows.append((row, *m.station.hold(row, 0.70 if row.expect else 0.40)))
+    m.station.hold(STANDBY, 0.20)                                            # the zero of the driver's shutdown is outside the last window
     trace = m.finish()
     result = {}
     for row, start, end in windows:
@@ -764,20 +765,24 @@ def test_counter_wrap_torn_reads_and_odometry(motor, evidence):
 
 def test_reversed_simulated_feedback_is_visible_and_not_repaired(motor, evidence):
     """The right wheel's counts run against its drive. No host sign repairs this: the firmware loop runs away in
-    the simulation. The driver shows the wrong direction or rejects the samples, and never odometry that says
-    the command was followed. (Detection and latching: INC-4, #73.)"""
+    the simulation. The driver sees the wrong direction, stops within the tracking time and stays inhibited under the running
+    grant, and never publishes odometry that says the command was followed. (Latching: the chain tests.)"""
     m = motor(faults=[{"fault": "reversed_feedback_sign", "trigger": {"at_us": 0}, "params": {"wheel": "right"}}])
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
     t0 = m.drive(STRAIGHT, seconds=1.5)
-    late = [s for t, s in m.status if t > t0 + 0.8]
-    wrong = [s for s in late if s.measured_valid and s.measured_wheel_speed[1] < 0 and s.tracking_error[1] > 0.05]
-    faulted = [s for s in late if s.driver_state == BaseStatus.STATE_FAULT_COMM or s.rejected_samples]
-    assert wrong or faulted
+    run = [(t, s) for t, s in m.status if t > t0]
+    wrong = [t for t, s in run if s.measured_valid and s.measured_wheel_speed[1] < 0]
+    faulted = [(t, s) for t, s in run if s.tracking_fault[1]]
+    assert wrong and faulted and not any(s.tracking_fault[0] for _, s in run)
+    assert faulted[0][0] - wrong[0] <= 0.3 + 2 * CYCLE + LATENCY             # one cycle for the sample, one for the status
+    assert faulted[0][1].driver_state == BaseStatus.STATE_INHIBITED and any("FLT-BASE-TRACK" in r for r in faulted[0][1].reasons)
+    assert m.status[-1][1].driver_state == BaseStatus.STATE_INHIBITED and m.status[-1][1].tracking_events >= 1
     followed = [o for t, o in m.odom if t > t0 + 0.8 and abs(o.twist.twist.angular.z) < 0.1 and o.twist.twist.linear.x > 0.08]
     assert not followed
-    m.finish()
-    evidence.set(samples_showing_wrong_direction=len(wrong), samples_rejected_or_faulted=len(faulted))
+    trace = m.finish()
+    assert set(targets(trace, faulted[0][0])) <= {(0, 0)}
+    evidence.set(samples_showing_wrong_direction=len(wrong), wrong_direction_to_fault_s=round(faulted[0][0] - wrong[0], 4))
 
 
 def test_stalled_wheels_raise_the_no_motion_fault(motor):

@@ -281,7 +281,7 @@ FRONT = 0.281                                                # [m] foremost foot
 class Chain:
     def __init__(self, procs, run_dir: Path, domain: int, evidence, *, inputs: dict[str, str] | None = None, eligible: dict | None = None,
                  motor_faults=(), motor_config: dict | None = None, sensor_faults=(), env: dict[str, dict[str, str]] | None = None,
-                 peer_inputs: dict[str, str] | None = None, wait: bool = True):
+                 peer_inputs: dict[str, str] | None = None, wait: bool = True, absent=()):
         self.procs, self.run_dir, self.domain, self.evidence, self.env = procs, Path(run_dir), domain, evidence, env or {}
         self.inputs = inputs or qualified_inputs(self.run_dir / "inputs", accept=POWER)
         self.peer_inputs = peer_inputs or self.inputs
@@ -303,7 +303,8 @@ class Chain:
         self.trials: list[dict[str, Any]] = []
         self.up.start()
         for name in ("monitor", "peer", "supervisor", "arbiter", "sensor_nano_driver", "motor_nano_driver"):
-            self.start(name)
+            if name not in absent:                           # a test starts it later
+                self.start(name)
         if wait:
             self.ready()
 

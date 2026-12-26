@@ -507,7 +507,8 @@ def test_measured_motion_that_contradicts_the_target(chain, evidence, name, faul
     slack = {"stall-left": 0.08, "stall-both": 0.08, "overspeed-right": 0.0, "reversed-left": 0.35}[name]
     assert limit - CYCLE <= zero - onset <= limit + slack + 3 * CYCLE + LATENCY, zero - onset
     evidence.set(onset_to_zero_s=round(zero - onset, 4), onset_to_latch_s=round(t - onset, 4),
-                 **{f"criterion SVO-MOB-014 zero <= {limit + CYCLE:.3f}": "MET" if zero - onset <= limit + CYCLE else "NOT MET"})
+                 **({f"criterion SVO-MOB-014 zero <= {limit + CYCLE:.3f}": "MET" if zero - onset <= limit + CYCLE else "NOT MET"}
+                    if code == "FLT-BASE-NOMOTION" else {}))                 # the criterion names no limit for FLT-BASE-TRACK
 
 
 @pytest.mark.parametrize("case", ["never-authorized", "after-a-stop"])
@@ -637,30 +638,29 @@ def test_a_divergent_host_and_a_late_one(chain, run_dir, evidence):
     """SVO-CFG-004, C7 against C14. The Pi starts late: navigation is refused, manual driving is not affected. Then a Pi with
     another motion-relevant configuration appears: latched, and no request is accepted."""
     other = qualified_inputs(run_dir / "other", accept={**POWER, "drive.wheel_radius": (0.0345, "m", "CAL-ODOM-01")})
-    c = chain(wait=False)
-    c.running["peer"].process.kill()
-    c.ready()
+    c = chain(absent=("peer",))
     c.drive(MANUAL, (0.10, 0.0), 0.5, "manual-without-pi")
     c.release(MANUAL)
-    known = [m for _, m in c.up.seen["/system/runtime_identity"] if m.host == "pi"]
+    assert not [m for _, m in c.up.seen["/system/runtime_identity"] if m.host == "pi"]
     r = c.request(NAVIGATION)
-    if not known:
-        assert not r.accepted and any(x.startswith("C7: ") and "pi" in x for x in r.reasons), list(r.reasons)
-    c.start("peer")
+    assert not r.accepted and any(x.startswith("C7: ") and "pi" in x for x in r.reasons), list(r.reasons)
+    peer = c.start("peer")
     c.drive(NAVIGATION, seconds=0.5, name="navigation-after-the-pi-joined")
     t = time.time()
-    c.start("peer", inputs=other, label="divergent")
+    # The evidence identity of the run is that of its two hosts. The divergent process is the stimulus: it writes no
+    # artifact of its own, and what it published is recorded below.
+    c.start("peer", inputs=other, label="divergent", artifact_file="")
     t_latch, s = c.until(lambda s: "FLT-CFG" in {f.code for f in s.latched_faults}, 30.0, "divergence", after=t)
     c.windows[-1]["end"] = t_latch + STOP_BOUND + LATENCY
     f = next(f for f in s.latched_faults if f.code == "FLT-CFG")
     assert "host pi" in f.detail and "motion-relevant" in f.detail
     assert not c.up.call("clear", caller=GATEWAY, session_id=c.up.session, fault_codes=["FLT-CFG"]).accepted
     assert not c.request(MANUAL).accepted
-    for n in ("peer1", "peer2"):
-        f = run_dir / f"{n}-identity.json"
-        if n == "peer1" and not f.exists():
-            f.write_text((run_dir / "peer2-identity.json").read_text())
-    c.running["peer"] = c.running["monitor"].__class__(c.procs.processes[-2], run_dir / "peer2-config" / "effective" / "identity.json")
+    published = {m.configuration_identity.value for _, m in c.up.seen["/system/runtime_identity"] if m.host == "pi"}
+    divergent = c.running["peer"].identity()["configuration_sha256"]
+    assert published == {peer.identity()["configuration_sha256"], divergent} and len(published) == 2
+    evidence.set(divergent_configuration_identity=divergent)
+    c.running["peer"] = peer
     c.finish()
 
 
