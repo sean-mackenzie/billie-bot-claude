@@ -52,7 +52,8 @@ def envelope_of(m) -> Envelope:
 
 
 def lease_of(m: MotionAuthorization) -> Lease:
-    return Lease(m.epoch, m.sequence, m.source.value, m.validity_duration, envelope_of(m.envelope), m.session_id, m.mission_id)
+    return Lease(m.epoch, m.sequence, m.source.value, m.validity_duration, envelope_of(m.envelope), m.session_id, m.mission_id,
+                 m.interruption)
 
 
 def command_of(m: MotionCommand) -> Command:
@@ -68,7 +69,8 @@ class MotorNanoDriver(Node):
         text = {p: self.declare_parameter(p, "").value for p in IDENTITY_PARAMETERS}
         names = {p: self.declare_parameter(p, "").value for p in FRAME_FIELDS}
         overlay = {p: v for p in MOTOR_PARAMETERS if (v := self.declare_parameter(p, None, dynamic).value) is not None}
-        self.node_status = NodeStatusPublisher(self, text["data_source"])
+        self.node_status = NodeStatusPublisher(self, text["data_source"], text["host_id"])
+        self._sequence = 0
         self.base_status = self.create_publisher(BaseStatus, "/base/status", Q_STATE)
         self.driver: core.MotorDriver | None = None
         self.invalid = ""
@@ -136,14 +138,18 @@ class MotorNanoDriver(Node):
         """A sample of the graph as discovered so far. The serial thread uses the latest sample; it never queries."""
         self.gate.set_publishers(self.count_publishers(COMMAND_TOPIC), self.count_publishers(LEASE_TOPIC))
 
+    def _status(self) -> BaseStatus:
+        self._sequence += 1
+        return BaseStatus(instance_id=self.node_status.instance_id, status_sequence=self._sequence)
+
     def _publish_invalid(self) -> None:
-        m = BaseStatus()
+        m = self._status()
         m.header.stamp = self.get_clock().now().to_msg()
         m.driver_state, m.reasons = BaseStatus.STATE_CLOSED, [self.invalid]
         m.role_verification.reason = "port not opened"
         nan = [math.nan, math.nan]
         m.target_wheel_speed = m.measured_cpf = m.measured_wheel_speed = m.tracking_error = nan
-        m.last_ack_age = math.nan
+        m.last_ack_age = m.measurement_age = math.nan
         self.base_status.publish(m)
         self.node_status.update(NodeStatus.STATE_FAULT, [self.invalid])
 
@@ -164,7 +170,7 @@ class MotorNanoDriver(Node):
             stamp = self._stamp(r.odometry.t).to_msg()
             self._publish_odometry(r.odometry, stamp)
             self._status_stamp = stamp
-        m = BaseStatus()
+        m = self._status()
         # Encoder time of the latest accepted sample; before the first one there is none (zero stamp).
         m.header.stamp = getattr(self, "_status_stamp", m.header.stamp)
         m.header.frame_id = self.frames.base_frame
@@ -191,7 +197,13 @@ class MotorNanoDriver(Node):
         m.reply_timeouts = c.reply_timeouts + c.write_failures
         m.malformed_replies = c.malformed_replies + c.unexpected_replies + c.late_replies + c.ambiguous_replies
         m.rejected_samples, m.resets_detected = r.rejected_samples, r.resets_detected
-        m.no_motion_suspected, m.motion_while_inhibited = r.no_motion_suspected, r.motion_while_inhibited
+        m.no_motion, m.tracking_fault, m.uncommanded_motion = list(r.no_motion), list(r.tracking_fault), list(r.uncommanded)
+        m.no_motion_suspected, m.motion_while_inhibited = any(r.no_motion), any(r.uncommanded)
+        m.no_motion_events, m.tracking_events, m.uncommanded_events = (
+            r.events[c] for c in (core.FLT_NO_MOTION, core.FLT_TRACK, core.FLT_UNCOMMANDED))
+        m.publisher_conflicts = r.publisher_conflicts
+        m.zero_command = r.zero_command
+        m.measurement_age = r.t - r.last_accepted_sample if r.last_accepted_sample is not None else math.nan
         m.odometry_discontinuity = r.odometry_discontinuity
         self.base_status.publish(m)
         self._publish_node_status(r)
@@ -203,7 +215,7 @@ class MotorNanoDriver(Node):
             state = NodeStatus.STATE_STARTING
         elif r.state in core.FAULTS:
             state = NodeStatus.STATE_FAULT
-        elif self.cfg.motion_blocks or r.no_motion_suspected or r.motion_while_inhibited or r.odometry_discontinuity:
+        elif self.cfg.motion_blocks or any(r.no_motion + r.tracking_fault + r.uncommanded) or r.odometry_discontinuity:
             state = NodeStatus.STATE_DEGRADED
         else:
             state = NodeStatus.STATE_READY           # verified; whether a lease is held is not a health matter

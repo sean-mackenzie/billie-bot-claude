@@ -63,7 +63,18 @@ MOTOR_PARAMETERS = {
     "envelope_manual_angular": "envelope.manual.angular",
     "envelope_acceleration_linear": "envelope.acceleration.linear",
     "envelope_acceleration_angular": "envelope.acceleration.angular",
+    "wheel_step_factor": "motion.wheel_step_factor",
+    "tracking_excess_ratio": "safety.tracking.excess_ratio",
+    "tracking_excess_margin": "safety.tracking.excess_margin",
+    "tracking_time": "safety.tracking.time",
+    "no_motion_target": "safety.no_motion.target",
+    "no_motion_measured": "safety.no_motion.measured",
+    "no_motion_time": "safety.no_motion.time",
+    "uncommanded_measured": "safety.uncommanded.measured",
+    "uncommanded_time": "safety.uncommanded.time",
 }
+MONITOR = ("tracking_excess_ratio", "tracking_excess_margin", "tracking_time", "no_motion_target", "no_motion_measured",
+           "no_motion_time", "uncommanded_measured", "uncommanded_time")
 SIGNS = ("motor_signs", "encoder_signs")
 #: Without these the driver cannot interpret its own encoders: their absence is an invalid configuration.
 REQUIRED = ("wheel_radius", "wheel_separation", "encoder_counts_per_wheel_rev", "motor_signs", "encoder_signs",
@@ -72,7 +83,8 @@ SIGN_GATE = "motor.closed_loop_nonzero"
 PQR_PREREQUISITES = (("motor_direction_encoder_sign", "direction and encoder-sign qualification (VO-06)"),
                      ("firmware_applicability", "firmware applicability"),
                      ("configuration_identity", "motion-relevant configuration identity"),
-                     ("accepted_calibration_record", "accepted-calibration record"))
+                     ("accepted_calibration_record", "accepted-calibration record"),
+                     ("qualified_operating_envelope", "qualified operating envelope"))
 FRAME_FIELDS = ("odom_frame", "base_frame", "left_joint_name", "right_joint_name")
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_/]{0,63}$")
 FLT_CFG = "FLT-CFG"
@@ -88,6 +100,31 @@ class SnapshotIdentity:
     motion: str
     snapshot: str
     firmware: str = ""                       # established identity of this driver's device; empty: not established
+
+
+@dataclass(frozen=True)
+class MonitorLimits:
+    """Motion-consistency limits per wheel (P-SAF-04, P-MOB-18), in counts per PID frame and seconds."""
+    tracking_excess_ratio: float = 0.5
+    tracking_excess_margin: float = 6.0
+    tracking_time: float = 0.3
+    no_motion_target: float = 6.0
+    no_motion_measured: float = 1.0
+    no_motion_time: float = 1.0
+    uncommanded_measured: float = 3.0
+    uncommanded_time: float = 0.3
+
+
+def clamp(envelope: Envelope, *limits: Envelope | None) -> Envelope:
+    """`envelope` with every limit no larger than in any of `limits`: the smaller of configured and qualified."""
+    known = [x.limits() for x in limits if x is not None]
+    return Envelope(envelope.envelope_id, *(min(v) for v in zip(envelope.limits(), *known)))
+
+
+def qualified_limits(qualification: Mapping[str, Any]) -> Envelope | None:
+    """The numeric limits of the physical qualification record, None when it states none. It has no wheel-speed limit."""
+    q = qualification.get("qualified_envelope")
+    return None if q is None else Envelope(0, q["linear"], q["angular"], math.inf, q["linear_acceleration"], q["angular_acceleration"])
 
 
 @dataclass(frozen=True)
@@ -108,13 +145,14 @@ class MotorConfiguration:
     layers: Mapping[str, str | None]         # provenance layer of every value, for the log
     motion_blocks: tuple[str, ...]
     override_expires: float | None = None    # earliest expiry of an active motion-relevant override [epoch s]
+    step_factor: float = 2.0                 # P-MOB-15
+    monitor: MonitorLimits | None = MonitorLimits()      # None: not established
 
     def limits_for(self, lease: Envelope) -> Envelope:
-        """The lease's envelope, never above the configured one."""
+        """The lease's envelope, never above the configured and qualified one."""
         if lease.envelope_id not in self.envelopes:
             return Envelope(lease.envelope_id, 0.0, 0.0, 0.0, 0.0, 0.0)
-        c = self.envelopes[lease.envelope_id]
-        return Envelope(lease.envelope_id, *(min(x, y) for x, y in zip(lease.limits(), c.limits())))
+        return clamp(lease, self.envelopes[lease.envelope_id])
 
 
 @dataclass(frozen=True)
@@ -253,10 +291,11 @@ def load_motor_configuration(effective_dir: str, configuration_identity: str, sn
     for eid, key in ((ENV_NORMAL, "normal"), (ENV_NEAR_DOG, "near_dog"), (ENV_MANUAL, "manual")):
         lin, ang = values.get(f"envelope_{key}_linear"), values.get(f"envelope_{key}_angular")
         if None not in (lin, ang, wheel, *accel):
-            envelopes[eid] = Envelope(eid, lin, ang, wheel, *accel)
+            envelopes[eid] = clamp(Envelope(eid, lin, ang, wheel, *accel), qualified_limits(snap["status"]["qualification"]))
     motor, encoder = values["motor_signs"], values["encoder_signs"]
     return MotorConfiguration(
         snapshot_identity(snap, snapshot_id, "motor_nano", data_source), values["wheel_radius"], values["wheel_separation"],
         values["encoder_counts_per_wheel_rev"], values["firmware_pid_interval"], stop, values["firmware_min_effective_target"],
         motor, encoder, fresh, valid, envelopes, wheel, layers, _motion_blocks(snap["status"], motor, encoder, missing),
-        _override_expiry(snap["host"]))
+        _override_expiry(snap["host"]), values.get("wheel_step_factor", 2.0),
+        MonitorLimits(**{k: values[k] for k in MONITOR}) if all(k in values for k in MONITOR) else None)

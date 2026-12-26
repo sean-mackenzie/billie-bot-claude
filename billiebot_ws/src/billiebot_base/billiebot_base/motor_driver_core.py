@@ -49,6 +49,19 @@ the firmware's line buffer can hold at most:
     in this process, not even at shutdown. No zero is sent and none is reported: `zero_unconfirmed` stays
     true. What ends the last executed target is the firmware's auto-stop, which the host cannot confirm.
     SW §13.4 asks for a zero attempt and `e` polling in FAULT_COMM; RevB cannot give both that and V2-MOB-009.
+
+Motion consistency (P-SAF-04, P-MOB-18; #73). Each accepted encoder interval is compared, per wheel, with every target
+that was in force during it:
+  FLT-BASE-NOMOTION   acknowledged target of at least 6 counts/frame, measured below 1, for 1.0 s. It cannot tell absent
+                      motor power from a stall, a broken encoder path or a dead band (HF-18).
+  FLT-BASE-TRACK      measured above 1.5 x target + 6 counts/frame, or of the opposite sign (from 1 count/frame, the
+                      smallest motion whose sign is known), for 0.3 s.
+  FLT-BASE-UNCMD      measured at 3 counts/frame or more for 0.3 s while the target is zero, whether the driver is
+                      inhibited, holds, or has just stopped.
+The times are sums of measured intervals. An interval without an accepted sample, one that spans a longer gap, and one
+with targets of which some fit and some do not are unknown: they add nothing and clear nothing. A fault ends authority
+here at once, independently of the supervisor, and later motion needs a new authorization (`gate.interrupt`); while the
+condition persists none is accepted. The filtered tracking error is reported only; no fault is derived from it.
 """
 
 from __future__ import annotations
@@ -63,7 +76,7 @@ from . import diff_drive as dd
 from . import encoder as enc
 from . import motor_protocol as mp
 from .authorization import LIMIT_FIELDS, AuthorizationGate, Decision
-from .driver_config import MotorConfiguration
+from .driver_config import MonitorLimits, MotorConfiguration
 from .serial_port import PortError, PortLost
 
 CLOSED, BOOT_WAIT, VERIFYING, INHIBITED, ACTIVE, FAULT_COMM, FAULT_RESET, FAULT_ROLE = range(8)  # BaseStatus STATE_*
@@ -71,6 +84,14 @@ STATE_NAMES = ("CLOSED", "BOOT_WAIT", "VERIFYING", "INHIBITED", "ACTIVE", "FAULT
 FAULTS = (FAULT_COMM, FAULT_RESET, FAULT_ROLE)
 ROLE_NOT_ATTEMPTED, ROLE_IN_PROGRESS, ROLE_VERIFIED, ROLE_FAILED = range(4)                    # RoleVerification
 FLT_ROLE, FLT_COMM, FLT_RESTART = "FLT-ROLE-MOTOR", "FLT-BASE-COMM", "FLT-BASE-RESTART"
+FLT_NO_MOTION, FLT_TRACK, FLT_UNCOMMANDED = "FLT-BASE-NOMOTION", "FLT-BASE-TRACK", "FLT-BASE-UNCMD"
+CONSISTENCY = {
+    FLT_NO_MOTION: "commanded and acknowledged, no measured motion; motor power is not sensed, so a missing supply, a stall, "
+                   "a broken encoder path and a dead band look alike",
+    FLT_TRACK: "measured wheel motion exceeds the target by more than the tracking bound, or opposes it",
+    FLT_UNCOMMANDED: "measured wheel motion without a command; software cannot remove motor power, physical intervention by "
+                     "the operator is required"}
+ZERO_NOT_ISSUED, ZERO_ISSUED, ZERO_EXECUTED, ZERO_ACKNOWLEDGED = range(4)                        # BaseStatus ZERO_*
 ZERO_REQUEST = mp.motor_request(0, 0, 0)
 MAX_OPEN = 32             # the failure limit keeps `_unanswered` far shorter; only polling a silent device in a fault gets here
 
@@ -87,12 +108,7 @@ class Settings:
     # device again. Its two requests therefore get a longer window, once each, not repeated requests.
     verify_timeout_s: float = 0.25
     stationary_samples: int = 3                  # equal `e` replies needed before `r`
-    step_factor: float = 2.0                     # P-MOB-15: times the smoother's limit per cycle
-    no_motion_target: int = 6                    # P-MOB-18 [count/frame]
-    no_motion_measured: float = 1.0
-    no_motion_s: float = 1.0
-    uncommanded_measured: float = 3.0
-    uncommanded_s: float = 0.3
+    known_interval_s: float = 2.5 / 30.0         # a longer sample interval is an average over a gap, not continuous evidence
     tracking_window_s: float = 0.3               # averaging window of tracking_error
 
 
@@ -147,26 +163,32 @@ class Report:
     counters: Counters
     rejected_samples: int
     resets_detected: int
-    no_motion_suspected: bool
-    motion_while_inhibited: bool
+    no_motion: tuple[bool, bool]                 # per wheel, as the two below
+    tracking_fault: tuple[bool, bool]
+    uncommanded: tuple[bool, bool]
+    events: dict[str, int]                       # fault code -> times raised since the process started
+    publisher_conflicts: int
+    zero_command: int                            # ZERO_*, since authority was last lost
     odometry_discontinuity: bool
     last_accepted_sample: float | None
     zero_unconfirmed: bool
 
 
 class _Sustained:
-    """True once a condition has held for `hold` seconds; unknown samples neither advance nor clear it."""
+    """True once a condition has been measured for `hold` seconds in total; unknown intervals neither add nor clear."""
 
     def __init__(self, hold: float):
-        self.hold, self.since, self.active = hold, None, False
+        self.hold, self.measured, self.active = hold, 0.0, False
 
-    def update(self, t: float, condition: bool | None) -> bool:
+    def update(self, dt: float, condition: bool | None) -> bool:
+        """One interval of dt seconds. Returns whether the condition has just become active."""
+        before = self.active
         if condition is False:
-            self.since, self.active = None, False
+            self.measured, self.active = 0.0, False
         elif condition is True:
-            self.since = t if self.since is None else self.since
-            self.active = t - self.since >= self.hold - 1e-9
-        return self.active
+            self.measured += dt
+            self.active = self.measured >= self.hold - 1e-9
+        return self.active and not before
 
 
 class MotorDriver:
@@ -200,8 +222,12 @@ class MotorDriver:
         self._last_ack: float | None = None
         self._last_accepted: float | None = None
         self._errors: deque[tuple[float, float, float]] = deque()
-        self._no_motion = [_Sustained(settings.no_motion_s) for _ in (0, 1)]
-        self._uncommanded = [_Sustained(settings.uncommanded_s) for _ in (0, 1)]
+        self._span: list[tuple[tuple[int, int], bool] | None] = [None]   # in force since the last accepted sample
+        m = config.monitor
+        self._faults = {} if m is None else {code: (_Sustained(hold), _Sustained(hold)) for code, hold in (
+            (FLT_NO_MOTION, m.no_motion_time), (FLT_TRACK, m.tracking_time), (FLT_UNCOMMANDED, m.uncommanded_time))}
+        self.events = dict.fromkeys(CONSISTENCY, 0)
+        self._zero_level = ZERO_NOT_ISSUED
         self._opened = False
         self._begin_cycle()
 
@@ -293,6 +319,7 @@ class MotorDriver:
             self.counters.late_replies += 1
             if self._zero_tried and not self._unsafe() and self._proves_zero(line):
                 self._zero_pending = False
+                self._zero_level = max(self._zero_level, ZERO_EXECUTED)
         else:
             self.counters.unexpected_replies += 1
             self._expect(kind, zero=False)                           # replies and requests have slipped
@@ -451,6 +478,8 @@ class MotorDriver:
     # ------------------------------------------------------------------------- normal operation
     def _decide(self) -> Decision:
         d = self.gate.evaluate(self.clock())
+        if (active := [c for c, w in self._faults.items() if any(x.active for x in w)]):
+            return replace(d, permitted=False, reasons=tuple(f"{c}: {CONSISTENCY[c]}" for c in active) + d.reasons)
         exp = self.cfg.override_expires
         if exp is not None and self.wall_clock() >= exp:             # V2-CFG-012: no value changes, motion ends
             why = "CND-CFG-EXPIRED: a motion-relevant temporary override has expired"
@@ -460,7 +489,7 @@ class MotorDriver:
 
     def _enter_inhibited(self) -> None:
         self.state, self._zero_pending, self._previous = INHIBITED, True, (0.0, 0.0)
-        self._zero_tried = False
+        self._zero_tried, self._zero_level = False, ZERO_NOT_ISSUED
 
     def _run(self) -> None:
         d = self._decide()
@@ -501,15 +530,15 @@ class MotorDriver:
         env = replace(active, **{f: min(getattr(active, f), getattr(issued, f)) for f in LIMIT_FIELDS})
         v, w, s = dd.scale_to_limits(d.v, d.w, c.b, env.wheel, env.linear, env.angular)
         bound = dd.wheel_step_bound(env.linear_acceleration, env.angular_acceleration, c.b, self.settings.cycle_s,
-                                    self.settings.step_factor)
+                                    c.step_factor)
         wheels = dd.wheel_speeds(v, w, c.b)
         nxt = dd.step_toward(self._previous, wheels, bound) if bound > 0.0 else (0.0, 0.0)
         # An intermediate target must satisfy the limits in force now, which may have been lowered.
         bv, bw = dd.body_twist(*nxt, c.b)
         k = dd.limit_scale(bv, bw, c.b, env.wheel, env.linear, env.angular)
         nxt = (nxt[0] * k, nxt[1] * k)
-        limit = min(dd.max_counts(env.wheel, c.r, c.n, c.tf), mp.INT16_MAX)
-        return dd.quantize(nxt, c.r, c.n, c.tf, limit, c.min_effective), nxt, s < 1.0
+        target = dd.realize(nxt, c.r, c.b, c.n, c.tf, env.wheel, env.linear, env.angular, c.min_effective, mp.INT16_MAX)
+        return target, nxt, s < 1.0
 
     def _send_zero(self) -> None:
         self._settle_line(preempt=lambda: not self._zero_tried)      # a first stop does not wait for a quiet line
@@ -524,6 +553,8 @@ class MotorDriver:
         if r.written:
             self._sent = (target, wire, r.ok)
             self._in_force = (target.counts, r.ok)
+            if target.counts == (0, 0):
+                self._zero_level = max(self._zero_level, ZERO_ACKNOWLEDGED if r.ok else ZERO_EXECUTED if r.zero else ZERO_ISSUED)
             self._zero_tried = target.counts == (0, 0)
         else:
             self._in_force = None
@@ -531,6 +562,7 @@ class MotorDriver:
                 self._framing_lost()
             elif self.state not in FAULTS:
                 self._enter_inhibited()                              # a zero is the next request
+        self._span.append(self._in_force)
         if r.ok:
             self._last_ack = r.t_reply
         if target.counts == (0, 0) and r.zero:
@@ -581,32 +613,48 @@ class MotorDriver:
             else:
                 self.fault_reasons.append(f"{FLT_RESTART}: Motor Nano reset detected after the fault")
             return
+        if s.kind == enc.ACCEPTED:                                   # also after a fault: do the wheels stop?
+            self._last_accepted = s.t
+            if not faulted:
+                self._odom = self.odometry.integrate(s)
+            self._measured = (s.delta[0] * self.cfg.tf / s.dt, s.delta[1] * self.cfg.tf / s.dt)
+            self._monitor(s.dt)
         if faulted:
             return
-        if s.kind == enc.ACCEPTED:
-            self._last_accepted = s.t
-            self._odom = self.odometry.integrate(s)
-            self._measured = (s.delta[0] * self.cfg.tf / s.dt, s.delta[1] * self.cfg.tf / s.dt)
-        self._monitor(t)
         if self.tracker.consecutive_rejected >= self.settings.failure_limit:
             self._fault(FAULT_COMM, f"{FLT_COMM}: {self.tracker.consecutive_rejected} consecutive encoder samples "
                                     f"rejected ({s.reason})")
             return
         self._check_failures()
 
-    def _monitor(self, t: float) -> None:
-        """Compares the target that was in force during the sample interval with the measurement."""
-        if self._in_force is None:
-            return
-        (target, acked), m, s = self._in_force, self._measured, self.settings
-        for i in (0, 1):
-            self._no_motion[i].update(t, None if m is None else
-                                      acked and abs(target[i]) >= s.no_motion_target and abs(m[i]) < s.no_motion_measured)
-            self._uncommanded[i].update(t, None if m is None else target == (0, 0) and abs(m[i]) >= s.uncommanded_measured)
-        if m is not None:
+    def _monitor(self, dt: float) -> None:
+        """One accepted interval of dt seconds against every target in force during it (module docstring)."""
+        span, self._span = self._span, [self._in_force]              # the first: in force when the interval began
+        m, t, limits = self._measured, self._last_accepted, self.cfg.monitor
+        if limits is not None:
+            known = None not in span and dt <= self.settings.known_interval_s
+            for code, wheels in self._faults.items():
+                for i in (0, 1):
+                    fits = {self._inconsistent(code, target, acked, i, m[i], limits) for target, acked in span} if known else {None}
+                    if wheels[i].update(dt, fits.pop() if len(fits) == 1 else None):
+                        self.events[code] += 1
+                        self.gate.interrupt(f"{code}: {CONSISTENCY[code]} ({('left', 'right')[i]} wheel: measured {m[i]:.1f} "
+                                            f"counts/frame, target {span[-1][0][i]})")
+                        self._zero_pending = self._zero_pending or self.state == INHIBITED      # once more
+        if span[-1] is not None:
+            target = span[-1][0]
             self._errors.append((t, target[0] - m[0], target[1] - m[1]))
-        while self._errors and t - self._errors[0][0] > s.tracking_window_s:
+        while self._errors and t - self._errors[0][0] > self.settings.tracking_window_s:
             self._errors.popleft()
+
+    @staticmethod
+    def _inconsistent(code: str, target: tuple[int, int], acked: bool, i: int, m: float, x: MonitorLimits) -> bool:
+        if code == FLT_UNCOMMANDED:
+            return target == (0, 0) and abs(m) >= x.uncommanded_measured
+        if code == FLT_NO_MOTION:
+            return acked and abs(target[i]) >= x.no_motion_target and abs(m) < x.no_motion_measured
+        return target != (0, 0) and (abs(m) > (1.0 + x.tracking_excess_ratio) * abs(target[i]) + x.tracking_excess_margin
+                                     or (m * target[i] < 0 and abs(m) >= x.no_motion_measured))
 
     # --------------------------------------------------------------------------------- report
     def _report(self) -> Report:
@@ -629,11 +677,13 @@ class MotorDriver:
         if self._measured is not None and self._errors:
             k = dd.frame_speed(1.0, c.r, c.n, c.tf) / len(self._errors)
             err = (k * sum(e[1] for e in self._errors), k * sum(e[2] for e in self._errors))
+        flags = {c: tuple(x.active for x in self._faults[c]) if self._faults else (False, False) for c in CONSISTENCY}
         broken = self._sample is not None and self._sample.kind in (enc.REJECTED, enc.AMBIGUOUS, enc.RESET)
         return Report(
             now, self.state, reasons, self.role, self.role_reason, d, self._sent is not None, self._acked,
             self._sent[0] if self._sent else None, self._sent[1] if self._sent else None, self._scaled,
             self._sample, self._odom, self._measured, speed, err, self._last_ack, Counters(**vars(self.counters)),
-            self.tracker.rejected, self.tracker.resets, any(x.active for x in self._no_motion),
-            any(x.active for x in self._uncommanded), broken or self.tracker.discontinuity_latched,
+            self.tracker.rejected, self.tracker.resets, flags[FLT_NO_MOTION], flags[FLT_TRACK], flags[FLT_UNCOMMANDED],
+            dict(self.events), self.gate.counters.conflicts,
+            ZERO_NOT_ISSUED if self.state == ACTIVE else self._zero_level, broken or self.tracker.discontinuity_latched,
             self._last_accepted, self._zero_pending)
