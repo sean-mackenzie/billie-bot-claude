@@ -1,0 +1,10 @@
+# IF-ROS-19 (extension) /safety/confirm_area_clear: the operator confirms that the area is clear, to release an
+# active proximity hold (SW §22.6 release rule (b); OD-INC4-01). Accepted only from the active session, and
+# only while no current valid observation places the dog inside the hold radius. It authorizes no motion.
+string caller
+string session_id
+string operator_action_evidence       # gateway evidence of the console action
+---
+bool accepted
+bool hold_active                      # hold state after the request
+string[] reasons

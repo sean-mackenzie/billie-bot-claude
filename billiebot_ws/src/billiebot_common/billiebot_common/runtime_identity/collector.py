@@ -46,6 +46,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -69,6 +70,7 @@ HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 SNAPSHOT = "resolved configuration snapshot (identity.json)"
 NON_PHYSICAL_ENV = "BILLIEBOT_NON_PHYSICAL"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+QUALIFIED_LIMITS = {"linear", "angular", "linear_acceleration", "angular_acceleration"}
 FIRMWARE_DEVICES = ("motor_nano", "sensor_nano")
 FIRMWARE_COMMIT = re.compile(r"^[0-9a-f]{7,40}$")  # schemas/firmware_identity.schema.yaml
 
@@ -124,10 +126,16 @@ def _check_qualification(q: Any) -> None:
     modes = q.get("modes")
     if not isinstance(modes, dict) or not all(isinstance(modes.get(m), dict) for m in pqr.MODES):
         raise bad("modes malformed")
+    env = q.get("qualified_envelope")
+    if env is not None and (rs != pqr.RECORD_VALID or not isinstance(env, dict) or set(env) != QUALIFIED_LIMITS
+                            or not all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in env.values())):
+        raise bad("carries a malformed or unfounded qualified envelope")
     if rs != pqr.RECORD_VALID:
         if manual or mission or acts or stage is not None or version is not None or scope != pqr.MISSION_NOT_PERMITTED:
             raise bad(f"authorizes or qualifies something without a valid record ({rs})")
         return
+    if env is None and (manual or mission):
+        raise bad("authorizes a mode without a qualified envelope")
     if stage not in pqr.STAGE_MODES:
         raise bad(f"has an unknown qualification stage {stage!r}")
     if scope != pqr.MISSION_SCOPE[stage]:

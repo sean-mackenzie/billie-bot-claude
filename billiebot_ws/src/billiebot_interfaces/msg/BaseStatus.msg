@@ -3,6 +3,9 @@
 # Wheel arrays are [left, right]. NaN marks a value that is not available; it is never zero.
 std_msgs/Header header
 
+string instance_id                    # driver process instance; a new one at every start
+uint64 status_sequence                # [seq] increases with every status of an instance, whatever the encoders do
+
 uint8 STATE_CLOSED=0
 uint8 STATE_BOOT_WAIT=1
 uint8 STATE_VERIFYING=2
@@ -50,3 +53,20 @@ uint32 resets_detected                # [count] Motor Nano resets detected
 bool no_motion_suspected              # commanded and acknowledged, no measured motion (P-MOB-18)
 bool motion_while_inhibited           # measured motion with zero target (P-MOB-18)
 bool odometry_discontinuity           # odometry continuity broken (reset or rejected samples)
+
+# Motion-consistency faults per wheel [left, right] (P-MOB-18, P-SAF-04). The driver inhibits itself on each of
+# them. The counters show an event that began and ended between two received messages.
+bool[2] no_motion                     # FLT-BASE-NOMOTION
+bool[2] tracking_fault                # FLT-BASE-TRACK
+bool[2] uncommanded_motion            # FLT-BASE-UNCMD
+uint32 no_motion_events               # [count] since the process started
+uint32 tracking_events                # [count]
+uint32 uncommanded_events             # [count]
+uint32 publisher_conflicts            # [count] a second publisher seen on IF-ROS-03 or IF-ROS-04
+
+uint8 ZERO_NOT_ISSUED=0
+uint8 ZERO_ISSUED=1                   # written in full; no usable reply
+uint8 ZERO_EXECUTED=2                 # a reply proves that some zero was executed after every other command
+uint8 ZERO_ACKNOWLEDGED=3             # an `OK` attributable to this zero
+uint8 zero_command                    # [enum] ZERO_* the zero due since authority was last lost
+float64 measurement_age               # [s] age of the latest accepted encoder sample; NaN before the first

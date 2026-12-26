@@ -32,8 +32,23 @@ Deleting the legacy files later does not rename them. V2 definitions never use a
 `DEFINITIONS_SHA256` (canonical digest of the V2 definitions; see
 [`scripts/interface_digest.py`](scripts/interface_digest.py)). Consumers read the constants
 (`billiebot_interfaces.msg.InterfaceVersion.VERSION`, or the C++ equivalent) and report them in
-`RuntimeIdentity.interface_version`. Comparing versions between hosts is the supervisor's
-readiness function (a later increment), not part of this package.
+`RuntimeIdentity.interface_version`. `safety_supervisor` (`billiebot_safety`) compares version and
+digest between hosts; a difference makes the affected mode ineligible.
+
+### 3.0.0 (INC-4, OD-INC4-01)
+
+Incompatible with 2.0.0: fields were added to five types and `/motion/cmd_manual` changed its type.
+
+| Definition | Why the existing fields were not enough |
+|---|---|
+| `MotionAuthorization.interruption` | with a queue of one message, a hold or revocation can be overwritten before a receiver takes it; the count shows it in every later lease |
+| `ManualCommand` (new, replaces `TwistStamped` on `/motion/cmd_manual`) | binds a manual command to its session, epoch and authorization interval |
+| `NavigationCommandContext` (new) | binds the unstamped `Twist` on `/motion/cmd_nav` to a mission and interval without changing the Nav2 interface; its producer is a later increment |
+| `LocalizationContext`, `CostmapStatus` (new) | operator-confirmed pose and map identity; costmap currency, which neither the scan nor node liveliness shows. Producers are later increments |
+| `StopEvidence` (new), in `SafetyStatus` | keeps revocation, zero issued, zero acknowledged, navigation cancellation and measured cessation apart |
+| `BaseStatus` | process instance and sequence, wheel faults per wheel with event counts, publisher conflicts, age of the measurement |
+| `NodeStatus.host`, `.instance_id` | associates evidence with its host and process |
+| `ConfirmAreaClear.srv` (new) | explicit, session-bound release of a proximity hold |
 
 A change to any V2 definition changes the digest, and the tests fail until the version changes:
 
