@@ -575,12 +575,13 @@ claims:
     outstanding_environments: [E6]
     statement: >-
       Targets, measured wheel speeds and their difference are published. One or both simulated wheels stalled:
-      FLT-BASE-NOMOTION within 1.0 s plus one cycle of the first contradicting frame; wheels turned while inhibited:
-      FLT-BASE-UNCMD within 0.3 s; both latched by the supervisor. The tests allow for the sampling of the encoders
+      FLT-BASE-NOMOTION after 1.0 s of measured contradiction; wheels turned while inhibited: FLT-BASE-UNCMD after
+      0.3 s; both latched by the supervisor. The tests allow for the sampling of the encoders
       and for scheduling; each result also records the comparison without allowance (criterion SVO-MOB-014).
     outstanding: >-
-      Without allowance the latch after a stop comes a few milliseconds later than 0.3 s plus one cycle, because it
-      is timed at the supervisor. False-alarm rate on hardware (E6, #105).
+      The literal limits (1.0 s and 0.3 s plus one cycle) are not met in every trial. The first sample after the
+      onset can miss it, which adds a cycle (1.067 s observed for a stall), and the latch after a stop is timed at the supervisor
+      (0.339 s observed). False-alarm rate on hardware (E6, #105).
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_stalled_wheels_raise_the_no_motion_fault]}
@@ -1132,7 +1133,7 @@ claims:
                  "test_an_input_that_goes_silent_withdraws_navigation[three-seconds-c]",
                  "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[arbiter]",
                  "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[motor_nano_driver]",
-                 test_a_sensor_driver_that_falls_silent_withdraws_either_source]}
+                 test_a_command_source_that_falls_silent_gets_zero, test_a_sensor_driver_that_falls_silent_withdraws_either_source]}
       - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_a_late_input_ends_authority_within_its_limit_and_one_cycle,
                  test_exact_age_limits]}
