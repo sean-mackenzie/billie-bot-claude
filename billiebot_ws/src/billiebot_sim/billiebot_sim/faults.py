@@ -7,6 +7,7 @@ schedule replays identically:
   trigger   at_us        simulation time since the device was created [us]
             at_command   the n-th complete host command received (Motor Nano, 1-based)
             at_frame     the n-th PID frame executed (Motor Nano, 1-based)
+            at_moving_frame  the n-th PID frame executed under a target (Motor Nano, 1-based)
             at_record    the n-th record formed by the firmware (Sensor Nano, 1-based)
   clear     count        after the fault has been applied this many times
             duration_us  this long after activation
@@ -28,7 +29,7 @@ from typing import Any
 
 from .events import EventLog
 
-TRIGGERS = ("at_us", "at_command", "at_frame", "at_record")
+TRIGGERS = ("at_us", "at_command", "at_frame", "at_moving_frame", "at_record")
 CLEARS = ("count", "duration_us")
 PENDING, ACTIVE, CLEARED = "PENDING", "ACTIVE", "CLEARED"
 

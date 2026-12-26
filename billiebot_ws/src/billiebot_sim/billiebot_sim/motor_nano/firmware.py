@@ -115,6 +115,7 @@ class MotorNanoFirmware:
         self.trace_frames = trace_frames
         self.encoder_report_hook: Callable[[int, int], int] | None = None  # torn-read fault (device)
         self.frame_trace: list[dict] = []
+        self.moving_frames = 0      # those of them executed under a target (`moving` set)
         self.frames = 0      # PID frames executed since the simulation started (not reset by a reset)
         self.commands = 0    # commands executed since the simulation started
         self.power_on()
@@ -221,6 +222,7 @@ class MotorNanoFirmware:
                 self.resetPID()
             self._trace("idle")
             return
+        self.moving_frames += 1
         self.doPID(right)
         self.doPID(left)
         self.setMotorSpeeds(left.output, right.output)

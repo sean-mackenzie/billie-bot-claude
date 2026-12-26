@@ -11,6 +11,7 @@ breakaway value commands zero speed; otherwise the commanded speed is proportion
 (|PWM| - breakaway). Speed follows it with a first-order lag; position integrates speed; the encoder
 count is the floor of the position. `sign` = +1 is the qualified convention the PID needs (positive
 PWM gives increasing firmware counts, SW §13.11 / ICP §10.9); -1 is the reversed-feedback fault.
+`imposed`: the wheel turns at this speed whatever the bridge does (0: it is held); None: the model above.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ class SyntheticWheel:
     time_constant_s: float = SYNTHETIC_TIME_CONSTANT_S
     breakaway_pwm: int = SYNTHETIC_BREAKAWAY_PWM
     sign: int = 1
+    imposed: float | None = None    # [count/s]
     speed: float = 0.0        # [count/s]
     position: float = 0.0     # [count]
 
@@ -45,6 +47,8 @@ class SyntheticWheel:
         dt = 0.001
         target = self.commanded_speed(signed_pwm)
         self.speed += (target - self.speed) * dt / (self.time_constant_s + dt)
+        if self.imposed is not None:
+            self.speed = self.imposed
         before = math.floor(self.position)
         self.position += self.sign * self.speed * dt
         return math.floor(self.position) - before
