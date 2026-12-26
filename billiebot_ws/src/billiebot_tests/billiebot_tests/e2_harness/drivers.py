@@ -170,6 +170,7 @@ class Station:
         self.received: dict[str, list[tuple[float, Any]]] = {}
         self.epoch, self.sequence = 1000 + os.getpid() % 1000, 0
         self.row: Row | None = None
+        self.period = 1 / 30                         # of the commands; a lease goes with every third
         self._lock, self._stop, self._tick = threading.RLock(), threading.Event(), 0
         self._threads = [threading.Thread(target=self._publish_loop, daemon=True), threading.Thread(target=self._spin, daemon=True)]
         for t in self._threads:
@@ -193,7 +194,7 @@ class Station:
                 if self.row is not None:
                     self._emit(self.row, self._tick % 3 == 0)
                     self._tick += 1
-            due += 1 / 30
+            due += self.period
             wait = due - time.monotonic()
             if wait > 0:
                 time.sleep(wait)

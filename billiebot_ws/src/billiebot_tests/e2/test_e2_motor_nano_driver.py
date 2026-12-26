@@ -419,11 +419,14 @@ def test_time_from_loss_of_authority_to_zero_on_the_wire(motor, evidence):
 
 
 def test_authority_expiring_during_a_serial_transaction(motor, evidence):
-    """Every reply takes 12 ms and each lease lasts 45 ms of the 100 ms between leases: authority ends again and
-    again while the driver waits on the port. finish() checks every non-zero target against the leases."""
+    """Every reply takes 12 ms and each lease lasts 45 ms of the 108 ms between leases: authority ends again and
+    again while the driver waits on the port. finish() checks every non-zero target against the leases.
+    Not 100 ms: that is three driver cycles, and a run whose leases always began just after the driver's look at them
+    would see no motion at all. So each lease meets another phase of the cycle."""
     m = motor(faults=[{"fault": "late_reply", "trigger": {"at_command": 8}, "params": {"delay_ms": 12}}])
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
+    m.station.period = 0.036
     t, end = m.station.hold(Row("short-leases", lease={"validity": 0.045}), 4.0)
     trace = m.finish()
     got = targets(trace, t, end)
