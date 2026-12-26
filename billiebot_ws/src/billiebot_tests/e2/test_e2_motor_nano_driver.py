@@ -28,7 +28,7 @@ from sensor_msgs.msg import JointState
 from billiebot_common.qos import Q_LATCHED, Q_STATE
 from billiebot_interfaces.msg import BaseStatus, DataSource, NodeStatus
 from billiebot_sim.isolation import open_validated
-from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, HostFaults, Row, Station, events, overlapping,
+from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, HostFaults, Row, Station, check_restarts, events, overlapping,
                                                 qualified_inputs, replies, repository_inputs, start_driver, unauthorized, wire,
                                                 wrong_baud)
 from billiebot_tests.e2_harness.processes import wait_for
@@ -97,6 +97,7 @@ class Motor:
         trace = wire(self.sim)
         assert {c for _, c, _ in trace} <= {"b", "e", "m", "r"}, Counter(c for _, c, _ in trace)
         assert not overlapping(self.sim, REPLY), "a request was sent while the previous one was open"
+        self.evidence.set(starts=len(check_restarts(self.sim)))
         bad, worst = unauthorized(trace, self.station.sent, LATENCY)
         assert not bad, f"motor commands without authority: {bad[:5]}"
         (self.run_dir / f"{self.name}-station.json").write_text(json.dumps(
@@ -422,20 +423,25 @@ def test_time_from_loss_of_authority_to_zero_on_the_wire(motor, evidence):
     evidence.set(authority_loss_to_zero_s=json.dumps(delays, sort_keys=True))
 
 
-def test_authority_expiring_during_a_serial_transaction(motor, evidence):
-    """Every reply takes 12 ms and each lease lasts 45 ms of the 108 ms between leases: authority ends again and
-    again while the driver waits on the port. finish() checks every non-zero target against the leases.
+@pytest.mark.parametrize("validity", [0.045, 0.060], ids=["ends-in-the-restart", "ends-after-the-target"])
+def test_authority_expiring_during_a_serial_transaction(motor, evidence, validity):
+    """Every reply takes 12 ms and each lease lasts 45 or 60 ms of the 108 ms between leases: authority ends again and
+    again while the driver waits on the port. finish() checks every non-zero target against the leases. A start needs three
+    replies (`e`, the zero of OD-INC4B-01, the target), so that 45 ms often end while the driver waits for the `OK` of that zero:
+    what follows it is another zero, not the target. How often depends on the phase of the leases. 60 ms leave time for one target.
     Not 100 ms: that is three driver cycles, and a run whose leases always began just after the driver's look at them
     would see no motion at all. So each lease meets another phase of the cycle."""
     m = motor(faults=[{"fault": "late_reply", "trigger": {"at_command": 8}, "params": {"delay_ms": 12}}])
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
     m.station.period = 0.036
-    t, end = m.station.hold(Row("short-leases", lease={"validity": 0.045}), 4.0)
+    t, end = m.station.hold(Row("short-leases", lease={"validity": validity}), 4.0)
     trace = m.finish()
     got = targets(trace, t, end)
-    assert got.count((0, 0)) >= 20 and len(got) - got.count((0, 0)) >= 20    # motion and a zero in most periods
-    evidence.set(nonzero_targets=len(got) - got.count((0, 0)), zeros=got.count((0, 0)))
+    ms = [(x, a) for x, c, a in trace if c == "m" and t <= x < end]
+    broken_off = sum(a == b == (0, 0) and y - x < 0.020 for (x, a), (y, b) in zip(ms, ms[1:]))      # zero, OK, authority gone, zero
+    assert got.count((0, 0)) >= 20 and (broken_off >= 5 if validity < 0.05 else len(got) - got.count((0, 0)) >= 20)
+    evidence.set(nonzero_targets=len(got) - got.count((0, 0)), zeros=got.count((0, 0)), starts_broken_off_by_expiry=broken_off)
 
 
 def test_driver_crash_and_restart(motor, evidence):

@@ -11,6 +11,7 @@ Judgement does not use what the processes conclude about themselves:
   * windows: the test states when motion is permitted. A non-zero `m` that the simulator executed outside every window is a
     failure, and so is a window without one.
   * unauthorized(): every non-zero `m` must be covered by a lease and a command that were on the wire before it.
+  * check_restarts(): every non-zero `m` after a stop must follow an acknowledged `m 0 0` of its own (OD-INC4B-01).
 
 Clock: every time is CLOCK_REALTIME of the one kernel under all processes; its offset to CLOCK_MONOTONIC is recorded at both ends of
 a run, so that a clock step would show. Message times are header stamps (publication), wire times are the simulator's.
@@ -31,7 +32,7 @@ import yaml
 from billiebot_common.qos import NOMINAL_RATE_HZ, Q_CMD_UNTIMED, Q_LATCHED, Q_SENSOR, Q_STATE, q_cmd
 
 from . import timing
-from .drivers import (MANUAL, NAVIGATION, NONE, ROOT, Driver, events, overlapping, qualified_inputs, replies, start_driver, unauthorized,
+from .drivers import (MANUAL, NAVIGATION, NONE, ROOT, Driver, check_restarts, events, overlapping, qualified_inputs, replies, start_driver, unauthorized,
                       wire)
 from .processes import wait_for
 from .simulators import start_simulator
@@ -452,21 +453,9 @@ class Chain:
         self.windows.append({"start": t, "end": math.inf, "name": name or f"grant-{len(self.windows)}", "source": source})
         return t
 
-    def grant_from_zero(self, source: int, speed: tuple[float, float], name: str = "") -> float:
-        """Authorized with a zero command first, then the speed. The executed `m 0 0` lets RevB forget what its encoders counted while it
-        was stopped; without it the wheels can surge at the start (billiebot_sim test_motor_nano_restart.py). For the trials after one in
-        which a wheel was turned from outside: they are about another fault. Nothing in the product guarantees this zero."""
-        t = self.grant(source, (0.0, 0.0), name)
-        self.until(lambda b: b.driver_state == b.STATE_ACTIVE and b.command_acknowledged and not any(b.target_cpf), 5.0, "a zero target in force",
-                   "/base/status", after=t)
-        time.sleep(0.1)
-        self.up.speed["navigation" if source == NAVIGATION else "manual"] = speed
-        return t
-
-    def drive(self, source: int = NAVIGATION, speed: tuple[float, float] = (0.10, 0.0), seconds: float = 0.6, name: str = "",
-              from_zero: bool = False) -> float:
+    def drive(self, source: int = NAVIGATION, speed: tuple[float, float] = (0.10, 0.0), seconds: float = 0.6, name: str = "") -> float:
         """The working control: authorized and turning (acknowledged target and measured counts)."""
-        t = (self.grant_from_zero if from_zero else self.grant)(source, speed, name)
+        t = self.grant(source, speed, name)
         self.until(lambda b: any(b.target_cpf) and b.command_acknowledged and b.measured_valid and max(map(abs, b.measured_cpf)) > 5, 5.0,
                    "measured motion", "/base/status", after=t)
         time.sleep(seconds)
@@ -537,8 +526,8 @@ class Chain:
         (self.run_dir / "chain.json").write_text(json.dumps({
             "clock_offset_s": self.clock, "windows": [{**w, "end": min(w["end"], 1e12)} for w in self.windows], "trials": self.trials, "caps": [{**c, "end": min(c["end"], 1e12)} for c in self.caps], "wire": trace, "status": status,
             "leases": leases, "commands": commands, "base": base, "upstream": self.up.sent, "upstream_times": self.up.times,
-            "decisions": [ln for n, d in enumerate(p for p in self.procs.processes if p.name.startswith("supervisor"))
-                          for ln in d.output().splitlines() if '"decision"' in ln]}))
+            **{key: [ln for p in self.procs.processes if p.name.startswith(name) for ln in p.output().splitlines() if '"decision"' in ln]
+               for key, name in (("decisions", "supervisor"), ("driver_decisions", "motor_nano_driver"))}}))
         self.evidence.set(configuration_identity=";".join(f"{h}={ids[n]['configuration_sha256']}" for h, n in ((HOST, "supervisor"), (PEER, "peer"))))
         for name, host in (("monitor1", HOST), ("peer1", PEER)):
             f = self.run_dir / f"{name}-identity.json"
@@ -546,6 +535,8 @@ class Chain:
         assert abs(self.clock[0] - self.clock[1]) < 0.005, f"the clock was stepped during the test: {self.clock}"
         assert {c for _, c, _ in trace} <= {"b", "e", "m", "r"}
         assert not overlapping(self.motor, REPLY), "a request was sent while the previous one was open"
+        starts = check_restarts(self.motor)
+        self.evidence.set(starts=len(starts), oldest_restart_zero_s=round(max((r["t"] - r["zero"] for r in starts), default=0.0), 4))
         moving = [(t, x) for t, c, x in trace if c == "m" and x != (0, 0)]
         outside = [(round(t, 4), x) for t, x in moving if not any(w["start"] <= t <= w["end"] for w in self.windows)]
         assert not outside, f"non-zero targets while no motion was permitted: {outside[:5]} of {len(outside)}; windows {self.windows}"
@@ -564,8 +555,20 @@ class Chain:
             self.evidence.set(largest_excess_over_cover_s=round(worst, 4))
         return trace
 
+    def decisions(self, name: str) -> list[tuple[float, dict[str, Any]]]:
+        """(system time, record) of every decision the processes of this name logged. They state their monotonic clock, which is one
+        clock for the whole host; its offset to system time is the mean of those at both ends of the run (`decision_error`)."""
+        offset = sum(self.clock) / len(self.clock)
+        rows = [json.loads(x[x.index("{"):]) for p in self.procs.processes if p.name.startswith(name) for x in p.output().splitlines() if '"decision"' in x]
+        return [(r["monotonic"] + offset, r) for r in rows]
+
+    @property
+    def decision_error(self) -> float:
+        return timing.ACROSS + abs(self.clock[-1] - self.clock[0])
+
     def confirmed(self, t0: float, end: float) -> dict[str, Any]:
-        """What the supervisor that was alive at t0 says about the wheels after a revocation in [t0, end)."""
+        """What the supervisor that was alive at t0 says about the wheels after a revocation in [t0, end). Asserted (INC4B-F03): the
+        driver did publish two stationary measurements after that revocation, both at most 0.5 s old then, and every status in between."""
         got = self.up.seen["/safety/status"]
         me = [m.instance_id for _, m in got if stamp_s(m.header) <= t0][-1:]
         rows = [m for _, m in got if [m.instance_id] == me and t0 <= stamp_s(m.header) < end]
@@ -573,19 +576,40 @@ class Chain:
             e = m.stop_evidence
             revoked = e.revoked_at.sec + e.revoked_at.nanosec * 1e-9
             if e.authorization_revoked and revoked >= t0 - 0.005 and e.measured_cessation == e.CESSATION_CONFIRMED:
-                return {"supervisor_confirmed_sample": round(revoked + e.cessation_delay - t0, 4), "supervisor_confirmation": round(stamp_s(m.header) - t0, 4),
-                        "supervisor_result": "confirmed"}
+                at, sample = stamp_s(m.header), revoked + e.cessation_delay
+                assert self.pair(revoked, sample, at), f"confirmed at {at} without two adjoining stationary measurements after {revoked}"
+                return {"supervisor_confirmed_sample": sample - t0, "supervisor_confirmation": at - t0, "supervisor_result": "confirmed"}
         return {"supervisor_confirmed_sample": None, "supervisor_confirmation": None,
                 "supervisor_result": "not confirmed before the next event" if rows else "unavailable: the supervisor had ended"}
 
+    def pair(self, revoked: float, sample: float, at: float) -> list[int]:
+        """Sequence numbers of the driver's statuses that show it: two stationary measurements, the second one `sample`, received
+        by the test without a gap. A status in between may say that its poll failed; it may not report motion."""
+        rows = [m for _, m in self.up.seen["/base/status"] if stamp_s(m.header) <= at]
+        for k, m in enumerate(rows):
+            if not (m.measured_valid and abs(stamp_s(m.header) - sample) < 0.012 and max(map(abs, m.measured_cpf)) < 1.0):
+                continue
+            for back in range(k - 1, -1, -1):
+                b, after = rows[back], rows[back + 1]
+                if b.instance_id != m.instance_id or b.status_sequence + 1 != after.status_sequence:
+                    break
+                if b.measured_valid:
+                    still = max(map(abs, b.measured_cpf)) < 1.0 and (b.rejected_samples, b.resets_detected) == (m.rejected_samples, m.resets_detected)
+                    if still and stamp_s(b.header) > revoked and at - stamp_s(b.header) <= 0.5 + 0.002:
+                        return [b.status_sequence, m.status_sequence]
+                    break
+        return []
+
     def timing(self, trace, allowance: float = LATENCY) -> dict[str, list[dict[str, Any]]]:
         """Every trial's separate instants (e2_harness/timing.py), relative to its event, after finish(). Asserted here:
-        `zero_executed` against limit + one cycle of each process in the path + an open transaction + the allowance, and that a
-        supervisor confirms nothing before two stationary samples were on the wire. The criteria of SW §32.4 and the estimates of
-        AN-08 that a trial names are compared without any allowance and recorded, whatever comes out."""
+        `zero_executed` against limit + one cycle of each process in the path + an open transaction + the allowance, and what a
+        confirmation rests on (`confirmed`). The criteria of SW §32.4 and the estimates of
+        AN-08 that a trial names are compared without any allowance and recorded, whatever comes out. The stationary samples are those of the simulator's record; the
+        driver measures between other instants, so that one count more or less than a frame can be judged differently by the two."""
         got = replies(self.motor)
         rows, stops = timing.intervals(got), [t for t, _ in events(self.motor, "AUTO_STOP")]
         leases, commands, base = (self.up.seen[k] for k in ("/safety/motion_authorization", "/motion/cmd_authorized", "/base/status"))
+        inhibited = [(t, d) for t, d in self.decisions("motor_nano_driver") if d["decision"] == "inhibited"]
         out: dict[str, list[dict[str, Any]]] = {}
         criteria = timing.Criteria()
         for k, x in enumerate(self.trials):
@@ -593,7 +617,7 @@ class Chain:
             k0 = x["window"]
             start = self.windows[k0]["start"]
             end = self.windows[k0 + 1]["start"] if k0 + 1 < len(self.windows) else math.inf
-            since = lambda t: None if t is None else round(t - t0, 4)                               # noqa: E731
+            since = lambda t: None if t is None else t - t0                                         # noqa: E731
 
             def ended(samples) -> float | None:
                 """The first inactive sample after the last active one of this window, and after the event. A zero from before the motion
@@ -606,6 +630,7 @@ class Chain:
                  "revocation_published": ended((stamp_s(m.header), m.source.value != NONE) for _, m in leases),
                  "arbiter_lease_expired": ended((stamp_s(m.header), m.lease_present) for _, m in commands),
                  "arbiter_zero_published": ended((stamp_s(m.header), (m.linear_velocity, m.angular_velocity) != (0.0, 0.0)) for _, m in commands),
+                 "driver_inhibited": next((since(t) for t, d in inhibited if t0 <= t < end), None),
                  "driver_inhibited_reported": ended((t, m.driver_state == m.STATE_ACTIVE) for t, m in base),
                  "last_nonzero_executed": max((since(t) for t, active in wheels if active and t0 <= t < end), default=0.0),
                  "zero_executed": ended(wheels)}
@@ -616,21 +641,20 @@ class Chain:
             until = t0 + (r["last_nonzero_executed"] if z is None or x.get("no_zero") else z) + 1e-3
             last = max((t for t, c, _ in trace if c == "m" and t <= until), default=t0)
             stop, after = timing.auto_stop(trace, stops, last, end)
-            r["firmware_auto_stop"], r["auto_stop_after_last_m"] = since(stop), None if after is None else round(after, 4)
+            r["firmware_auto_stop"], r["auto_stop_after_last_m"] = since(stop), after
             still = timing.stationary(rows, t0 + (z if z is not None else r["last_nonzero_executed"]), end)
             r["first_stationary_sample"], r["second_stationary_sample"] = map(since, still)
             r.update(self.confirmed(t0, end))
             out.setdefault(x["kind"], []).append(r)
-            if (c := r["supervisor_confirmed_sample"]) is not None:
-                assert still[1] is not None and c >= r["second_stationary_sample"] - 0.015, ("confirmed without two stationary samples", x, r)
             if not x.get("no_zero"):
                 assert z is not None, (x, r)
                 bound = x["limit"] + x.get("path", STOP_BOUND)
                 assert z <= bound + allowance, (x, r, bound)
             for name, (stage, bound) in x.get("criterion", {}).items():
-                criteria.add(name, stage, bound, r[stage], allowance, f"{self.run_dir.name}/chain.json trial {k}, event {t0:.4f}")
+                criteria.add(name, stage, bound, r[stage], allowance, f"{self.run_dir.name}/chain.json trial {k}, event {t0:.4f}",
+                             0.0 if stage == "auto_stop_after_last_m" else timing.ACROSS)
         self.record(criteria, {"trials": out})
-        self.evidence.set(timing_s=json.dumps({k: [r["zero_executed"] for r in v] for k, v in out.items()}, sort_keys=True))
+        self.evidence.set(timing_s=json.dumps({k: [None if r["zero_executed"] is None else round(r["zero_executed"], 4) for r in v] for k, v in out.items()}, sort_keys=True))
         return out
 
     def record(self, criteria: timing.Criteria, more: dict[str, Any]) -> None:

@@ -20,7 +20,7 @@ from billiebot_interfaces.msg import BaseStatus, MotionChainStatus, MotionComman
 from billiebot_tests.e2_harness.chain import (CYCLE, FRONT, GATEWAY, LATENCY, MANUAL, MAP, NAVIGATION, NONE, POWER, STOP_BOUND, SUPERVISOR_CYCLE,
                                               Chain, stamp_s)
 from billiebot_tests.e2_harness import timing
-from billiebot_tests.e2_harness.drivers import HostFaults, events, qualified_inputs, replies, repository_inputs
+from billiebot_tests.e2_harness.drivers import HostFaults, events, qualified_inputs, replies, repository_inputs, restarts
 
 S, C = SafetyStatus, MotionChainStatus
 
@@ -585,6 +585,192 @@ def test_a_replaced_navigation_pipeline_takes_its_command_with_it(chain):
     c.timing(c.finish())
 
 
+def test_a_navigation_context_without_a_producer_identity_moves_nothing(chain, evidence):
+    """INC4B-F01. A context that is valid but for an empty instance_id: from the start of an authorization with Twists at 20 Hz, then in
+    place of the current one while a Twist is held and none follows, then six times directly before the proper context of the same
+    producer, so that the arbiter's executor finds both at once."""
+    c = chain()
+    up = c.up
+    nothing = lambda t: [x for x in up.seen["/motion/cmd_authorized"] if stamp_s(x[1].header) > t                     # noqa: E731
+                         and (x[1].linear_velocity, x[1].angular_velocity) != (0.0, 0.0)] == []
+    up.over["context"] = {"instance_id": ""}
+    up.emit("context")                                                       # in place of the one the arbiter has
+    time.sleep(0.1)
+    t = c.grant(NAVIGATION, (0.10, 0.0), "nameless from the start")
+    c.windows[-1]["silent"] = True
+    time.sleep(1.0)
+    assert c.status().system_mode == S.MODE_MISSION and nothing(t) and not any(c.base().target_cpf)
+    c.windows[-1]["end"] = time.time()
+    del up.over["context"]                                                   # the same producer, now with its name
+    c.windows.append({"start": up.emit("context"), "end": math.inf, "name": "named", "source": NAVIGATION})
+    c.until(lambda b: any(b.target_cpf), 1.0, "motion with a named producer", "/base/status", after=c.windows[-1]["start"])
+    delays = []
+    for k, name in enumerate(("", " ") + ("",) * 6):
+        time.sleep(0.5 + 0.013 * k)
+        last = up.times["navigation"][-1]
+        while up.times["navigation"][-1] == last:                            # directly after a Twist: it has almost all its life left
+            time.sleep(0.001)
+        up.speed["navigation"] = None
+        time.sleep(0.02)
+        bound = up.bound[2]
+        t = up.emit("context", instance_id=name)
+        if k >= 2:                                                           # restored at once, with its old boundary, and no Twist
+            up.emit("context", **{"output_valid_from.sec": bound // 10**9, "output_valid_from.nanosec": bound % 10**9})
+        else:
+            up.over["context"] = {"instance_id": name}
+        c.forbid(t + 2 * CYCLE + 0.02 + LATENCY)
+        c.trial("nameless-context", t, 0.0, path=2 * CYCLE + 0.02)
+        time.sleep(0.6)
+        assert c.status().system_mode == S.MODE_MISSION and nothing(t + LATENCY) and not any(c.base().target_cpf)
+        up.over.pop("context", None)
+        up.emit("context")
+        time.sleep(0.1)
+        assert nothing(t + LATENCY)                                          # the held Twist is not taken up again
+        up.speed["navigation"] = (0.10, 0.0)
+        c.windows.append({"start": time.time(), "end": math.inf, "name": f"fresh-twist-{k}", "source": NAVIGATION})
+        c.until(lambda b: any(b.target_cpf), 1.0, "motion by a fresh Twist", "/base/status", after=c.windows[-1]["start"])
+        delays.append(round(c.up.seen["/base/status"][-1][0] - c.windows[-1]["start"], 3))
+    c.timing(c.finish())
+    evidence.set(motion_after_a_fresh_twist_s=json.dumps(delays))
+
+
+def test_a_heartbeat_that_waited_past_the_limit_does_not_save_the_session(chain, run_dir, evidence):
+    """INC4B-F02. The supervisor is held up from 1.83 s after the last heartbeat on; the next one arrives at 1.93 s and waits; at 2.03 s the
+    process runs again. Six trials, both sources. The order in which the executor then starts its callbacks is recorded, not chosen: this
+    rclpy starts the timers that are due before any subscription of the same round, so the heartbeat is not expected to come first. That
+    order, the one of the finding, is forced in E1 only (test_decision_time.py). Two controls: released at 1.95 s, the same waiting
+    heartbeat keeps the session."""
+    host = HostFaults(run_dir, "supervisor")
+    c = chain(env={"supervisor": host.env})
+    at = lambda t: time.sleep(max(0.0, t - time.time()))                                                               # noqa: E731
+    ages, controls = [], []
+    for k in range(8):
+        control = k in (0, 7)
+        c.drive(MANUAL if control or k % 2 else NAVIGATION, (0.10, 0.0), 0.3, f"waiting-{k}")
+        c.up.silent.add("heartbeat")
+        time.sleep(0.05)
+        last = c.up.emit("heartbeat")
+        if not control:
+            c.forbid(last + 2.0 + STOP_BOUND + LATENCY)
+        at(last + 1.83)
+        host.stall()
+        at(last + 1.93)
+        waits = c.up.emit("heartbeat")
+        at(last + (1.95 if control else 2.03))
+        freed = host.release()
+        if control:
+            c.up.silent.discard("heartbeat")
+            time.sleep(0.6)
+            assert waits - last < freed - last < 2.0, "the stimulus did not occur"
+            assert c.status().system_mode == S.MODE_MANUAL and any(c.base().target_cpf) and not c.latched()
+            controls.append(round(freed - last, 4))
+            c.release(MANUAL)
+            c.settle()
+            continue
+        assert waits < last + 2.0 < freed, "the stimulus did not occur"
+        ages.append(round(freed - last, 4))
+        t, s = c.until(lambda s: "FLT-SUP-LOSS" in {f.code for f in s.latched_faults}, 0.5, "FLT-SUP-LOSS", after=last + 1.9)
+        e = s.stop_evidence
+        assert s.active_source.value == NONE and e.revoked_at.sec + e.revoked_at.nanosec * 1e-9 >= freed - 0.005    # revoked when it was decided
+        assert not [m for _, m in c.up.seen["/safety/motion_authorization"] if stamp_s(m.header) > freed and m.source.value != NONE]
+        c.up.silent.discard("heartbeat")
+        time.sleep(1.0)
+        assert c.latched() == {"FLT-SUP-LOSS"} and not any(c.base().target_cpf) and not c.request(MANUAL).accepted
+        c.clear({"FLT-SUP-LOSS"})
+        c.settle()
+        time.sleep(0.3)
+        assert c.status().system_mode == S.MODE_MONITORING and not any(c.base().target_cpf)
+    c.finish()
+    held = [x for x in host.log() if x.get("fault") == "stall"]
+    assert len(held) == 8 and all(0.05 < x["t"] - x["since"] < 0.25 for x in held)
+    order = []
+    for x in host.log():
+        if x.get("fault") == "stall":
+            order.append([])
+        elif "started" in x and order:
+            order[-1].append(x["started"])
+    order = [x[:x.index("/operator/heartbeat") + 1] for x in order]           # up to and including the heartbeat that waited
+    assert len(order) == 8
+    evidence.set(heartbeat_age_when_released_s=json.dumps(ages), control_ages_s=json.dumps(controls), started_callbacks=json.dumps(order),
+                 heartbeat_before_the_overdue_tick=sum("_tick" not in x for x in order))
+
+
+def test_a_stop_is_not_confirmed_while_statuses_are_missing(chain, run_dir, evidence):
+    """INC4B-F03. Every second BaseStatus is lost between the driver and everybody else, from before the release on. All that arrive
+    after the wheels stand report standing wheels, and none can show what the lost ones said. Complete again, two of them confirm."""
+    host = HostFaults(run_dir, "motor-host")
+    c = chain(env={"motor_nano_driver": host.env})
+    waited = []
+    for k in range(3):
+        c.drive((NAVIGATION, MANUAL)[k % 2], (0.10, 0.0), 0.4, f"lossy-{k}")
+        host.lose_statuses(True)
+        time.sleep(0.2)
+        t = c.release((NAVIGATION, MANUAL)[k % 2])
+        time.sleep(1.6)
+        rows = [m for x, m in c.up.seen["/base/status"] if x > t + 1.0]
+        assert len(rows) >= 5 and all(m.measured_valid and max(map(abs, m.measured_cpf)) < 1.0 for m in rows), "the wheels do not stand"
+        assert all(b.status_sequence - a.status_sequence >= 2 for a, b in zip(rows, rows[1:])), "the stimulus did not occur"
+        late = [s.stop_evidence.measured_cessation for x, s in c.up.seen["/safety/status"] if x > t + 0.1]
+        assert late and S().stop_evidence.CESSATION_CONFIRMED not in late, late
+        whole = time.time()
+        host.lose_statuses(False)
+        at, s = c.until(lambda s: s.stop_evidence.measured_cessation == s.stop_evidence.CESSATION_CONFIRMED, 1.0, "confirmed", after=t)
+        assert at > whole
+        waited.append(round(at - whole, 4))
+        c.settle()
+    c.finish()
+    evidence.set(confirmed_after_the_loss_ended_s=json.dumps(waited), statuses_lost=sum(x.get("fault") == "lose_statuses" for x in host.log()))
+
+
+def test_every_start_begins_with_the_controller_at_rest(chain, run_dir, evidence):
+    """OD-INC4B-01 on the installed driver: `m 0 0`, its `OK` and the first target on the wire, the PID frames RevB computes from
+    them and what the wheels do. Before the starts: nothing; a slow push from outside that is no fault (2 counts/frame, in the wheels'
+    direction, for some 2 s after the release); coasting; a stop of the other direction; silence of the source under a running
+    authorization. That the firmware alone does surge is shown by billiebot_sim/test/test_motor_nano_restart.py."""
+    c = chain(motor_config={"trace_frames": True}, motor_faults=[
+        {"fault": "external_motion", "trigger": {"at_moving_frame": 45}, "params": {"wheel": "both", "counts_per_s": 60}, "clear": {"duration_us": 2_500_000}}])
+    c.drive(NAVIGATION, (0.03, 0.0), 1.3, "slow; then turned from outside")
+    c.release(NAVIGATION)
+    time.sleep(3.0)
+    for name, source, speed, pause in (("after the push", NAVIGATION, (0.20, 0.0), 1.2), ("after coasting", MANUAL, (-0.15, 0.0), 1.2),
+                                       ("back to forward", NAVIGATION, (0.20, 0.0), 1.2), ("pivot", MANUAL, (0.0, 0.6), 1.2),
+                                       ("before the silence", NAVIGATION, (0.15, 0.0), 0.0)):
+        c.settle()
+        c.drive(source, speed, 0.7, name)
+        if pause:
+            c.release(source)
+            time.sleep(pause)
+    c.up.speed["navigation"] = None                                          # the lease goes on; the target ends by command freshness
+    time.sleep(1.2)
+    c.up.speed["navigation"] = (0.15, 0.0)
+    time.sleep(0.8)
+    c.release(NAVIGATION)
+    assert not c.latched()
+    c.finish()
+    w0 = c.motor.summary()["wall_start_epoch_s"]
+    frames = [json.loads(x) for x in (c.motor.run_dir / "frames.jsonl").read_text().splitlines()]
+    starts = restarts(c.motor)
+    assert len(starts) == 7, starts
+    out = []
+    for s in starts:
+        n = next(i for i, f in enumerate(frames) if w0 + f["t_us"] * 1e-6 >= s["t"] and any(f["target"]))
+        part = frames[n - 3:n + 12]
+        moved = [[b["enc"][i] - a["enc"][i] for i in (0, 1)] for a, b in zip(part, part[1:])]
+        first = part[3]
+        rested = max(abs(x) for d in moved[:2] for x in d) == 0
+        out.append({"zero": s["zero"] - s["t"], "ok": s["ok"] - s["t"], "target": s["target"], "wheels_at_rest": rested,
+                    "frames": [{"after_target_s": round(w0 + f["t_us"] * 1e-6 - s["t"], 4), "output": f["output"], "input": f["prev_input"], "counts": d}
+                               for f, d in zip(part[3:], moved[2:])]})
+        for i in (0, 1):                                                     # the speed it takes is that of this frame and the last, not of the pause
+            assert abs(first["prev_input"][i]) <= sum(abs(d[i]) for d in moved[1:3]) + 1, out[-1]
+            if rested and s["target"][i]:
+                sign = math.copysign(1, s["target"][i])
+                assert all(f["output"][i] * sign >= 0 for f in part[3:]) and all(d[i] * sign >= 0 for d in moved[2:]), out[-1]
+    assert sum(x["wheels_at_rest"] for x in out) >= 5
+    (c.run_dir / "restarts.json").write_text(json.dumps(out, indent=1))
+    evidence.set(first_frame_outputs=json.dumps([x["frames"][0]["output"] for x in out]), first_frame_inputs=json.dumps([x["frames"][0]["input"] for x in out]))
+
+
 def test_an_operator_input_ages_from_its_receipt_at_the_gateway(chain, evidence):
     """INC4-F02: every ManualCommand is published fresh. With an input of 0.10 s ago they drive, and IF-ROS-03 carries the origin; with
     one of 1.0 s ago, or a stamp from the future or none, nothing moves."""
@@ -677,26 +863,31 @@ def moving(name, n, clear=None, **params):
 FLAGS = {"FLT-BASE-NOMOTION": "no_motion", "FLT-BASE-TRACK": "tracking_fault", "FLT-BASE-UNCMD": "uncommanded_motion"}
 
 
-ONE = 1.1                                             # one count in a frame, 0.99, whatever the 1 ms steps make of its length
-
-
 def stages(c, trace, onset, code, holds, seconds, only_after=False):
     """OD-INC4-05: the separate instants of one detected fault, relative to its initiating event. The evidence comes from the
-    simulator's encoder replies, not from the driver; `only_after`: an interval that contains the event belongs to it only in part."""
-    rows = [r for r in timing.intervals(replies(c.motor)) if not only_after or r[0] >= onset]
+    simulator's encoder replies, not from the driver; `only_after`: an interval that contains the event belongs to it only in part.
+    When the driver detected and inhibited is what it logged at that instant: the stamp of its status is an encoder time (INC4B-F04)."""
+    rows = [r for r in timing.intervals(replies(c.motor)) if not only_after or r.begin >= onset]
     seen = timing.sustained(rows, onset, holds, seconds)
     t_base, b = next((t, m) for t, m in c.up.seen["/base/status"] if stamp_s(m.header) > onset and any(getattr(m, FLAGS[code])))
-    inhibited = next(t for t, m in c.up.seen["/base/status"] if t >= t_base and m.driver_state == m.STATE_INHIBITED)
+    log = c.decisions("motor_nano_driver")
+    detected = next(t for t, d in log if t > onset and d["decision"] == f"detected {code}")
+    inhibited = next((t for t, d in log if t >= detected and d["decision"] == "inhibited"), None)
+    after_that = next((t for t, m in c.up.seen["/base/status"] if t >= t_base and m.driver_state == m.STATE_INHIBITED), None)
+    if inhibited is not None and after_that is not None and inhibited > after_that:
+        inhibited = None                                                     # of a later authorization: it was inhibited already
     s = next(m for _, m in c.up.seen["/safety/status"] if stamp_s(m.header) > onset and code in {f.code for f in m.latched_faults})
     latch = next(f.time for f in s.latched_faults if f.code == code)
     zero = next((t for t, cmd, y in trace if cmd == "m" and y == (0, 0) and t > (onset + 0.05 if only_after else onset)), None)
-    r = {**seen, "driver_detection": stamp_s(b.header), "driver_detection_received": t_base, "local_inhibition_received": inhibited,
+    lasts = seen.pop("evidence_lasts")
+    r = {**seen, "driver_sample": stamp_s(b.header), "driver_detected": detected, "driver_inhibited": inhibited, "driver_status_received": t_base,
          "zero_executed": zero, "supervisor_latch": latch.sec + latch.nanosec * 1e-9, "latch_published": stamp_s(s.header)}
-    r = {k: None if v is None else round(v - onset, 4) for k, v in r.items()}
-    r["evidence_lasts"] = round(r["evidence_complete"] - r["first_interval_begin"], 4)
-    # The driver may not decide without the evidence, and has it one status later at most.
-    assert -0.012 <= r["driver_detection"] - r["evidence_complete"] <= CYCLE + 0.012, r
-    assert r["evidence_lasts"] >= seconds - timing.RESOLUTION
+    r = {k: None if v is None else v - onset for k, v in r.items()}
+    r["evidence_lasts"] = lasts
+    # The two measure the same turning between different instants, up to 10 ms apart at each end: where one needs an interval more,
+    # the other may not. A decision without evidence or a cycle late would be outside.
+    assert -CYCLE - 0.012 <= r["driver_detected"] - r["evidence_complete"] <= 2 * CYCLE + 0.012 and lasts >= seconds, r
+    assert r["driver_sample"] - 0.002 <= r["driver_detected"] <= r["driver_status_received"] + c.decision_error, r
     return r
 
 
@@ -704,14 +895,15 @@ def report_stages(c, name, svo, trials, bound, keys):
     criteria = timing.Criteria()
     for k, r in enumerate(trials):
         for key in keys:
-            criteria.add(svo, key, bound, r[key], LATENCY + CYCLE, f"{c.run_dir.name}/chain.json {name} trial {k}")
+            criteria.add(svo, key, bound, r[key], LATENCY + CYCLE, f"{c.run_dir.name}/chain.json {name} trial {k}",
+                         c.decision_error if key.startswith("driver") else timing.ACROSS)
     c.record(criteria, {"stages": {name: trials}})
-    c.evidence.set(**{f"stages_{name}": json.dumps(trials)})
+    c.evidence.set(**{f"stages_{name}": json.dumps([{k: None if v is None else round(v, 4) for k, v in r.items()} for r in trials])})
 
 
 @pytest.mark.parametrize("name, fault, code, holds, limit", [
-    ("stall-left", ("wheel_stall", dict(wheel="left")), "FLT-BASE-NOMOTION", lambda a, b: abs(a) < ONE, 1.0),
-    ("stall-both", ("wheel_stall", {}), "FLT-BASE-NOMOTION", lambda a, b: abs(a) < ONE or abs(b) < ONE, 1.0),
+    ("stall-left", ("wheel_stall", dict(wheel="left")), "FLT-BASE-NOMOTION", lambda a, b: abs(a) < 1, 1.0),
+    ("stall-both", ("wheel_stall", {}), "FLT-BASE-NOMOTION", lambda a, b: abs(a) < 1 or abs(b) < 1, 1.0),
     ("overspeed-right", ("external_motion", dict(wheel="right", counts_per_s=2400)), "FLT-BASE-TRACK", lambda a, b: b > 1.5 * 31 + 6, 0.3),
     ("reversed-left", ("reversed_feedback_sign", dict(wheel="left")), "FLT-BASE-TRACK", lambda a, b: a < 0 or a > 1.5 * 31 + 6, 0.3),
     ("one-count-backwards", ("external_motion", dict(wheel="left", counts_per_s=-40)), "FLT-BASE-TRACK", lambda a, b: a < 0, 0.3)],
@@ -722,16 +914,16 @@ def test_measured_motion_that_contradicts_the_target(chain, evidence, name, faul
     criterion is compared from there; the asserted bound allows for the sampling, which begins at an unrelated instant.
     one-count-backwards: one count per cycle (-0.99 counts/frame), sometimes two, against a target of 5 (INC4-F06). At 40 counts/s every
     cycle has one; at 31 a short cycle can have none, and an interval without a count has no sign.
-    overspeed-right: one trial, because the restart after a wheel was turned while stopped can begin with a reversal by the committed
-    firmware (billiebot_sim test_motor_nano_restart.py), which the driver then reports as a tracking fault."""
+    In overspeed-right the wheel is turned far while the driver is inhibited; each following start is one that would have begun with
+    a reversal without the driver's own zero (OD-INC4B-01)."""
     kind, params = fault
-    slow, count = name == "one-count-backwards", 1 if name == "overspeed-right" else 3
+    slow, count = name == "one-count-backwards", 3
     c = chain(motor_faults=[moving(kind, n, clear=2_500_000, **params) for n in (30, 131, 233)[:count]])
     for k in range(count):
         if slow:
-            c.grant_from_zero(NAVIGATION, (0.015, 0.0), f"{name}-{k}")
+            c.grant(NAVIGATION, (0.015, 0.0), f"{name}-{k}")
         else:
-            c.drive(NAVIGATION, (0.10, 0.0), 0.0, f"{name}-{k}", from_zero=True)
+            c.drive(NAVIGATION, (0.10, 0.0), 0.0, f"{name}-{k}")
         t0 = c.windows[-1]["start"]
         t, s = c.until(lambda s: code in {f.code for f in s.latched_faults}, 8.0, code, after=t0)
         detail = next(f for f in s.latched_faults if f.code == code)
@@ -746,14 +938,11 @@ def test_measured_motion_that_contradicts_the_target(chain, evidence, name, faul
         c.up.speed["navigation"] = None
         c.clear()
         c.settle()
-    c.drive(NAVIGATION, (0.10, 0.0), seconds=0.4, name="after-clear", from_zero=name != "overspeed-right")
+    c.drive(NAVIGATION, (0.10, 0.0), seconds=0.4, name="after-clear")
     trace = c.finish()
     again = [m.measured_cpf for t, m in c.up.seen["/base/status"] if t > c.windows[-1]["start"] and m.measured_valid]
-    if name == "overspeed-right":
-        evidence.set(restart_after_a_turned_wheel_min_cpf=round(float(min(x[1] for x in again)), 1))
-        assert min(x[1] for x in again) >= -1 or "FLT-BASE-TRACK" in c.latched()
-    else:
-        assert max(x[1] for x in again) > 6
+    assert max(x[1] for x in again) > 6 and min(min(x) for x in again) > -1        # no reversal at the start
+    evidence.set(restart_after_the_fault_min_cpf=round(float(min(min(x) for x in again)), 1))
     onsets = [t for t, _ in events(c.motor, "FAULT_ACTIVATED")]
     assert len(onsets) == count
     trials = [stages(c, trace, onset, code, holds, limit) for onset in onsets]
@@ -763,7 +952,7 @@ def test_measured_motion_that_contradicts_the_target(chain, evidence, name, faul
         assert limit - CYCLE - 0.005 <= r["zero_executed"] <= limit + slack + 3 * CYCLE + LATENCY, r
     # The matrix names a limit for FLT-BASE-NOMOTION; that for FLT-BASE-TRACK is P-SAF-04 and is compared in the same way.
     report_stages(c, name, "SVO-MOB-014" if code == "FLT-BASE-NOMOTION" else "P-SAF-04 (no limit in SVO-MOB-014)", trials, limit + CYCLE,
-                  ("driver_detection", "zero_executed", "supervisor_latch", "latch_published"))
+                  ("evidence_complete", "driver_detected", "zero_executed", "supervisor_latch", "latch_published"))
 
 
 @pytest.mark.parametrize("case", ["never-authorized", "after-a-stop"])
@@ -778,7 +967,7 @@ def test_wheels_that_turn_without_a_command(chain, evidence, case):
     after, begins = 0.0, []
     for k in range(3):
         if not idle:
-            c.drive(NAVIGATION, (0.05, 0.0), 1.2 if k == 0 else 4.0, f"pushed-{k}", from_zero=True)
+            c.drive(NAVIGATION, (0.05, 0.0), 1.2 if k == 0 else 4.0, f"pushed-{k}")
             after = c.release(NAVIGATION)
         t, s = c.until(lambda s: "FLT-BASE-UNCMD" in {f.code for f in s.latched_faults}, 40.0, "FLT-BASE-UNCMD", after=after)
         text = next(f.reason for f in s.latched_faults if f.code == "FLT-BASE-UNCMD")
@@ -795,6 +984,10 @@ def test_wheels_that_turn_without_a_command(chain, evidence, case):
         c.clear()
         c.settle()
         after = time.time()
+    if idle:                                                                 # the first motion after 3,600 counts from outside
+        c.drive(NAVIGATION, (0.10, 0.0), 0.4, "authorized after the pushes")
+        again = [m.measured_cpf for t, m in c.up.seen["/base/status"] if t > c.windows[-1]["start"] and m.measured_valid]
+        assert min(min(x) for x in again) > -1
     trace = c.finish()
     pushed = [t for t, _ in events(c.motor, "FAULT_ACTIVATED")]
     onsets = pushed if idle else [next(x for x, cmd, y in trace if cmd == "m" and y == (0, 0) and x > t) for t in begins]
@@ -803,8 +996,8 @@ def test_wheels_that_turn_without_a_command(chain, evidence, case):
     for r in trials:
         assert 0.3 - CYCLE <= r["latch_published"] <= 0.3 + 4 * CYCLE + LATENCY, r
     if idle:
-        assert set(targets(trace)) == {(0, 0)}
-    report_stages(c, case, "SVO-MOB-014", trials, 0.3 + CYCLE, ("driver_detection", "supervisor_latch", "latch_published"))
+        assert set(targets(trace, 0.0, c.windows[-1]["start"])) == {(0, 0)}
+    report_stages(c, case, "SVO-MOB-014", trials, 0.3 + CYCLE, ("evidence_complete", "driver_detected", "supervisor_latch", "latch_published"))
 
 
 # ------------------------------------------------------------------------- stop, latches, serial faults

@@ -2,11 +2,13 @@
 
 Python imports this file at start-up when a test puts its directory on PYTHONPATH and names a control directory in
 E2_HOST_FAULTS; nothing in the workspace installs, imports or knows it. The driver's own files are unchanged.
-Both faults stand in for what the kernel or the scheduler can do and a PTY or the simulator cannot be made to do:
+The faults stand in for what the kernel or the scheduler can do and a PTY or the simulator cannot be made to do:
 
   short_write    JSON {"bytes": k}: the next complete non-zero `m` line written to a terminal is accepted only up to
                  k bytes; the rest of that line is refused with EAGAIN, as a full output queue does.
-  stall          while the file exists the ROS executor starts no callback; every other thread runs on.
+  stall          while the file exists the ROS executor starts no callback; every other thread runs on. The first callbacks
+                 it starts afterwards are recorded in their order, by timer function or topic.
+  lose_statuses  while the file exists every second BaseStatus is given to nobody, as when a reader's queue overflows.
 
 Every terminal write and each fault applied is recorded in host-<pid>.jsonl with its wall time."""
 
@@ -48,7 +50,17 @@ def _install(control: Path) -> None:
 
     from rclpy.executors import Executor, SingleThreadedExecutor
     owner = SingleThreadedExecutor if "spin_once" in vars(SingleThreadedExecutor) else Executor
-    spin_once = owner.spin_once
+    spin_once, ready, watched = owner.spin_once, Executor.wait_for_ready_callbacks, [0]
+
+    def started(self, *args, **kwargs):
+        found = ready(self, *args, **kwargs)
+        if watched[0]:
+            watched[0] -= 1
+            entity = found[1]
+            name = getattr(entity, "topic_name", None) or getattr(entity, "srv_name", None)
+            note(started=name or getattr(getattr(entity, "callback", None), "__name__", type(entity).__name__))
+        return found
+    Executor.wait_for_ready_callbacks = started
 
     def stalled(self, timeout_sec=None):
         if (control / "stall").exists():
@@ -56,8 +68,21 @@ def _install(control: Path) -> None:
             while (control / "stall").exists():
                 time.sleep(0.002)
             note(fault="stall", since=t)
+            watched[0] = 40
         return spin_once(self, timeout_sec=timeout_sec)
     owner.spin_once = stalled
+
+    from rclpy.publisher import Publisher
+    publish, count = Publisher.publish, [0]
+
+    def lossy(self, msg):
+        if type(msg).__name__ == "BaseStatus" and (control / "lose_statuses").exists():
+            count[0] += 1
+            if count[0] % 2:
+                note(fault="lose_statuses", sequence=msg.status_sequence, instance=msg.instance_id)
+                return None
+        return publish(self, msg)
+    Publisher.publish = lossy
 
 
 if os.environ.get("E2_HOST_FAULTS"):
