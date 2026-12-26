@@ -76,7 +76,7 @@ This guide takes you from zero installed software to (1) building and running th
 
 | Component | Role | Software that touches it |
 |---|---|---|
-| **Jetson Orin Nano** | Primary compute | Nav2, SLAM/AMCL, EKF, `base_bridge`, RPLidar driver, OAK-D detector, mission BT (`jetson.launch.py`) |
+| **Jetson Orin Nano** | Primary compute | Nav2, SLAM/AMCL, EKF, RPLidar driver, OAK-D detector, mission BT (`jetson.launch.py`) |
 | **Raspberry Pi 5** | Secondary compute | Thermal, audio classifier, state fusion, SQLite logger, report server (`pi.launch.py`). NoIR: legacy opt-in only; speaker: excluded from V2 (HF-16, HF-17) |
 | **Arduino Nano** (ATmega328) | Motor PID @ 30 Hz, encoders, battery ADC | ROSArduinoBridge firmware, serial 57600 baud to Jetson |
 | **RPLidar A1** | 2D lidar for SLAM/Nav | `rplidar_ros` (USB serial, 115200) |
@@ -397,19 +397,19 @@ tree) works too, and is shorter to type.
 `lifecycle_manager_navigation: Managed nodes are active`, and
 `ros2 topic echo /map --once --field info` (second shell) returns the map metadata.
 
-> The Verify topics/services below, and the 22-test acceptance suite, do not check Nav2's
+> The Verify topics/services below, and the acceptance suite, do not check Nav2's
 > lifecycle state — they still pass without a map. So a map-less rung 14 doesn't block the rest
 > of Part 1; it just means navigation itself is inactive while you think it's running.
 
 **Verify** (in a second shell — `docker exec -it billiebot-dev bash`, then `cd /ws && source install/setup.bash`):
 
 ```bash
-container$ ros2 topic list | grep -E "billie|dog|audio|scan|odom"
+container$ ros2 topic list | grep -E "billie|dog|audio|scan"
 container$ ros2 topic echo /billie/state --once
-container$ ros2 service list | grep -E "e_stop|set_mode"
+container$ ros2 service list | grep -E "set_mode"
 ```
 
-You should see `/billie/state`, `/dog/detections_3d`, `/audio/events`, `/scan`, `/odom`, and the `/e_stop` and `/set_mode` services. For the full 22-test acceptance suite, see [Part 3](#part-3--build-first-run--verification).
+You should see `/billie/state`, `/dog/detections_3d`, `/audio/events`, `/scan`, and the `/set_mode` service. There is no base driver in this stack since INC-3, so no `/odom`, `/joint_states`, `/battery_state` or `/e_stop`. For the acceptance suite, see [Part 3](#part-3--build-first-run--verification).
 
 ## 1.7 Visualization from the Mac
 
@@ -710,10 +710,10 @@ Plug in the Arduino, RPLidar, and OAK-D (OAK-D on a **USB 3** port with the supp
 
 ```bash
 jetson$ ros2 run billiebot_bringup check_devices.sh
-# expect [PASS] for the RPLidar, the Arduino, dialout membership, and the OAK-D
+# expect [PASS] for the RPLidar, dialout membership, and the OAK-D; [SKIP] for the two Nanos
 ```
 
-`check_devices.sh` reads the expected serial paths out of the configs themselves — `billiebot_bringup/config/lidar.yaml` and `billiebot_base/config/base_driver.yaml` — so it always checks exactly what the launch files will open. To see the raw enumeration:
+`check_devices.sh` reads the expected lidar path out of `billiebot_bringup/config/lidar.yaml`, so it checks exactly what the launch file will open. It does not check the Motor Nano or the Sensor Nano: their drivers get the port from a deployment profile, and none is established yet (INC-6, #97). To see the raw enumeration:
 
 ```bash
 jetson$ ls -l /dev/serial/by-id/
@@ -722,7 +722,7 @@ jetson$ ls -l /dev/serial/by-id/
 #   usb-1a86_USB_Serial-if00-port0                                          ← Arduino Nano
 ```
 
-With all four checks passing, the devices are set up. **Next** (historical): `VERIFICATION.md` rung 01 — historical reference: [`VERIFICATION.md`](https://github.com/sean-mackenzie/billie-bot-claude/blob/30073c499be9de9e97968353f82c0afc49ae8648/docs/md/VERIFICATION.md), originally located at `docs/md/VERIFICATION.md`, at repository commit `30073c4` — walked through the first real (non-mock) lidar bringup and the plug-order regression test that proves this setup is order-independent.
+With these checks passing, the lidar and the OAK-D are set up. **Next** (historical): `VERIFICATION.md` rung 01 — historical reference: [`VERIFICATION.md`](https://github.com/sean-mackenzie/billie-bot-claude/blob/30073c499be9de9e97968353f82c0afc49ae8648/docs/md/VERIFICATION.md), originally located at `docs/md/VERIFICATION.md`, at repository commit `30073c4` — walked through the first real (non-mock) lidar bringup and the plug-order regression test that proves this setup is order-independent.
 
 > **On USB enumeration:** both serial devices are addressed by their `/dev/serial/by-id/` paths, so plug-in order and `ttyUSBn` numbering do not matter — swap the cables or reboot and both still come up (GAP-20). These symlinks are created automatically by systemd-udev's stock `60-serial.rules`; no rule of ours is involved. The one residual limitation: a by-id name is built from the USB vendor/product strings plus the serial number, and neither adapter contributes a unique one — the CP2102 reports Silicon Labs' factory-default serial `0001`, and the CH340 reports no serial at all. Each name is unique on this robot because there is exactly one of each chip. Add a *second* CP2102 or CH340 adapter and the names collide; the fix that day is `/dev/serial/by-path/`, which keys off the physical USB port position and is equally stock.
 
@@ -901,7 +901,7 @@ export MAP="$(ros2 pkg prefix billiebot_navigation)/share/billiebot_navigation/m
 | Rung | Command (`ros2 launch billiebot_bringup …`) | Adds |
 |---|---|---|
 | 01 | `01_lidar.launch.py mock:=true` | RPLidar driver |
-| 02 | `02_base.launch.py mock:=true` | base bridge + robot_state_publisher |
+| 02 | `02_base.launch.py mock:=true` | robot_state_publisher (no base driver since INC-3, see `billiebot_base/README.md`) |
 | 03 | `03_ekf.launch.py mock:=true` | robot_localization EKF |
 | 04 | `04_slam.launch.py mock:=true` | slam_toolbox (mapping) |
 | 05 | `05_amcl.launch.py mock:=true map:="$MAP"` | AMCL (saved-map localization) |
@@ -912,7 +912,7 @@ export MAP="$(ros2 pkg prefix billiebot_navigation)/share/billiebot_navigation/m
 | 13 | `13_mission.launch.py mock:=true` | BT mission controller + action servers |
 | 14 | `14_full_bringup.launch.py mock:=true map:="$MAP"` | everything |
 
-**3. Run the acceptance suite** (22 tests; needs rung 14 running in another shell):
+**3. Run the acceptance suite** (18 checks since INC-3; needs rung 14 running in another shell):
 
 ```bash
 # Terminal 1:
@@ -978,7 +978,7 @@ No `requirements.txt` or dependency lockfile exists in the repo; this appendix i
 
 | Package | Needed on | Used by |
 |---|---|---|
-| `pyserial` | Mac, Jetson | `billiebot_base/base_bridge.py` (the only pip dep declared in a package.xml) |
+| `pyserial` | Mac, Jetson | the manual serial checks in this guide; no package uses it since INC-3 |
 | **`numpy==1.26.4`** | all | audio + perception. **Pinned:** the `tflite-runtime` and `depthai` wheels are compiled against the NumPy **1.x** ABI; NumPy 2.x breaks them at import (see [Appendix C](#appendix-c--troubleshooting)) |
 | `sounddevice` | Mac, Pi | `audio_classifier` mic streaming |
 | `tflite-runtime` (fallback: `tensorflow`) | Mac, Pi | YAMNet inference |

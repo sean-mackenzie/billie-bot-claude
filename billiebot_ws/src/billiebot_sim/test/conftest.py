@@ -7,7 +7,6 @@ from the simulator. Every scenario here is synthetic.
 
 from __future__ import annotations
 
-import importlib.util
 import os
 from pathlib import Path
 
@@ -72,13 +71,3 @@ def repo_root() -> Path:
         if (p / "firmware" / "sensor_nano" / "sensor_nano.ino").is_file():
             return p
     pytest.fail("repository root not found (set BILLIEBOT_CONFIG_ROOT); these tests are never skipped")
-
-
-def historical_parser():
-    """The existing pure-Python Sensor Nano parser, loaded from its source file as an independent
-    consumer for cross-checks. Test-only: billiebot_sim does not depend on billiebot_sensor_tests."""
-    path = (repo_root() / "billiebot_ws/src/billiebot_sensor_tests/billiebot_sensor_tests/sensor_nano/protocol.py")
-    spec = importlib.util.spec_from_file_location("historical_sensor_nano_protocol", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod

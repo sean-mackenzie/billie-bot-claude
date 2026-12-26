@@ -105,21 +105,6 @@ def test_magnetometer_wire_values_are_microtesla_not_tesla():
     assert 25.0 <= magnitude <= 65.0
 
 
-def test_bridge_converts_magnetometer_microtesla_to_tesla():
-    # Guards the conversion against being "fixed" to match documentation that used to claim
-    # the wire was already tesla. sensor_msgs/MagneticField is specified in tesla; the
-    # firmware sends microtesla because tesla would need eight decimals of fixed-point text
-    # to preserve the chip's 0.0625 uT quantum.
-    pytest.importorskip('rclpy')
-    from billiebot_sensor_tests.sensor_nano import sensor_nano_bridge
-
-    assert sensor_nano_bridge._MICROTESLA_TO_TESLA == 1e-6
-
-    record = parse_line(magnetometer_line(4, 400, (20.5, -5.25, 40.125)))
-    tesla = tuple(v * sensor_nano_bridge._MICROTESLA_TO_TESLA for v in record.magnetic_field)
-    assert tesla == pytest.approx((2.05e-5, -5.25e-6, 4.0125e-5))
-
-
 def test_status_record_parses_health_counters():
     line = status_line(5, 500, bno_ok=1, bmp_ok=0, fusion_mode=12, i2c_errors=7,
                        imu_read_errors=2, bmp_errors=9, reinits=1, imu_records_dropped=4)
@@ -211,13 +196,16 @@ def test_assembler_holds_a_trailing_partial_line():
     assert assembler.feed((lines[1][10:] + '\n').encode('ascii')) == [lines[1]]
 
 
-def test_assembler_discards_a_buffer_that_never_terminates():
+def test_assembler_discards_an_overlong_line_through_its_line_feed():
+    """INC-3 (INC3-P02): the historical assembler took whatever followed the discarded buffer for a new
+    line, so the tail of a corrupted line could pass as a record. The tail is now discarded with it."""
     assembler = SerialLineAssembler(max_line_length=64)
     assert assembler.feed(b'x' * 200) == []
     assert assembler.overlong_discards == 1
-    # Resynchronises on the next complete line rather than staying wedged.
-    line = imu_line(1, 100)
-    assert assembler.feed((line + '\n').encode('ascii')) == [line]
+    tail, following = battery_line(1, 100, 500.0), battery_line(2, 200, 501.0)
+    assert assembler.feed((tail + '\n').encode('ascii')) == []
+    assert assembler.feed((following + '\n').encode('ascii')) == [following]
+    assert assembler.overlong_discards == 1
 
 
 def test_assembler_tolerates_non_ascii_noise_without_raising():

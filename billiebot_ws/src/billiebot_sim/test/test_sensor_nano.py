@@ -1,7 +1,7 @@
 """E1: Sensor Nano protocol, schedule and fault conformance (SW §12.4; firmware/sensor_nano/sensor_nano.ino).
 
-Every emitted line is parsed by the historical pure-Python parser in billiebot_sensor_tests, loaded
-from its source file as an independent consumer (no production dependency). Expected values are
+Every emitted line is decoded by reference_decoder.py, a test-only decoder that shares no code with the
+emitter under test or with the production decoder of billiebot_base. Expected values are
 derived from the firmware source: periods 20/100/200/500/1000 ms; one shared uint32 sequence;
 uint32 micros() time stamps; the S record formed at the end of setup() with seq 0.
 Synthetic configuration used here: setup() lasts 900 ms, loop() passes every 250 us.
@@ -9,12 +9,11 @@ Synthetic configuration used here: setup() lasts 900 ms, loop() passes every 250
 
 import pytest
 
-from conftest import historical_parser
+from reference_decoder import decode as parse, reference_crc
 
 from billiebot_sim.sensor_nano.device import SensorNanoDevice
 from billiebot_sim.sensor_nano.framing import CRC_CHECK_VALUE, crc16_ccitt_false, frame
 
-P = historical_parser()
 BOOT_MS = 100
 SETUP_US = 900_000
 APP0 = BOOT_MS * 1000  # simulation time at which setup() starts
@@ -30,45 +29,14 @@ def lines_until(d, t_us):
     return d.read()
 
 
-def parse(raw: bytes):
-    asm = P.SerialLineAssembler()
-    stats = P.StreamStats()
-    recs, errors = [], []
-    for line in asm.feed(raw):
-        try:
-            r = P.parse_line(line)
-        except P.CrcError:
-            stats.note_crc_error()
-            errors.append(("crc", line))
-            continue
-        except P.MalformedRecordError:
-            stats.note_malformed()
-            errors.append(("malformed", line))
-            continue
-        stats.note_record(r)
-        recs.append((line[0], r))
-    return recs, errors, stats
-
-
-def _reference_crc(data: bytes) -> int:
-    # independent bit-serial CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection, no xorout
-    reg = 0xFFFF
-    for byte in data:
-        for i in range(7, -1, -1):
-            bit = (byte >> i) & 1
-            top = (reg >> 15) & 1
-            reg = ((reg << 1) & 0xFFFF) ^ (0x1021 if top ^ bit else 0)
-    return reg
-
-
 @pytest.mark.parametrize("data", [b"123456789", b"", b"A", b"S,0,900000,1,1,12,0,0,0,0,0", bytes(range(256))])
 def test_crc16_ccitt_false_vectors(data):
-    assert crc16_ccitt_false(data) == _reference_crc(data) == P.crc16_ccitt_false(data)
+    assert crc16_ccitt_false(data) == reference_crc(data)
 
 
 def test_crc_check_value_is_0x29b1():
     assert CRC_CHECK_VALUE == 0x29B1 == crc16_ccitt_false(b"123456789")
-    assert frame("X,1") == b"X,1*%04X\n" % _reference_crc(b"X,1")
+    assert frame("X,1") == b"X,1*%04X\n" % reference_crc(b"X,1")
 
 
 def test_boot_silence_then_startup_status_record_with_seq_zero():

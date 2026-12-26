@@ -33,9 +33,9 @@ from billiebot_sensor_tests.common.launch_helpers import (
     record_bag_action,
 )
 from billiebot_sensor_tests.sensor_nano.launch_common import (
+    acquisition_retired_action,
     declare_sensor_nano_args,
     ground_truth_marker_action,
-    sensor_nano_bridge_action,
 )
 
 _TOPICS = {
@@ -84,6 +84,7 @@ def generate_launch_description():
 
     actions = declare_common_bench_args(default_duration_sec='120')
     actions += declare_sensor_nano_args()
+    actions.append(acquisition_retired_action())
     actions += [
         DeclareLaunchArgument(
             'ekf_config_file', default_value=ekf_config,
@@ -106,7 +107,6 @@ def generate_launch_description():
         preflight_context_args=('sensor_port',),
     ))
 
-    actions.append(sensor_nano_bridge_action())
     actions.append(OpaqueFunction(function=_static_transform_action))
 
     actions.append(Node(

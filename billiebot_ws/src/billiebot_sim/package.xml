@@ -9,12 +9,17 @@
     device simulators with fault injection, Linux pseudoterminal transport for E2, deterministic
     scenario and fault control, and the synthetic-observation boundary. It reproduces the documented
     firmware behaviour only; it says nothing about motors, sensors or physical serial timing.
-    Pure Python (standard library and PyYAML); no ROS dependency at run time.
+    The device simulators are pure Python (standard library, PyYAML and billiebot_common's endpoint
+    validation) and need no ROS at run time. The package also holds mock_scan, the synthetic /scan
+    publisher of the legacy mock launches (a ROS node, moved here from billiebot_base in INC-3).
   </description>
   <maintainer email="billie@todo.todo">billie</maintainer>
   <license>MIT</license>
 
   <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>rclpy</exec_depend>  <!-- mock_scan only -->
+  <exec_depend>sensor_msgs</exec_depend>  <!-- mock_scan only -->
+  <exec_depend>billiebot_common</exec_depend>  <!-- serial_endpoint: endpoint validation shared with the drivers -->
 
   <test_depend>python3-pytest</test_depend>
 

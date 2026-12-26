@@ -44,7 +44,8 @@ def _sensor_nano_commands(context: dict) -> list:
     Deliberately separates three different failures that all look like "it didn't work":
     a missing host utility, a device that never enumerated, and a port that enumerated but
     cannot be opened (permissions, or another process holding it). Each command below prints
-    the remedy for its own case, because the operator reads this output at the bench.
+    the remedy for its own case, because the operator reads this output at the bench. Nothing here
+    opens the port: that would reset the Nano, and sensor_nano_driver is its only owner.
     """
     port = context.get('sensor_port', '')
     commands = [
@@ -56,8 +57,6 @@ def _sensor_nano_commands(context: dict) -> list:
                          'echo "no /dev/serial/by-path entries"'],
         ['bash', '-lc', 'ls -l /dev/serial/by-id/ 2>/dev/null || '
                          'echo "no /dev/serial/by-id entries"'],
-        ['python3', '-c',
-         'import serial; print("pyserial", serial.__version__)'],
         ['id'],
     ]
     if port:
@@ -73,32 +72,12 @@ def _sensor_nano_commands(context: dict) -> list:
             ['bash', '-lc',
              f'command -v lsof >/dev/null && lsof "$(readlink -f "{port}" 2>/dev/null)" || '
              f'echo "lsof unavailable or port not held by another process"'],
-            # Opens the port read-only and reports whether the Nano is actually talking.
-            # This is the one check that distinguishes "device present" from "device
-            # streaming", which is what the bench actually depends on.
-            ['python3', '-c',
-             'import sys, serial\n'
-             f'port = {port!r}\n'
-             'try:\n'
-             '    s = serial.Serial(port, 115200, timeout=1)\n'
-             'except Exception as exc:\n'
-             '    print(f"could not open {port}: {exc}"); sys.exit(1)\n'
-             'import time\n'
-             'time.sleep(2.5)  # Nano auto-reset on DTR\n'
-             's.reset_input_buffer()\n'
-             'lines = [s.readline().decode(errors="replace").strip() for _ in range(20)]\n'
-             's.close()\n'
-             'lines = [ln for ln in lines if ln]\n'
-             'print("\\n".join(lines[:10]) or "port opened but no data received")\n'
-             'types = {ln[0] for ln in lines if ln}\n'
-             'print("record types seen:", sorted(types))\n'
-             'print("status record seen:", "S" in types)\n'],
         ]
     else:
         commands.append(
             ['bash', '-lc',
              'echo "no sensor_port supplied to the launch: pass sensor_port:=... so preflight '
-             'can verify the device opens and streams"']
+             'can check that the device is present and accessible"']
         )
     return commands
 

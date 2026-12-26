@@ -13,8 +13,7 @@ of that.
 
 import numpy as np
 
-#: Named world-frame conventions accepted by apply_orientation_convention() and by
-#: sensor_nano_bridge's `orientation_frame_convention` parameter.
+#: Named world-frame conventions accepted by apply_orientation_convention().
 ORIENTATION_CONVENTIONS = ('bno055_native', 'nwu_to_enu')
 
 #: Rotation taking NWU world axes to ENU world axes: +90 degrees about Z.

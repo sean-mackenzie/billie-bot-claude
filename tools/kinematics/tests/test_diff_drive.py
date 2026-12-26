@@ -1,5 +1,5 @@
-"""Tests for the isolated diff-drive utilities (T09). Hand-checked reference values; the
-source-drift tests tie the utilities to the actual host and firmware code without importing them."""
+"""Tests of the offline diff-drive table (T09), which runs on the production arithmetic (INC-3).
+Hand-checked reference values; source-drift tests tie the constants to the firmware and the registry."""
 
 from __future__ import annotations
 
@@ -98,13 +98,22 @@ def test_production_worst_wheel_vs_motor_capability() -> None:
 
 
 # --------------------------------------------------- drift guards against the real sources
-def test_host_formula_matches_base_bridge_source() -> None:
-    src = (REPO / "billiebot_ws/src/billiebot_base/billiebot_base/base_bridge.py").read_text()
-    assert "self.target_left_rad_s = (v - 0.5 * self.wheel_separation * w) / self.wheel_radius" in src
-    assert "self.target_right_rad_s = (v + 0.5 * self.wheel_separation * w) / self.wheel_radius" in src
-    assert "ticks_per_sec = (rad_s / (2.0 * math.pi)) * self.encoder_ticks_per_rev" in src
-    assert "ticks_per_loop = ticks_per_sec / self.pid_rate_hz" in src
-    assert "return int(round(sign * ticks_per_loop))" in src
+def test_the_table_uses_the_production_implementation() -> None:
+    """One runtime implementation: the names are the production objects, not copies."""
+    from billiebot_base import diff_drive as production
+    assert Path(production.__file__) == REPO / "billiebot_ws/src/billiebot_base/billiebot_base/diff_drive.py"
+    for name in ("wheel_speeds", "body_twist", "max_wheel_speed", "scale_to_limits", "max_pure_rotation_rate",
+                 "firmware_frame_period_ms"):
+        assert getattr(dd, name) is getattr(production, name)
+
+
+@pytest.mark.parametrize("v", [0.05, 0.15, 0.2, 0.25, 0.449, 0.455])
+def test_historical_host_conversion_ran_one_percent_fast(v) -> None:
+    """base_bridge divided by 30.0 Hz where the firmware frame is 1/0.033 s: 33/33.33 of the right period.
+    Written out here independently of both functions."""
+    historical = v / (2 * math.pi * R) * CPR / 30.0
+    assert dd.host_counts_per_loop(v, R, CPR, 30.0) == round(historical)
+    assert historical / dd.counts_per_loop_exact(v, R, CPR, FW) == pytest.approx(1.0 / (30 * 0.033))
 
 
 def test_firmware_timing_matches_revb_source() -> None:
@@ -114,10 +123,16 @@ def test_firmware_timing_matches_revb_source() -> None:
     assert dd.firmware_frame_period_ms(rate) == 33
 
 
-def test_host_parameters_match_base_driver_yaml() -> None:
+def test_parameters_match_their_owners() -> None:
+    """r and b: the protected copies in base_driver.yaml; N: its one nominal owner, the registry."""
     import yaml
-    p = yaml.safe_load((REPO / "billiebot_ws/src/billiebot_base/config/base_driver.yaml").read_text())["base_bridge"]["ros__parameters"]
-    assert (p["wheel_separation"], p["wheel_radius"], p["encoder_ticks_per_rev"], p["pid_rate_hz"]) == (B, R, CPR, 30.0)
+    src = REPO / "billiebot_ws/src"
+    p = yaml.safe_load((src / "billiebot_base/config/base_driver.yaml").read_text())["base_bridge"]["ros__parameters"]
+    assert (p["wheel_separation"], p["wheel_radius"]) == (B, R)
+    assert "encoder_ticks_per_rev" not in p and "pid_rate_hz" not in p
+    registry = yaml.safe_load((src / "billiebot_common/config/parameter_registry.yaml").read_text())
+    n = registry["parameters"]["drive.encoder_counts_per_wheel_rev"]["nominal"]
+    assert n["owner"] == "registry" and n["value"] == CPR
 
 
 def test_report_renders() -> None:

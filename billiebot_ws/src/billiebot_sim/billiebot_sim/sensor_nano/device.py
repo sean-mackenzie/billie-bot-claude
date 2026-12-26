@@ -22,6 +22,9 @@ Faults (SW §31.4):
                           producible by the committed firmware's arithmetic beyond 1023 - a host input test
   frozen_value            records (default all of I, M, B, P): measurement values hold their value at
                           activation while sequence numbers and time stamps keep advancing
+  wrong_role              the port is a Motor Nano: it resets and then sends nothing (RevB only answers
+                          requests, and this port's host sends none), at 57600 baud. A persistent device
+                          substitution, like the Motor Nano's fault of the same name: it accepts no clear
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ import random
 from typing import Any
 
 from ..device import SimDevice
+from ..motor_nano.firmware import BAUDRATE as MOTOR_BAUD
 from .firmware import BAUD, SensorNanoFirmware
 from .framing import dtostrf, frame
 from .sources import SyntheticSources
@@ -91,13 +95,14 @@ class SensorNanoDevice(SimDevice):
         "crc_self_check_failure": set(),
         "adc_out_of_range": {"value"},
         "frozen_value": {"records"},
+        "wrong_role": set(),
     }
     one_shot = frozenset({"reset"})
     fault_triggers = ("at_us", "at_record")
     # State faults are only queried, never applied: a count could not clear them. reinit_pause ends by
     # re-initialization (recovers: true) or after a duration.
     fault_clears = {"rate_change": ("duration_us",), "crc_self_check_failure": ("duration_us",),
-                    "frozen_value": ("duration_us",), "reinit_pause": ("duration_us",)}
+                    "frozen_value": ("duration_us",), "reinit_pause": ("duration_us",), "wrong_role": ()}
 
     def __init__(self, config: dict[str, Any] | None = None, faults: list[dict[str, Any]] | None = None,
                  seed: int = 0):
@@ -113,7 +118,12 @@ class SensorNanoDevice(SimDevice):
         self.fw.crc_self_check_ok = lambda: self.faults.active("crc_self_check_failure") is None
         self.records_formed = 0
         self._nominal_periods = dict(self.fw.periods)
+        self.impostor = False
         self.power_on()
+
+    @property
+    def effective_baud(self) -> int:
+        return MOTOR_BAUD if self.impostor else BAUD
 
     def _counters(self) -> dict[str, int]:
         return {"records": self.records_formed}
@@ -145,6 +155,11 @@ class SensorNanoDevice(SimDevice):
                 self.boot_silent_us = int(spec.params["boot_silent_ms"]) * 1000
             self.reset("fault")
             self.boot_silent_us = saved
+        if not self.impostor and self.faults.active("wrong_role") is not None:
+            self.impostor = True
+            self.log.add("WRONG_ROLE", note="this port now carries a Motor Nano (57600 baud, silent unless asked)")
+            self.reset("wrong_role_device")
+            self._check_baud()
         periods = dict(self._nominal_periods)
         rc = self.faults.active("rate_change")
         if rc is not None:
@@ -155,10 +170,14 @@ class SensorNanoDevice(SimDevice):
 
     # ----------------------------------------------------------------------------- device hooks
     def _on_app_start(self) -> None:
+        if self.impostor:
+            return
         for fw_t, kind, data in self.fw.power_on():
             self._record(kind, data, self.app_start_us + fw_t)
 
     def _run_ms(self, t_us: int) -> None:
+        if self.impostor:
+            return
         for fw_t, kind, data in self.fw.run_until(t_us - self.app_start_us):
             self._record(kind, data, self.app_start_us + fw_t)
 

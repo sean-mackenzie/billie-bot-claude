@@ -10,10 +10,10 @@ Integration tests of BillieBot.
 
 ## E2 mocked-integration tier
 
-E2 runs the device simulators of `billiebot_sim` on Linux PTYs and real ROS processes (for now:
-`host_monitor` publishing IF-ROS-26) in an isolated environment. Every result is labelled
+E2 runs the device simulators of `billiebot_sim` on Linux PTYs and real ROS processes (`host_monitor`
+publishing IF-ROS-26, and the installed `motor_nano_driver` and `sensor_nano_driver`) in an isolated environment. Every result is labelled
 environment **E2** and data source **MOCK**; none establishes physical behaviour, serial timing on
-the targets, or anything about a production driver (drivers are INC-3).
+the targets, installed firmware or a wheel's real direction.
 
 The harness (`billiebot_tests.e2_harness`) provides:
 
@@ -33,6 +33,14 @@ The harness (`billiebot_tests.e2_harness`) provides:
   (SIGINT for `ros2 launch`) then SIGKILL; deadlines; cleanup whether the test passed or failed;
 - `simulators`: simulators started in fresh directories, endpoints validated fail-closed
   (`billiebot_sim.isolation`), a termios client that opens only a validated endpoint;
+- `drivers`: starts an installed driver through its launch file; publishes leases and authorized commands as
+  a supervisor and an arbiter would; and checks every `m` line the simulator executed against what was
+  published, independently of the driver's own logic. `qualified_inputs` generates run-local synthetic
+  resolver inputs (calibration, firmware record, qualification record, safety timing and envelopes) for the
+  positive cases. They carry the direction evidence the driver needs and authorize no operational mode;
+- `drivers.HostFaults` with `e2/host_faults/sitecustomize.py`: a write that the host accepts only in part, and an executor
+  that starts no callback while other threads run. Neither can be produced by a PTY or the simulators. They are
+  imposed on an installed driver from outside, through its environment; no production file has a hook for them;
 - `ros`: a unique ROS domain per test (60-99, locked), `ROS_LOCALHOST_ONLY=1`, HOME and ROS logs in
   the run directory, an in-process probe on the same domain; IF-ROS-26 probes subscribe with
   `IF_ROS_26_SUBSCRIBER` (OD-INC2-01);

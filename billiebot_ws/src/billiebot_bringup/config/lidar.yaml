@@ -1,7 +1,6 @@
 # RPLidar A1 driver parameters (rung 01).
 #
-# serial_port uses the stable /dev/serial/by-id/ symlink, matching the convention in
-# billiebot_base/config/base_driver.yaml. Plain ttyUSBn indices are assigned in plug-in
+# serial_port uses the stable /dev/serial/by-id/ symlink. Plain ttyUSBn indices are assigned in plug-in
 # order and swap between the lidar and the Arduino (GAP-20). No custom udev rule is
 # needed -- systemd-udev's stock 60-serial.rules creates this symlink.
 #

@@ -19,7 +19,7 @@ measurement, a calibration or a qualification. Every output it produces carries 
 | `device.py`, `clock.py` | Shared device lifecycle on a controllable simulation clock (E1) |
 | `faults.py`, `events.py`, `scenario.py` | Fault scheduling, event history, scenario definition and identity |
 | `transport/pty.py`, `serve.py` | Linux PTY transport and the `device_simulator` process (E2) |
-| `isolation.py` | Fail-closed validation of simulator endpoints |
+| `isolation.py` | Fail-closed validation of simulator endpoints (the implementation is `billiebot_common.serial_endpoint`, shared with the drivers) |
 | `observation.py` | Boundary for later synthetic observation sources (minimal) |
 
 ## Behaviour reproduced, and what is not
@@ -64,12 +64,14 @@ clears that a fault supports; anything else is refused when the scenario loads, 
 `duration_us`. `wrong_role` is a persistent device substitution (another device answers on the
 port) and has no clear. Fault time is the simulation clock, also for records stamped ahead of it.
 A reset fault's boot duration is the one of the specification applied at that reset. Random choices (which byte to corrupt)
-use the scenario seed only, so a scenario replays identically.
+use the scenario seed only, so a scenario replays identically. `no_reply` can be limited to one command text
+(`params: {request: "m 0 0"}`). Every Motor Nano reply event names the command that caused it (`command`, `request`): the
+simulator's record, which is not on the wire.
 
 | Device | Faults |
 |---|---|
 | Motor Nano | `no_reply`, `late_reply`, `corrupted_reply`, `torn_encoder_count`, `reset`, `wrong_role`, `reversed_feedback_sign` |
-| Sensor Nano | `crc_error`, `sequence_gap`, `reset`, `reinit_pause`, `imu_read_failure`, `rate_change`, `crc_self_check_failure`, `adc_out_of_range`, `frozen_value` |
+| Sensor Nano | `crc_error`, `sequence_gap`, `reset`, `reinit_pause`, `imu_read_failure`, `rate_change`, `crc_self_check_failure`, `adc_out_of_range`, `frozen_value`, `wrong_role` |
 
 A **transport loss** (`sequence_gap`, `crc_error`) consumes a sequence number; a **firmware sample
 failure** (`imu_read_failure`, `reinit_pause`) does not, so the host sees a rate deficit and no gap.

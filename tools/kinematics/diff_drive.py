@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Differential-drive kinematics and counts-per-loop arithmetic (EBR corrective action T09).
+"""Differential-drive reconciliation table: a thin adapter over the production arithmetic (EBR T09, INC-3).
 
-Isolated analysis utilities only (EBR-00 Finding #10, Option C, groundwork):
-  * not imported by any ROS node or the firmware;
-  * no motion limit is applied anywhere by this module;
-  * it changes no operational limit.
-They reproduce the existing host conversion (base_bridge.py) and firmware timing
-(ROSArduinoBridge.ino), so limits that depend on parameters can be checked against the
-approved geometry (b = 0.310 m) instead of the superseded 0.298 m.
+The kinematics, limits and counts-per-frame conversion are those of
+billiebot_ws/src/billiebot_base/billiebot_base/diff_drive.py, the one runtime implementation (issue #72).
+This file adds only what the analysis needs and the driver does not have: the historical host conversion
+of the retired base_bridge.py, kept for comparison, and the table.
 
 Conventions: v [m/s] forward, w [rad/s] counter-clockwise, b = wheel separation [m],
 r = wheel radius [m], cpr = encoder counts per wheel revolution, cpl = encoder counts per
@@ -20,67 +17,29 @@ from __future__ import annotations
 
 import argparse
 import math
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 
-
-# ---------------------------------------------------------------------------- kinematics
-def wheel_speeds(v: float, w: float, b: float) -> tuple[float, float]:
-    """Inverse kinematics -> (left, right) wheel rim speeds [m/s] (as base_bridge.cmd_callback)."""
-    return v - 0.5 * b * w, v + 0.5 * b * w
-
-
-def body_twist(v_left: float, v_right: float, b: float) -> tuple[float, float]:
-    """Forward kinematics -> (v, w)."""
-    return 0.5 * (v_left + v_right), (v_right - v_left) / b
-
-
-def max_wheel_speed(v: float, w: float, b: float) -> float:
-    """Worst-wheel rim speed |v| + |w| b/2."""
-    return abs(v) + 0.5 * b * abs(w)
-
-
-def scale_to_limits(v: float, w: float, b: float, wheel_max: float, v_max: float, w_max: float) -> tuple[float, float, float]:
-    """Proposed Rev2 Q-30 rule (NOT implemented operationally): clamp |v| <= v_max and |w| <= w_max,
-    then, if the worst wheel exceeds wheel_max, scale v and w together (preserving curvature).
-    Returns (v, w, scale) where scale is the factor applied to the original command (1.0 = unchanged)."""
-    for name, val in (("b", b), ("wheel_max", wheel_max), ("v_max", v_max), ("w_max", w_max)):
-        if not val > 0:
-            raise ValueError(f"{name} must be > 0")
-    s = 1.0
-    if abs(v) > v_max:
-        s = min(s, v_max / abs(v))
-    if abs(w) > w_max:
-        s = min(s, w_max / abs(w))
-    worst = max_wheel_speed(v * s, w * s, b)
-    if worst > wheel_max:
-        s *= wheel_max / worst
-    return v * s, w * s, s
-
-
-def max_pure_rotation_rate(b: float, wheel_max: float) -> float:
-    """Largest |w| for an in-place turn with both wheels <= wheel_max."""
-    return 2.0 * wheel_max / b
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "billiebot_ws/src/billiebot_base"))
+from billiebot_base import diff_drive as production  # noqa: E402
+from billiebot_base.diff_drive import (  # noqa: E402,F401 - part of this module's interface
+    body_twist, firmware_frame_period_ms, max_pure_rotation_rate, max_wheel_speed, scale_to_limits, wheel_speeds)
 
 
 # ------------------------------------------------------------------------ timing / counts
-def firmware_frame_period_ms(pid_rate_hz: int) -> int:
-    """ROSArduinoBridge: `const int PID_INTERVAL = 1000 / PID_RATE;` (integer division), and
-    `nextPID += PID_INTERVAL`. So the mean PID frame period is exactly PID_INTERVAL ms."""
-    return 1000 // pid_rate_hz
-
-
 def firmware_frame_rate_hz(pid_rate_hz: int) -> float:
     return 1000.0 / firmware_frame_period_ms(pid_rate_hz)
 
 
 def counts_per_loop_exact(v_wheel: float, r: float, cpr: float, frame_rate_hz: float) -> float:
     """Real-valued counts per PID frame for a wheel rim speed."""
-    return v_wheel / (2.0 * math.pi * r) * cpr / frame_rate_hz
+    return production.counts_per_frame(v_wheel, r, cpr, 1.0 / frame_rate_hz)
 
 
 def host_counts_per_loop(v_wheel: float, r: float, cpr: float, host_rate_hz: float, sign: float = 1.0) -> int:
-    """Exactly what base_bridge.rad_s_to_counts_per_loop sends: int(round(...)) with the host's
-    pid_rate_hz parameter. Python round() is round-half-to-even."""
+    """HISTORICAL: what the retired base_bridge.rad_s_to_counts_per_loop sent: int(round(...)) with the
+    host's pid_rate_hz (30.0) instead of the firmware's frame rate. Python round() is half-to-even."""
     rad_s = v_wheel / r
     ticks_per_loop = (rad_s / (2.0 * math.pi)) * cpr / host_rate_hz
     return int(round(sign * ticks_per_loop))
@@ -88,7 +47,7 @@ def host_counts_per_loop(v_wheel: float, r: float, cpr: float, host_rate_hz: flo
 
 def realized_wheel_speed(cpl: float, r: float, cpr: float, frame_rate_hz: float) -> float:
     """Rim speed the firmware PID targets for a cpl setpoint (perfect tracking assumed)."""
-    return cpl * frame_rate_hz / cpr * 2.0 * math.pi * r
+    return production.frame_speed(cpl, r, cpr, 1.0 / frame_rate_hz)
 
 
 def mm_s_per_count_per_loop(r: float, cpr: float, frame_rate_hz: float) -> float:
@@ -103,7 +62,7 @@ class Geometry:
     r: float = 0.034
     cpr: float = 2000.0
     pid_rate: int = 30          # firmware #define PID_RATE
-    host_rate: float = 30.0     # base_driver.yaml pid_rate_hz
+    host_rate: float = 30.0     # historical base_bridge pid_rate_hz
 
 
 def report(geoms: list[Geometry]) -> str:
@@ -115,7 +74,7 @@ def report(geoms: list[Geometry]) -> str:
     fr = lambda g: firmware_frame_rate_hz(g.pid_rate)  # noqa: E731
     add("wheel separation b [m]", lambda g: f"{g.b:.3f}")
     add("firmware frame period / rate", lambda g: f"{firmware_frame_period_ms(g.pid_rate)} ms / {fr(g):.3f} Hz")
-    add("host pid_rate_hz (base_driver.yaml)", lambda g: f"{g.host_rate:.1f} Hz")
+    add("host pid_rate_hz (historical)", lambda g: f"{g.host_rate:.1f} Hz")
     add("host speed bias (fw rate / host rate)", lambda g: f"{(fr(g) / g.host_rate - 1) * 100:+.2f} %")
     add("1 cpl = rim speed", lambda g: f"{mm_s_per_count_per_loop(g.r, g.cpr, fr(g)):.3f} mm/s")
     add("cpl per m/s (exact, fw rate)", lambda g: f"{counts_per_loop_exact(1, g.r, g.cpr, fr(g)):.2f}")

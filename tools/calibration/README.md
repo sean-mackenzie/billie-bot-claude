@@ -27,7 +27,7 @@ how measured values reach the robot **without editing the approved CAD-to-ROS ba
 >
 > - No calibration has been accepted.
 > - The templates contain no measured values.
-> - No operational node or protected launch file uses the resolver yet.
+> - No protected launch file uses the resolver yet; `motor_nano_driver` and `sensor_nano_driver` do (INC-3).
 
 ## Precedence
 
@@ -39,7 +39,7 @@ temporary_override   >   accepted_calibration   >   nominal
 
 | Layer | Where it lives | Committed? | Required provenance |
 |---|---|---|---|
-| `nominal` | The single **owner** named in the registry: `geometry.yaml` for CAD quantities, `base_driver.yaml` for N and the sign defaults, registry values for the battery constants (Sensor Nano path), firmware source for firmware-bound constants, V2 parameter files and the site configuration | Yes (protected by the baseline guard where applicable) | Decision record (D-3, D-9, …) |
+| `nominal` | The single **owner** named in the registry: `geometry.yaml` for CAD quantities, registry values for N, the sign defaults (OD-INC3-01) and the battery constants (Sensor Nano path), firmware source for firmware-bound constants, V2 parameter files and the site configuration | Yes (protected by the baseline guard where applicable) | Decision record (D-3, D-9, …) |
 | `accepted_calibration` | One accepted-calibration file per robot. Proposed location: `hardware/calibration/accepted_calibration.yaml` (not created, because no calibration is accepted yet) | Yes, through a reviewed PR | `procedure` (CAL-…), `measured_utc`, `evidence` reference, `accepted_by`, `accepted_utc`, `baseline_tag` |
 | `temporary_override` | Outside the repository: `$BILLIEBOT_CALIBRATION_OVERRIDE`, or any `*.calibration-override.yaml` (gitignored) | **Never** | `reason`, `author`, `created_utc`, mandatory `expires_utc` |
 
@@ -75,11 +75,13 @@ appears.
 
 The **battery constants** are owned by the Sensor Nano battery path and its future
 `battery_monitor` (IG-025). Their nominal values (k = 6.0, V<sub>ref</sub> = 5.0 V) are held in the
-registry. Three earlier copies are listed as *legacy copies, not authoritative*: they are reported
-as a warning if they diverge, and they are never used as a source.
-- `base_driver.yaml` `battery_divider_ratio` (Motor Nano path, protected);
-- the `5.0` literal in `base_bridge.py`;
-- the bench copies in `sensor_bench.yaml`.
+registry. The bench copies in `sensor_bench.yaml` are listed as *legacy copies, not authoritative*:
+they are reported as a warning if they diverge, and they are never used as a source. The two Motor
+Nano copies were removed with the retired `base_bridge` (INC-3, V2-MOB-018).
+
+**N and the four signs** are registry-held nominals since INC-3 (owner decision OD-INC3-01): N = 2000
+is a historical V1 value, and the signs `[1, 1]` are explicitly unverified defaults in left/right
+order. Neither is a V2 observation. `base_driver.yaml` keeps only the six protected fields.
 
 ### Conflict with the existing in-file calibration slots
 
@@ -118,9 +120,10 @@ $PY -m pytest -q -p no:cacheprovider tools/calibration/tests
 
 ## Still not done
 
-- **Operational nodes are not changed.** `base_bridge` still reads `base_driver.yaml`, and the
-  URDF still reads `geometry.yaml`. The resolver generates overlays and description arguments
-  for later increments to use. It never rewrites the protected files.
+- **One operational consumer.** Since INC-3 `motor_nano_driver` takes N, r, b, the signs, the firmware
+  constants and the limits from the resolved snapshot (`billiebot_base/README.md`). The URDF still
+  reads `geometry.yaml`; other nodes follow in later increments. The resolver never rewrites the
+  protected files.
 - **No measured values.** Issue #44 reports measured battery-divider resistors (about
   46.73 kΩ / 9.94 kΩ). They become an accepted calibration only through the acceptance
   workflow, with the raw evidence attached.

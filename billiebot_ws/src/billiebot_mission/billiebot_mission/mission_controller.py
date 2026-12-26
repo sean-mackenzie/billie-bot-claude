@@ -23,7 +23,7 @@ from billiebot_interfaces.msg import (
     AudioEvent,
     MissionStatus,
 )
-from billiebot_interfaces.srv import EStop, SetMode
+from billiebot_interfaces.srv import SetMode
 
 
 class Mode(IntEnum):

@@ -1,0 +1,103 @@
+# billiebot_base
+
+The two Nano drivers (SW §13, §14; issues #71, #43, #72) and the arithmetic they share.
+
+| Module | Content | ROS |
+|---|---|---|
+| `diff_drive.py` | Kinematics, curvature-preserving limits, per-cycle bound, integer targets (AN-01 to AN-03) | no |
+| `encoder.py` | Encoder plausibility, reset and gap handling, wheel odometry with covariance (AN-05) | no |
+| `motor_protocol.py`, `sensor_protocol.py` | The serial protocols of the Motor Nano and the Sensor Nano | no |
+| `authorization.py` | The driver's own check of the motion lease and the authorized command | no |
+| `motor_driver_core.py`, `sensor_stream.py` | Driver state machines | no |
+| `driver_config.py` | Verified configuration snapshot, qualification prerequisites for motion | no |
+| `serial_port.py` | The only place a device is opened | no |
+| `motor_nano_driver.py`, `sensor_nano_driver.py` | The nodes | yes |
+
+## Starting a driver
+
+```bash
+ros2 launch billiebot_base motor_nano_driver.launch.py  data_source:=MOCK port:=<pty> endpoint_dir:=<simulator run dir>
+ros2 launch billiebot_base sensor_nano_driver.launch.py data_source:=MOCK port:=<pty> endpoint_dir:=<simulator run dir>
+```
+
+The launch resolves the configuration first and binds the node to that snapshot; `data_source` has no
+default. **No physical device can be opened**: with `data_source:=PHYSICAL` the driver runs, opens
+nothing and reports that no physical deployment profile is established (#97, INC-6). A simulator
+endpoint is accepted only under the non-physical execution contract (`BILLIEBOT_NON_PHYSICAL`), and only
+if it is the live simulator's own pseudoterminal.
+
+With the repository's configuration the Motor Nano driver verifies the device, polls the encoders and
+stays `INHIBITED`: the signs are unverified, no safety timing or envelope is established, and no
+physical qualification record exists. `/base/status` and `/system/node_status` list each reason.
+
+## What permits a non-zero wheel target
+
+All of these: verified role; established limits;
+accepted motor and encoder signs; a valid qualification record with both wheels' direction evidence that
+matches the firmware, the motion-relevant configuration and the calibration record; a valid lease; a fresh
+command issued under it; no second publisher on either topic. The gate is evaluated again immediately before each
+`m` request; when it no longer permits motion, `m 0 0` is the next request.
+
+The number of publishers is not looked up at that moment: the node samples the ROS graph every 0.1 s and the gate uses
+the last sample. A second publisher is therefore acted on after DDS discovery and up to one sample period; until
+then its messages are judged by their content like any other.
+
+**Proximity hold.** The `ZERO` envelope keeps the lease and gives zero at once. Commands from before or during the
+hold never become effective again: its release moves nothing until a new command arrives that names a lease received
+after the release. Between other envelopes a renewal does not interrupt motion; a held command is limited by the newest
+lease and by the lease it was issued under.
+
+**Incomplete `m` writes.** The Motor Nano executes whatever is in its line buffer at the next CR and has no other way
+to empty it. If the host accepted only the beginning of a line and that beginning could move a wheel, the driver goes to
+`FAULT_COMM` and writes nothing more, not even a zero: `m 0 0` would first execute the fragment. `/base/status` then
+says that no zero was issued and none is acknowledged. The firmware's auto-stop, more than 500 ms after the last
+executed `m`, is what ends the previous target; the host cannot confirm it. Recovery needs a restart of the process, and
+relies on the reset of the Nano at port open (SW §12.3) to empty the buffer. Limits: bytes lost after the host
+has written a complete line are not visible to the driver, and the next request can execute the merged line once.
+
+**What an `OK` proves.** The Motor Nano answers every `m` with the same `OK`, without a number. It answers in order and at
+most once, so a reply can be late or lost but cannot overtake another one (SW §12.3, RevB). The driver credits a reply
+to the current request only if no earlier request can have caused it. Time, a quiet line or a repeated request do
+not end a doubt; the reply to a later request does. `/base/status` therefore separates:
+
+| Statement | Established by |
+|---|---|
+| `command_acknowledged`, `last_ack_age` | an `OK` that only this `m` can have caused |
+| the reason "the zero command is not acknowledged" ends | an `OK` that only a zero sent after the last target can have caused; which of several zeros is open |
+| wheels at rest | neither: only `measured_wheel_speed`, and no message says that motor power is present |
+
+Consequences: after a lost encoder reply the next poll waits until an `m` has been answered, and an inhibited driver
+sends one further `m 0 0` for that purpose. After up to three lost replies in a row the link recovers. Four or more can
+leave five unusable replies of one type, which is `FAULT_COMM`; after that fault no `m` is sent and a doubt stays until
+the process is restarted. Limits: a device that answered one line twice, or a corrupted line that forms another
+valid one, could not be recognized; the protocol has neither numbers nor checksums.
+
+**Contract for the supervisor (INC-4).** A lease with motion authority is honoured only in an epoch in which
+this driver has already received a lease *without* it (source `NONE` or validity 0). The supervisor starts
+each epoch that way and leaves it only on an operator request, so a driver that restarts, or sees a new
+supervisor, never resumes on a grant that was already running. Equal or lower lease sequences never
+extend validity, and any loss of authority discards the held command.
+
+## Values
+
+r, b, N, signs, firmware constants, safety timing and envelopes come from the resolver
+(`billiebot_common/config/parameter_registry.yaml`). `config/base_driver.yaml` is a CAD-protected copy of
+the nominal geometry and the owner of the four frame and joint names; the launch reads only the names.
+Driver settings (cycle, boot wait, reply deadline, monitors, covariance coefficients) are named constants in the
+modules, provisional as SW §26.7 marks them.
+
+## What the drivers do not do
+
+- An encoder sample that is implausible, torn or taken across a reset is not integrated; the next consistent
+  sample is a new baseline and the discontinuity stays flagged. Motion between the two is missing from `/odom`.
+  Without an established wheel-speed limit no sample can be judged, and neither `/odom` nor `/joint_states` is
+  published.
+- Host signs map direction only. The firmware loop closes on its own counts, so a motor sign that differs from
+  the encoder sign of the same wheel describes a loop with positive feedback: such a record blocks motion.
+- The Sensor Nano driver publishes raw counts. Voltage, plausible rates and frozen values are for the battery
+  monitor (INC-5). A Sensor Nano whose IMU failed at power-up sends only `B`, `P` and `S`, which is one type
+  short of role verification (SW §14.3): it is reported as `FLT-ROLE-SENSOR`, without battery data.
+- `no_motion_suspected` and `motion_while_inhibited` are indications; latching a fault is INC-4 (#73).
+
+Tests: `test/` (E1, no device) and `billiebot_tests/e2/test_e2_{motor,sensor}_nano_driver.py` (E2, installed nodes
+against the simulators).

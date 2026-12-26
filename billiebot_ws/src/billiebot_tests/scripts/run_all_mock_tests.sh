@@ -69,18 +69,8 @@ else
     FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
 
-# --- TC-03 to TC-06: Base bridge ---
-echo "TC-03: Odometry"
-check_topic "/odom" "Odometry publishing"
-
-echo "TC-04: Joint states"
-check_topic "/joint_states" "Joint states publishing"
-
-echo "TC-05: Battery monitoring"
-check_topic "/battery_state" "Battery state publishing"
-
-echo "TC-06: E-stop service"
-check_service "/e_stop" "E-stop service"
+# --- TC-03 to TC-06 (odometry, joint states, battery, e-stop) tested base_bridge, which was retired
+# in INC-3. The Nano drivers are verified against the device simulators in billiebot_tests/e2.
 
 # --- TC-07 to TC-10: Perception ---
 echo "TC-07: Dog detection"

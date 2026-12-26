@@ -84,9 +84,7 @@ legacy:
   msg/DogState.msg: {disposition: replaced by IF-ROS-35 (DogStateV2), expected_retirement: INC-9}
   msg/AudioEvent.msg: {disposition: replaced by IF-ROS-33 and IF-ROS-34, expected_retirement: INC-8}
   msg/ThermalBlob.msg: {disposition: replaced by IF-ROS-32, expected_retirement: INC-8}
-  msg/BatteryStatus.msg: {disposition: excluded (SW §10.4); never published, expected_retirement: INC-3}
   msg/MissionStatus.msg: {disposition: replaced by IF-ROS-38 (MissionStatusV2), expected_retirement: INC-12}
-  srv/EStop.srv: {disposition: excluded; replaced by IF-ROS-18 and IF-ROS-19, expected_retirement: INC-3}
   srv/SetMode.srv: {disposition: excluded; replaced by IF-ROS-37, expected_retirement: INC-12}
   srv/GetDogState.srv: {disposition: excluded; unused, expected_retirement: INC-9}
   action/ApproachDog.action: {disposition: excluded (SW §10.4), expected_retirement: INC-12}

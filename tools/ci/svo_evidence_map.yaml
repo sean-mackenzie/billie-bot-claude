@@ -44,6 +44,7 @@ claims:
       Simulator scenarios, events, endpoint records, observations and the published runtime identity
       carry data source MOCK; every E2 subprocess runs under the non-physical execution contract, which
       refuses a PHYSICAL identity, and a non-physical identity never advertises physical authorization.
+      Both Nano drivers report MOCK in their node status.
     outstanding: >-
       Persisted records and their source field (record store, INC-7); SIMULATED (Gazebo, E3) and REPLAY
       (E4) sources in later increments.
@@ -63,25 +64,29 @@ claims:
                  test_every_subprocess_runs_under_the_non_physical_contract]}
       - {tier: E2, module: e2.test_e2_runtime_identity,
          cases: [test_late_joiner_receives_the_latched_identity, test_physical_identity_is_refused_under_the_non_physical_contract]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver, cases: [test_repository_configuration_is_inhibited_whatever_is_published]}
+      - {tier: E2, module: e2.test_e2_sensor_nano_driver, cases: [test_nominal_stream_topics_rates_units_and_stamps]}
 
   - svo: SVO-SIM-002
-    issues: [102, 98]
+    issues: [102, 98, 71, 43]
     scope: partial
     required_environments: [E1]
     outstanding_environments: []
     statement: >-
-      The launch file added in this increment (runtime_identity.launch.py) declares no mock option and
-      host_monitor has no mock branch; simulators are reached only through a configured serial path.
+      runtime_identity.launch.py and the launch files of the two Nano drivers declare no mock option,
+      and host_monitor and the drivers have no mock branch; simulators are reached only through a
+      configured serial path.
     outstanding: >-
-      Inspection of every operational launch file and node as it is created or refactored (drivers
-      INC-3 and later); the legacy mock options leave the operational packages with the host package
-      split (INC-6).
+      Inspection of every operational launch file and node as it is created or refactored; the legacy
+      mock options leave the operational packages with the host package split (INC-6).
     tests:
       - {tier: E1, module: billiebot_common.test.test_runtime_identity, configuration: recorded,
          cases: [test_runtime_identity_launch_has_no_mock_option]}
+      - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_no_simulator_bench_or_serial_library_import, test_launch_files_name_no_default_authority]}
 
   - svo: SVO-SIM-003
-    issues: [102, 104]
+    issues: [102, 104, 71, 43]
     scope: partial
     required_environments: [E1, E2]
     outstanding_environments: []
@@ -90,20 +95,24 @@ claims:
       that demonstrably holds the master - unobservable ownership is refused - rechecked after the
       open, no aliases, no physical names); E2 runs only with loopback as the sole network path
       (interfaces and IPv4/IPv6 routes, failing closed), no serial device, no privilege, no BillieBot
-      device rule, no operational data, and under the non-physical execution contract.
+      device rule, no operational data, and under the non-physical execution contract. Both drivers
+      refuse a physical data source, a physical path, an alias and a foreign endpoint before opening.
     outstanding: >-
-      The driver's refusal of a physical device path under a non-physical profile (INC-3); profiles and
-      device rules (#97, INC-6). Information: the image holds distribution udev rules (60-serial.rules,
+      Profiles and device rules (#97, INC-6). Information: the image holds distribution udev rules (60-serial.rules,
       60-ros-humble-rplidar-ros.rules), reported in the E2 environment record.
     tests:
       - {tier: E1, module: billiebot_sim.test.test_isolation,
          configuration: "NOT_APPLICABLE: endpoint validation reads no repository configuration"}
       - {tier: E1, module: billiebot_tests.test.test_e2_harness_checks,
-         configuration: "NOT_APPLICABLE: harness preflight on synthetic system trees"}
+         configuration: "NOT_APPLICABLE: harness checks on synthetic system trees and traces"}
       - {tier: E2, module: e2.test_e2_isolation,
          cases: [test_environment_is_non_physical, test_live_endpoint_is_accepted_aliases_and_foreign_ptys_are_not,
                  test_killed_simulator_leaves_a_stale_endpoint_that_is_refused, test_missing_or_invalid_simulator_fails_closed,
                  test_every_subprocess_runs_under_the_non_physical_contract]}
+      - {tier: E1, module: billiebot_base.test.test_serial_port, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_no_authority_opens_nothing, test_a_pty_without_its_simulator_is_refused, test_an_endpoint_labelled_otherwise_is_refused]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver, cases: [test_nothing_is_opened_without_a_validated_endpoint_and_snapshot]}
+      - {tier: E2, module: e2.test_e2_sensor_nano_driver, cases: [test_no_endpoint_is_opened_without_validation]}
 
   - svo: SVO-SIM-004
     issues: [104]
@@ -163,7 +172,7 @@ claims:
       - {tier: E2, module: e2.test_e2_runtime_identity, cases: [test_operational_records_in_standard_locations_cannot_contaminate_e2]}
 
   - svo: SVO-CFG-004
-    issues: [98]
+    issues: [98, 71, 43]
     scope: partial
     required_environments: [E2]
     outstanding_environments: []
@@ -171,11 +180,14 @@ claims:
       Each host's runtime identity reports the configuration identity of the snapshot its launch
       resolved, bound to the complete snapshot (status included) by a digest the launch passes
       independently; a mismatched or modified snapshot publishes nothing; two synthetic hosts publish
-      equal shared and distinct host-specific identities on one graph, every host's identity kept.
+      equal shared and distinct host-specific identities on one graph, every host's identity kept. Both
+      Nano drivers report the identity of the snapshot they verified and refuse another one.
     outstanding: >-
       Detection of a deliberately divergent node and the cross-host comparison (safety supervisor,
-      INC-4); identity reporting by every consumer node (later increments).
+      INC-4); identity reporting by the other consumer nodes (later increments).
     tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver, cases: [test_repository_configuration_is_inhibited_whatever_is_published, test_nothing_is_opened_without_a_validated_endpoint_and_snapshot]}
+      - {tier: E2, module: e2.test_e2_sensor_nano_driver, cases: [test_nominal_stream_topics_rates_units_and_stamps]}
       - {tier: E2, module: e2.test_e2_runtime_identity,
          cases: ["test_two_synthetic_hosts_on_one_graph[1]", "test_two_synthetic_hosts_on_one_graph[2]",
                  "test_two_synthetic_hosts_on_one_graph[3]", test_late_joiner_receives_the_latched_identity,
@@ -298,3 +310,566 @@ claims:
     tests:
       - {tier: E1, module: billiebot_common.test.test_runtime_identity, configuration: recorded,
          cases: [test_model_assets_are_hashed_only_when_explicit]}
+
+  - svo: SVO-MOB-001
+    issues: [71]
+    scope: complete
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The driver holds the exclusive device lock; a second opener and a second driver are refused and the first
+      is undisturbed; its only subscriptions are the authorized command and the lease.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_serial_port, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_a_second_owner_is_refused_before_it_changes_anything]}
+      - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_the_only_subscriptions_are_the_command_and_the_lease]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_repository_configuration_is_inhibited_whatever_is_published]}
+
+  - svo: SVO-MOB-002
+    issues: [72]
+    scope: complete
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      Counts per frame equal the AN-02 expression with T = 0.033 s within 0.5 count over the whole speed range,
+      against exact rational arithmetic and the design reference values.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_diff_drive, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_frame_period_is_the_integer_division, test_counts_and_rounding_over_the_speed_range,
+                 test_design_reference_counts, test_ties_round_away_from_zero]}
+
+  - svo: SVO-MOB-003
+    issues: [72, 71]
+    scope: complete
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      r, b and N come from the verified snapshot and are reported with their layer: an accepted synthetic wheel
+      radius changes the counts on the wire and the reported layer, an override likewise; the library has no
+      default geometry and a mismatched overlay is refused.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_driver_config, configuration: recorded,
+         cases: [test_the_parameter_mapping_is_the_registry_mapping, test_nominal_values_and_provenance,
+                 test_an_active_override_is_used_and_its_expiry_known, test_a_mismatched_overlay_is_refused,
+                 test_a_missing_overlay_value_is_refused, test_an_overlay_value_without_an_owner_is_refused]}
+      - {tier: E1, module: billiebot_base.test.test_diff_drive, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_there_is_no_default_geometry]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_small_targets_and_effective_values]}
+
+  - svo: SVO-MOB-004
+    issues: [72]
+    scope: partial
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      The library of the driver scales both wheels by one factor: curvature within 1 % (exact before
+      quantization), the faster wheel at the limit, the integer realization never above it.
+    outstanding: >-
+      The same rule in the motion arbiter, to which the requirement is also allocated (#73, INC-4).
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_diff_drive, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_one_common_scale_preserves_curvature, test_design_worked_example,
+                 test_degenerate_envelopes_stop, test_limit_counts_never_realize_an_overspeed]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver, supporting: true,
+         cases: [test_lease_and_source_matrix]}
+
+  - svo: SVO-MOB-005
+    issues: [72, 71]
+    scope: complete
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Non-zero requests that become 0, 1 or 2 counts per frame are reported below the minimum effective target;
+      acknowledgement is reported separately from motion.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_diff_drive, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_small_non_zero_requests_are_reported]}
+      - {tier: E1, module: billiebot_base.test.test_motor_driver_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_small_targets_are_reported_below_effective]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_small_targets_and_effective_values]}
+
+  - svo: SVO-MOB-006
+    issues: [71]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E5]
+    statement: >-
+      No byte is sent before the boot wait and the silent listening; b, e and r precede the first zero; one open
+      per driver lifetime, also after a fault.
+    outstanding: >-
+      E5 with the installed Nano and its boot time (VO-11).
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_repository_configuration_is_inhibited_whatever_is_published,
+                 test_the_device_disappearing_is_terminal]}
+      - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_startup_order_and_timing, test_boot_output_is_discarded,
+                 test_a_refused_open_is_not_retried]}
+
+  - svo: SVO-MOB-007
+    issues: [71]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E5]
+    statement: >-
+      With a Sensor Nano stream on the motor port the driver raises FLT-ROLE-MOTOR and sends no m; the evidence
+      source is the persistent wrong_role fault of the motor simulator.
+    outstanding: >-
+      E5 with the devices (VO-11).
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_a_sensor_nano_on_the_motor_port_gets_no_command]}
+      - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_unsolicited_data_while_listening_fails_the_role_without_a_write,
+                 test_a_wrong_answer_ends_all_communication]}
+
+  - svo: SVO-MOB-008
+    issues: [71]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The complete request set of the protocol library is m, e, r and b; the wire trace of every run contains
+      nothing else. The retired base_bridge was the only other code that wrote to the Motor Nano.
+    outstanding: >-
+      The commissioning tool, which must not contain the pin commands either, does not exist yet (INC-6).
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_motor_protocol, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_the_complete_request_set, test_out_of_bound_targets_are_never_formed]}
+      - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_the_retired_modules_are_gone]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_repository_configuration_is_inhibited_whatever_is_published,
+                 test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers]}
+
+  - svo: SVO-MOB-009
+    issues: [71]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      No non-zero m reaches the wire in any lease state other than valid: 34 lease and command rows with working
+      controls between them, ordering, epochs, a second publisher, expiry during a transaction. The oracle
+      compares every m line with what was published, independently of the driver. A command from before or
+      during a proximity hold (ZERO envelope) has no effect after its release. After a target that the host
+      wrote only in part and that could move a wheel, nothing more is written, so nothing executes it. Late replies
+      to targets do not lead to a further target.
+    outstanding: >-
+      Owner disposition of INC3-F01 (OD-INC3B-01): after such a write the driver makes neither the zero attempt nor the encoder
+      polls of SW §13.4 FAULT_COMM, which RevB would append to the fragment. Bytes that are lost after the host has
+      written a complete line cannot be known to the driver; the next request can then execute the merged line.
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers,
+                 test_authority_expiring_during_a_serial_transaction, test_a_hold_and_its_release_move_nothing,
+                 "test_a_target_the_host_wrote_only_in_part[0]", "test_a_target_the_host_wrote_only_in_part[2]",
+                 "test_a_target_the_host_wrote_only_in_part[4]", "test_a_target_the_host_wrote_only_in_part[7]",
+                 "test_late_replies_to_targets_do_not_confirm_the_zero[85]", "test_late_replies_to_targets_do_not_confirm_the_zero[150]"]}
+      - {tier: E1, module: billiebot_base.test.test_authorization, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_a_cut_target_is_never_executed_after_authority_ended,
+                 test_a_moving_fragment_is_terminal_even_with_authority, test_an_indeterminate_write_is_followed_by_nothing,
+                 test_a_cr_lost_on_the_way_is_not_taken_for_a_confirmed_zero, test_releasing_a_hold_moves_nothing,
+                 test_the_next_process_depends_on_the_reset_at_open]}
+
+  - svo: SVO-MOB-010
+    issues: [71]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E6]
+    statement: >-
+      Zero follows the end of the lease or of the command within one driver cycle, checked again at transmission.
+      A second publisher is acted on after the next 0.1 s sample of the discovered ROS graph, not at once.
+    outstanding: >-
+      Cycle jitter on the Jetson (E6). After an incomplete write that could move a wheel no zero is sent; the
+      firmware's auto-stop is what remains (INC3-F01, owner disposition OD-INC3B-01).
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_time_from_loss_of_authority_to_zero_on_the_wire,
+                 test_authority_expiring_during_a_serial_transaction]}
+      - {tier: E1, module: billiebot_base.test.test_authorization, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_exact_command_boundary, test_exact_lease_boundary_and_no_resurrection]}
+      - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_authority_loss_sends_zero_within_one_cycle_then_no_m,
+                 test_expiry_during_the_encoder_transaction_prevents_the_target,
+                 test_expiry_while_waiting_for_a_quiet_line_prevents_the_target]}
+
+  - svo: SVO-MOB-011
+    issues: [71]
+    scope: complete
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      Missing, late, malformed and truncated replies are counted; five consecutive failures of one transaction
+      type raise FLT-BASE-COMM; isolated ones are survived; no request is sent while the previous one is open, also
+      not when a late reply to an earlier one arrives (INC3B-F01). An OK is credited to a command only if no earlier
+      request can have caused it, under the RevB rule of one reply per line in order.
+      An incomplete write is counted; one that could move a wheel raises FLT-BASE-COMM at once.
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: ["test_persistent_reply_faults_end_in_the_communication_fault[garbage-spec2-malformed_replies]",
+                 "test_persistent_reply_faults_end_in_the_communication_fault[late-reply-spec1-reply_timeouts]",
+                 "test_persistent_reply_faults_end_in_the_communication_fault[no-reply-spec0-reply_timeouts]",
+                 "test_persistent_reply_faults_end_in_the_communication_fault[truncated-spec3-malformed_replies]",
+                 test_isolated_reply_faults_are_counted_and_survived,
+                 "test_a_target_the_host_wrote_only_in_part[2]", "test_a_target_the_host_wrote_only_in_part[4]",
+                 "test_late_replies_to_targets_do_not_confirm_the_zero[80]", "test_late_replies_to_targets_do_not_confirm_the_zero[85]",
+                 "test_late_replies_to_targets_do_not_confirm_the_zero[90]", "test_late_replies_to_targets_do_not_confirm_the_zero[150]",
+                 test_a_doubtful_stop_is_confirmed_by_a_later_certain_reply]}
+      - {tier: E1, module: billiebot_base.test.test_motor_reply_attribution, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_five_failures_of_one_type_fault_although_the_other_succeeds,
+                 test_a_late_acknowledgement_is_not_taken_for_the_next_one,
+                 test_an_ambiguous_encoder_reply_is_not_a_measurement,
+                 test_a_lost_encoder_reply_leaves_a_gap_and_the_next_covers_it,
+                 test_unusable_encoder_replies_are_counted_and_never_measured]}
+
+  - svo: SVO-MOB-012
+    issues: [72]
+    scope: complete
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      Wrap in both directions gives the correct delta; a jump beyond the SW §13.9 bound is rejected and flagged;
+      a counter reset is recognized; nothing is integrated across either.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_encoder, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_base.test.test_diff_drive, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_modular_difference, test_plausibility_bound]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver, supporting: true,
+         cases: [test_counter_wrap_torn_reads_and_odometry]}
+
+  - svo: SVO-MOB-013
+    issues: [72]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The covariance diagonal is positive from the first message and follows the AN-05 model with named
+      provisional coefficients; the driver publishes no transform.
+    outstanding: >-
+      Characterization of the coefficients (slip, timing, geometry), which the matrix lists as missing evidence.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_encoder, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_velocity_covariance_against_an_05, test_quantization_floor_at_standstill_and_growth,
+                 test_pose_covariance_against_numerical_propagation]}
+      - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_published_topics]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_repository_configuration_is_inhibited_whatever_is_published,
+                 test_counter_wrap_torn_reads_and_odometry]}
+
+  - svo: SVO-MOB-014
+    issues: [71, 72]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E6]
+    statement: >-
+      Targets, measured wheel speeds and their difference are published; a stalled wheel and motion with a zero
+      target are indicated.
+    outstanding: >-
+      The faults FLT-BASE-NOMOTION and FLT-BASE-UNCMD and their latching (#73, INC-4); false-alarm rate on
+      hardware (E6).
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_stalled_wheels_raise_the_no_motion_indication]}
+      - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_no_motion_is_suspected_after_one_second, test_motion_with_a_zero_target_is_flagged,
+                 test_tracking_error_is_target_minus_measured]}
+
+  - svo: SVO-MOB-015
+    issues: [72]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E3]
+    statement: >-
+      The driver bounds the change of the wheel targets per cycle (P-MOB-15) and a zero is never stepped or
+      delayed.
+    outstanding: >-
+      The acceleration limit upstream (velocity smoother) and E3 (INC-11).
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_lease_and_source_matrix, test_time_from_loss_of_authority_to_zero_on_the_wire]}
+      - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_ramp_is_bounded_and_a_stop_is_immediate]}
+      - {tier: E1, module: billiebot_base.test.test_diff_drive, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_step_bound_value, test_steps_are_bounded_collinear_and_finish,
+                 test_a_stop_is_never_stepped]}
+
+  - svo: SVO-MOB-016
+    issues: [71]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      Without accepted signs, matching qualification evidence and firmware applicability the driver stays
+      inhibited with the reason; with run-local synthetic records commands pass.
+    outstanding: >-
+      The complete refusal matrix of the qualification record and the operational-mode checks (INC-5).
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_repository_configuration_is_inhibited_whatever_is_published,
+                 test_lease_and_source_matrix, "test_one_changed_prerequisite_keeps_the_driver_inhibited[0]",
+                 "test_one_changed_prerequisite_keeps_the_driver_inhibited[1]",
+                 "test_one_changed_prerequisite_keeps_the_driver_inhibited[2]"]}
+      - {tier: E1, module: billiebot_base.test.test_driver_config, supporting: true, configuration: recorded,
+         cases: [test_each_missing_prerequisite_blocks, test_absent_records_block,
+                 test_inconsistent_sign_records_block, test_signs_cannot_be_overridden,
+                 test_positive_control_has_no_block_and_authorizes_no_mode]}
+
+  - svo: SVO-MOB-018
+    issues: [71]
+    scope: complete
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The motor driver has no battery parameter, computation or publisher; b is sent once, in the role check.
+      The Motor Nano battery settings are gone from the configuration.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_motor_side_has_no_battery_path, test_protected_configuration_is_exact]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_repository_configuration_is_inhibited_whatever_is_published]}
+
+  - svo: SVO-MOB-019
+    issues: [72]
+    scope: partial
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      The limits the driver applies are registered parameters or named constants of the driver modules, reported
+      with their layer; none has a silent default.
+    outstanding: >-
+      The production owners of the safety timing and envelopes (INC-4) and the Nav2 limits (INC-11).
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_driver_config, configuration: recorded,
+         cases: [test_the_parameter_mapping_is_the_registry_mapping,
+                 test_absent_safety_owners_block_and_are_named, test_the_lease_never_raises_a_configured_limit]}
+
+  - svo: SVO-PWR-001
+    issues: [43, 71]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Raw battery counts have one source, the Sensor Nano driver; neither driver computes a voltage and the
+      Motor Nano battery path is removed.
+    outstanding: >-
+      battery_monitor with IF-ROS-11 as its only input (INC-5); the legacy bench conversion leaves with it.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_motor_side_has_no_battery_path, test_published_topics]}
+      - {tier: E2, module: e2.test_e2_sensor_nano_driver,
+         cases: [test_nominal_stream_topics_rates_units_and_stamps]}
+
+  - svo: SVO-PWR-006
+    issues: [43]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      Sequence gaps, CRC errors, counts outside the ADC range and stale B records under a live stream are
+      detected, counted and never published as measurements; frozen values pass the driver, which claims no
+      detection. A reported CRC self-check failure ends the use of the device, also when the receive queue
+      overflows before or after it.
+    outstanding: >-
+      Plausible rate and frozen-value status (battery_monitor, INC-5). A self-check report that shares its line with
+      a record cut off by the reset is not an exact match (SW §14.6) and is counted as a format error.
+    tests:
+      - {tier: E2, module: e2.test_e2_sensor_nano_driver,
+         cases: [test_damaged_lost_and_out_of_range_records, test_stale_battery_records_under_a_live_stream,
+                 test_frozen_values_pass_the_driver, test_the_self_check_failure_is_not_lost_with_a_full_queue]}
+      - {tier: E1, module: billiebot_base.test.test_sensor_nano_driver, supporting: true, configuration: recorded}
+      - {tier: E1, module: billiebot_base.test.test_sensor_protocol, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_base.test.test_sensor_stream, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+
+  - svo: SVO-PWR-010
+    issues: [43]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      No measurement is published in the 3.0 s after a connection, a detected reset or the return of a silent
+      link, and queued records of that time are neither replayed nor counted for the role or the health of a
+      stream, whichever executor callback runs first (each order in E1; a stalled executor in E2).
+    outstanding: >-
+      The validity in battery_monitor and the inspection of all texts for protection claims (INC-5).
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_sensor_stream, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_settle_verify_stream, test_queued_settling_records_are_not_replayed,
+                 test_a_reset_settles_again]}
+      - {tier: E1, module: billiebot_base.test.test_sensor_nano_driver, configuration: recorded,
+         cases: [test_a_settling_batch_processed_after_3_s_proves_and_publishes_nothing,
+                 test_a_batch_across_the_boundary_counts_from_3_s_exactly,
+                 test_a_reset_inside_the_queue_settles_from_its_own_time,
+                 test_a_return_after_silence_settles_from_its_first_record, test_a_reconnection_settles_again,
+                 test_control_prompt_callbacks_stream_after_settling]}
+      - {tier: E2, module: e2.test_e2_sensor_nano_driver,
+         cases: [test_nominal_stream_topics_rates_units_and_stamps, test_a_device_reset_settles_again,
+                 test_link_silence_and_queued_data, "test_settling_records_processed_late_are_not_published[3.05]",
+                 "test_settling_records_processed_late_are_not_published[3.6]"]}
+
+  - svo: SVO-SAF-004
+    issues: [71]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E6]
+    statement: >-
+      The driver enforces lease and command expiry with its own monotonic clock: silence of the arbiter side
+      gives zero within 0.25 s plus one cycle.
+    outstanding: >-
+      Supervisor and arbiter (#73, INC-4); timing on the Jetson (E6).
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_time_from_loss_of_authority_to_zero_on_the_wire]}
+
+  - svo: SVO-SAF-005
+    issues: [71]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      Absent, expired, malformed, wrong-epoch and wrong-sequence leases, a ZERO envelope and a restart of the driver
+      give zero; motion resumes only on a new authorization, after a hold only on a new command issued under it.
+    outstanding: >-
+      Restart of the real supervisor and arbiter (INC-4).
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers,
+                 test_driver_crash_and_restart, test_a_hold_and_its_release_move_nothing,
+                 test_repeated_interrupts_do_not_lose_the_last_zero]}
+
+  - svo: SVO-SAF-017
+    issues: [71]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The driver subscribes to no /cmd_vel and offers no /e_stop or /set_mode; EStop.srv and its server are
+      removed.
+    outstanding: >-
+      The legacy /cmd_vel publishers and /set_mode of the mission package, and the arbiter as only command
+      source (INC-4 and later).
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_no_forbidden_topic_name_appears_anywhere,
+                 test_the_only_subscriptions_are_the_command_and_the_lease,
+                 test_no_message_type_of_the_retired_interfaces_is_used]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_repository_configuration_is_inhibited_whatever_is_published]}
+
+  - svo: SVO-SAF-018
+    issues: [71]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The driver has no code path for o or u and holds the device lock while it runs.
+    outstanding: >-
+      The commissioning tool and its refusal while the lock is held; mutually exclusive profiles (INC-6).
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_motor_protocol, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_the_complete_request_set]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_repository_configuration_is_inhibited_whatever_is_published]}
+
+  - svo: SVO-SAF-019
+    issues: [71]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E1, E6]
+    statement: >-
+      With the layers above stopped the driver sends zero within 0.25 s plus one cycle; with the driver killed
+      the simulated firmware stops 0.5 s after the last m.
+    outstanding: >-
+      The arbiter bound (INC-4) and the auto-stop of the installed firmware (E6, VO-01).
+    tests:
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_time_from_loss_of_authority_to_zero_on_the_wire, test_driver_crash_and_restart]}
+
+  - svo: SVO-IF-001
+    issues: [71, 43]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      IF-ROS-05, -06, -07 and -11 to -14 have one publisher each on the graph of the drivers; the duplicate
+      sensor bridge and base_bridge are removed.
+    outstanding: >-
+      The other rows of the register, with their producers.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_published_topics]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_repository_configuration_is_inhibited_whatever_is_published]}
+      - {tier: E2, module: e2.test_e2_sensor_nano_driver,
+         cases: [test_nominal_stream_topics_rates_units_and_stamps]}
+
+  - svo: SVO-IF-004
+    issues: [71, 43]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: [E6]
+    statement: >-
+      The QoS of the driver interfaces equals the register; rates are within 10 % in E2.
+    outstanding: >-
+      The other interfaces; rates on the targets (E6).
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_qos_contracts]}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: [test_repository_configuration_is_inhibited_whatever_is_published]}
+      - {tier: E2, module: e2.test_e2_sensor_nano_driver,
+         cases: [test_nominal_stream_topics_rates_units_and_stamps]}
+
+  - svo: SVO-IF-007
+    issues: [71, 43]
+    scope: partial
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      BatteryStatus.msg and EStop.srv are removed together with base_bridge, the bench serial bridge, their
+      launch entries and tests.
+    outstanding: >-
+      The remaining retired interfaces of SW §11.6.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_the_retired_modules_are_gone, test_no_message_type_of_the_retired_interfaces_is_used]}
+
+  - svo: SVO-IF-008
+    issues: [71, 43]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The failure modes of SW §12.3 and §12.4 that the simulators model are injected and give the specified host
+      behaviour.
+    outstanding: >-
+      Confirmation on the installed firmware (VO-01), which the matrix names as missing evidence.
+    tests:
+      - {tier: E1, module: billiebot_base.test.test_motor_driver_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_base.test.test_sensor_stream, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_motor_nano_driver,
+         cases: ["test_persistent_reply_faults_end_in_the_communication_fault[garbage-spec2-malformed_replies]",
+                 "test_persistent_reply_faults_end_in_the_communication_fault[late-reply-spec1-reply_timeouts]",
+                 "test_persistent_reply_faults_end_in_the_communication_fault[no-reply-spec0-reply_timeouts]",
+                 "test_persistent_reply_faults_end_in_the_communication_fault[truncated-spec3-malformed_replies]",
+                 test_isolated_reply_faults_are_counted_and_survived,
+                 test_the_device_disappearing_is_terminal,
+                 "test_a_reset_of_the_device_stops_all_motor_commands[long-boot-1000]",
+                 "test_a_reset_of_the_device_stops_all_motor_commands[short-boot-5]",
+                 "test_a_reset_of_the_device_stops_all_motor_commands[short-boot-5-next-command]",
+                 test_counter_wrap_torn_reads_and_odometry,
+                 test_reversed_simulated_feedback_is_visible_and_not_repaired]}
+      - {tier: E2, module: e2.test_e2_sensor_nano_driver,
+         cases: [test_damaged_lost_and_out_of_range_records, test_stale_battery_records_under_a_live_stream,
+                 test_a_device_reset_settles_again, test_a_reinitialization_pause_is_not_a_loss,
+                 test_crc_self_check_failure_is_a_fault_while_settling,
+                 "test_role_verification_fails_without_measurements[imu-missing-kw1]",
+                 "test_role_verification_fails_without_measurements[motor-nano-on-the-port-kw0]",
+                 test_link_silence_and_queued_data,
+                 test_the_device_disappears_and_the_same_endpoint_returns_once]}

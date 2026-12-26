@@ -7,6 +7,7 @@ involved; the real working tree is never modified.
 
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import shutil
 import sys
@@ -24,6 +25,7 @@ NOW = dt.datetime(2027, 1, 10, 12, 0, tzinfo=dt.timezone.utc)
 TAG = "billiebot-cad-ros-baseline-v1.0.0"
 GEOM = "billiebot_ws/src/billiebot_description/config/geometry.yaml"
 BASE = "billiebot_ws/src/billiebot_base/config/base_driver.yaml"
+FIRMWARE = "firmware/motor_nano/RevB/ROSArduinoBridge/ROSArduinoBridge.ino"
 
 
 @pytest.fixture(scope="module")
@@ -164,8 +166,7 @@ def test_templates_hold_no_values(reg) -> None:
 @pytest.fixture
 def repo_copy(tmp_path) -> Path:
     dest = tmp_path / "repo"
-    for rel in (cl.REGISTRY_REL, "tools/validation/cad_baseline_policy.yaml", GEOM, BASE,
-                "billiebot_ws/src/billiebot_base/billiebot_base/base_bridge.py"):
+    for rel in (cl.REGISTRY_REL, "tools/validation/cad_baseline_policy.yaml", GEOM, BASE, FIRMWARE):
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / rel, dest / rel)
     return dest
@@ -187,11 +188,47 @@ def test_in_file_geometry_calibration_is_a_second_owner(repo_copy, reg) -> None:
         cl.resolve(repo_copy, reg, now=NOW)
 
 
-def test_code_constant_drift_is_detected(repo_copy, reg) -> None:
-    p = repo_copy / "billiebot_ws/src/billiebot_base/billiebot_base/base_bridge.py"
-    p.write_text(p.read_text().replace("adc_val * 5.0 / 1023.0", "adc_val * self.adc_ref / 1023.0"))
+@pytest.mark.parametrize("pid, old, new", [
+    ("firmware.motor_nano.pid_interval", "#define PID_RATE           30", "#define PID_RATE           50"),
+    ("firmware.motor_nano.auto_stop_interval", "#define AUTO_STOP_INTERVAL 500", "#define AUTO_STOP_INTERVAL 900"),
+])
+def test_firmware_constant_drift_is_an_error(repo_copy, reg, pid, old, new) -> None:
+    """A mirrored code constant whose OWNER source changed is an error (the owner cannot be read)."""
+    p = repo_copy / FIRMWARE
+    assert old in p.read_text()
+    p.write_text(p.read_text().replace(old, new))
+    issues = cl.check_ownership(repo_copy, reg)
+    assert any(i.level == "ERROR" and i.where == pid and "no longer found" in i.msg for i in issues)
+
+
+def test_legacy_code_constant_drift_is_detected(repo_copy, reg) -> None:
+    """A code literal listed as a legacy copy: found, then drifted. The registry lists none since the
+    base_bridge ADC literal was retired (OD-INC3-01), so the entry and its source are synthetic."""
+    reg = copy.deepcopy(reg)
+    src = repo_copy / "legacy_node.py"
+    reg["parameters"]["power.adc_reference_voltage"]["legacy_copies"] = [
+        {"file": "legacy_node.py", "code_constant": 5.0, "pattern": "adc_val * 5.0 / 1023.0"}]
+    src.write_text("v = adc_val * 5.0 / 1023.0\n")
+    assert not [i for i in cl.check_ownership(repo_copy, reg) if i.where == "power.adc_reference_voltage"]
+    src.write_text("v = adc_val * self.adc_ref / 1023.0\n")
     issues = cl.check_ownership(repo_copy, reg)
     assert any(i.where == "power.adc_reference_voltage" and "no longer found" in i.msg for i in issues)
+
+
+def test_retired_driver_settings_have_one_registry_owner(reg) -> None:
+    """OD-INC3-01: N and the signs are registry-held nominals; base_driver.yaml holds only the six
+    protected fields and owns nothing."""
+    p = reg["parameters"]
+    assert p["drive.encoder_counts_per_wheel_rev"]["nominal"]["value"] == 2000.0
+    assert "historical V1" in p["drive.encoder_counts_per_wheel_rev"]["nominal"]["provenance"]
+    for pid in ("drive.motor_signs", "drive.encoder_signs"):
+        assert p[pid]["nominal"]["owner"] == "registry" and p[pid]["nominal"]["value"] == [1, 1]
+        assert "UNVERIFIED" in p[pid]["nominal"]["provenance"]
+        assert p[pid]["change_class"] == "EA" and p[pid]["override_eligible"] is False and p[pid]["procedure"] == "VO-06"
+    assert not [o for o, d in reg["owners"].items() if d.get("file") == BASE]
+    assert yaml.safe_load((REPO / BASE).read_text()) == {"base_bridge": {"ros__parameters": {
+        "wheel_radius": 0.034, "wheel_separation": 0.31, "odom_frame": "odom", "base_frame": "base_link",
+        "left_joint_name": "left_wheel_joint", "right_joint_name": "right_wheel_joint"}}}
 
 
 # -------------------------------------------------------------------------------------- CLI

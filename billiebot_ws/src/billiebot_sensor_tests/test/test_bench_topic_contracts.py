@@ -10,12 +10,13 @@ import importlib.util
 import inspect
 import json
 import os
+from pathlib import Path
 
 import pytest
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchContext
-from launch.actions import DeclareLaunchArgument, ExecuteProcess
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch.utilities import perform_substitutions
 from launch_ros.actions import Node
 
@@ -477,9 +478,7 @@ def test_safe_propagation_launches_run_the_real_production_mission_controller(fi
 
 @pytest.mark.parametrize('filename', _SENSOR_NANO_LAUNCH_FILES)
 def test_sensor_nano_launches_never_start_the_motor_side_of_the_robot(filename):
-    """The Motor Nano, base_bridge and Nav2 are excluded from this whole campaign. In
-    particular base_bridge still publishes its own /battery_state from the Motor Nano's A0
-    (BLK-02), so starting it would put two publishers on the topic under test."""
+    """The Motor Nano, its driver and Nav2 are excluded from this whole campaign."""
     ld = _load_launch_module(filename).generate_launch_description()
     context = _context(ld)
     for entity in ld.entities:
@@ -487,6 +486,27 @@ def test_sensor_nano_launches_never_start_the_motor_side_of_the_robot(filename):
             continue
         package = _perform(context, entity._Node__package)
         assert package not in ('billiebot_base', 'nav2_bringup', 'slam_toolbox')
+
+
+@pytest.mark.parametrize('filename', [f for f in _SENSOR_NANO_LAUNCH_FILES if 'threshold' not in f])
+def test_acquisition_launches_refuse_before_they_start_anything(filename):
+    """INC-3: the bench bridge is retired and nothing here may own the Sensor Nano's port. The refusal
+    comes before every process and node of the launch, also when a port is given."""
+    ld = _load_launch_module(filename).generate_launch_description()
+    actions = [e for e in ld.entities if not isinstance(e, DeclareLaunchArgument)]
+    assert isinstance(actions[0], OpaqueFunction)
+    with pytest.raises(RuntimeError, match='no port was opened'):
+        actions[0].execute(_context(ld))
+    assert not [e for e in ld.entities if isinstance(e, Node)
+                and 'bridge' in _perform(_context(ld), e._Node__node_executable) and 'foxglove' not in
+                _perform(_context(ld), e._Node__node_executable)]
+
+
+def test_the_bench_package_opens_no_serial_port():
+    source = Path(__file__).resolve().parents[1] / 'billiebot_sensor_tests'
+    for f in source.rglob('*.py'):
+        text = f.read_text(encoding='utf-8')
+        assert 'import serial' not in text and 'serial.Serial' not in text, f
 
 
 def test_sensor_nano_thresholds_contain_no_visualization_knobs():

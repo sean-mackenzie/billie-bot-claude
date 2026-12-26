@@ -1,0 +1,639 @@
+"""Motor Nano driver state machine and serial cycle (SW §13.3, §13.4, §13.9). No ROS.
+
+One object owns the port for the life of the process and is called by one thread, once per cycle
+(`cycle()`). The clock and the port are given by the caller, so every timing rule is testable with a
+controlled clock.
+
+States: CLOSED, BOOT_WAIT, VERIFYING, INHIBITED, ACTIVE, FAULT_COMM, FAULT_RESET, FAULT_ROLE, as in the
+§13.4 table. The port is opened once; every fault state is left only by a new process.
+
+Serial transactions. One request, then its reply, then the next request. The protocol has no sequence number and
+the firmware's `OK` is the same for every `m` and for `r`. What can be known about a reply follows from the order
+alone (INC3B-F01). RevB executes one line at a time and prints at most one reply per line into one buffer, so a reply
+may be late or lost but never overtakes an earlier one:
+  * `_unanswered` is the ordered list of the lines that may still be answered. A reply is matched to the EARLIEST of its
+    shape; that line and all before it will not be answered any more. The true sender is that line or a later one.
+  * A reply therefore belongs to the current request for certain only if no earlier line of its shape is open.
+    Otherwise it is `ambiguous`: no measurement, no acknowledgement, and a failure of that transaction.
+  * Nothing else shortens the list: not time, a quiet line, an emptied input buffer or a repeated request. After a
+    lost reply it is the reply to a LATER request of the other shape that proves the lost one gone. Two open `e`
+    would stay ambiguous for ever, so no `e` is sent while an earlier one is open; the `m` of the cycle resolves it,
+    and in INHIBITED an `m 0 0` does. In a fault no `m` may be sent: there the doubt stays.
+  * After a time-out or an ambiguous reply the line is watched until it has been quiet for one more deadline before
+    the next request. That lets late replies arrive while they can still be told apart; it proves nothing. A first
+    zero does not wait for it.
+  * A reply that no open line can have sent is counted, and one more of its kind is then expected.
+"A zero was executed" is a weaker statement than "this request was acknowledged": a reply whose earliest sender is a
+zero, with no other `m` or `r` open after it, proves the first without telling which of several zeros answered.
+`zero_unconfirmed` ends with the first, `command_acknowledged` and `last_ack` need the second.
+Not detectable: a device that answers one line twice, or a corrupted line that forms another valid one (no checksum).
+Failures are counted per transaction type; five in a row of EITHER type is FAULT_COMM, so a type that
+keeps failing is not hidden by another that succeeds.
+
+Motion. The authorization is evaluated at the start of the cycle, again after the encoder transaction and
+once more immediately before the `m` request is written, from the state at that instant: a target is
+never computed before a blocking read and sent after it. When authority is gone the zero command is sent
+first thing, without waiting for the quiet period and without the per-cycle change bound.
+
+`m 0 0` on entry to INHIBITED is sent once. It is repeated while no zero is known to be executed (so that a failed
+write is not taken for a delivered zero), and once after a lost `e` reply, as above; the failure limit bounds both.
+Otherwise no `m` is sent and the firmware's own auto-stop holds the outputs at zero.
+
+Incomplete writes (INC3-F01). The driver keeps the bytes the host has accepted since the last CR, which is what
+the firmware's line buffer can hold at most:
+  * nothing, or one letter: the next request replaces the letter, so the link is still aligned;
+  * the start of an `m` that can only execute as `m 0 0`: a CR ends it before the next request, as a transaction of
+    its own. Its `OK` is never taken for that of the request after it;
+  * the start of an `m` with a digit 1 to 9, or an unknown number of bytes: ANY later line, a zero or an `e`
+    included, would first execute the fragment. The driver goes to FAULT_COMM at once and writes nothing more
+    in this process, not even at shutdown. No zero is sent and none is reported: `zero_unconfirmed` stays
+    true. What ends the last executed target is the firmware's auto-stop, which the host cannot confirm.
+    SW §13.4 asks for a zero attempt and `e` polling in FAULT_COMM; RevB cannot give both that and V2-MOB-009.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from collections import deque
+from dataclasses import dataclass, replace
+from typing import Callable
+
+from . import diff_drive as dd
+from . import encoder as enc
+from . import motor_protocol as mp
+from .authorization import LIMIT_FIELDS, AuthorizationGate, Decision
+from .driver_config import MotorConfiguration
+from .serial_port import PortError, PortLost
+
+CLOSED, BOOT_WAIT, VERIFYING, INHIBITED, ACTIVE, FAULT_COMM, FAULT_RESET, FAULT_ROLE = range(8)  # BaseStatus STATE_*
+STATE_NAMES = ("CLOSED", "BOOT_WAIT", "VERIFYING", "INHIBITED", "ACTIVE", "FAULT_COMM", "FAULT_RESET", "FAULT_ROLE")
+FAULTS = (FAULT_COMM, FAULT_RESET, FAULT_ROLE)
+ROLE_NOT_ATTEMPTED, ROLE_IN_PROGRESS, ROLE_VERIFIED, ROLE_FAILED = range(4)                    # RoleVerification
+FLT_ROLE, FLT_COMM, FLT_RESTART = "FLT-ROLE-MOTOR", "FLT-BASE-COMM", "FLT-BASE-RESTART"
+ZERO_REQUEST = mp.motor_request(0, 0, 0)
+MAX_OPEN = 32             # the failure limit keeps `_unanswered` far shorter; only polling a silent device in a fault gets here
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Driver settings (SW §13.10 "driver defaults", engineering-authorized; provisional)."""
+    cycle_s: float = 1.0 / 30.0                  # P-MOB-06
+    boot_wait_s: float = 2.5                     # P-MOB-09
+    listen_s: float = 0.5                        # SW §12.2 silent listening before the first request
+    reply_timeout_s: float = 0.020               # P-MOB-08
+    failure_limit: int = 5                       # P-MOB-08
+    # Role verification is terminal: one lost millisecond would need a process restart, which resets the
+    # device again. Its two requests therefore get a longer window, once each, not repeated requests.
+    verify_timeout_s: float = 0.25
+    stationary_samples: int = 3                  # equal `e` replies needed before `r`
+    step_factor: float = 2.0                     # P-MOB-15: times the smoother's limit per cycle
+    no_motion_target: int = 6                    # P-MOB-18 [count/frame]
+    no_motion_measured: float = 1.0
+    no_motion_s: float = 1.0
+    uncommanded_measured: float = 3.0
+    uncommanded_s: float = 0.3
+    tracking_window_s: float = 0.3               # averaging window of tracking_error
+
+
+@dataclass
+class Counters:
+    reply_timeouts: int = 0
+    malformed_replies: int = 0
+    unexpected_replies: int = 0
+    late_replies: int = 0
+    ambiguous_replies: int = 0
+    write_failures: int = 0
+
+
+@dataclass(frozen=True)
+class Reply:
+    ok: bool                                     # the expected reply, unambiguously to this request
+    counts: tuple[int, int] | None = None
+    ambiguous: bool = False
+    t_sent: float = math.nan
+    t_reply: float = math.nan
+    written: bool = False                        # the host accepted the whole request
+    zero: bool = False                           # proves that an `m 0 0` was executed after every other `m`
+
+
+@dataclass(eq=False)
+class _Line:
+    """A request that was written in full and may still be answered."""
+    kind: str                                    # shape of its reply
+    zero: bool                                   # `m 0 0`
+
+
+@dataclass(frozen=True)
+class Report:
+    """Everything one cycle established. Times are the driver's monotonic clock."""
+    t: float
+    state: int
+    reasons: tuple[str, ...]
+    role: int
+    role_reason: str
+    decision: Decision
+    command_sent: bool
+    command_acknowledged: bool
+    target: dd.WheelTarget | None                # sent in this cycle, wheel frame
+    wire_target: tuple[int, int] | None          # the arguments of the `m` request
+    scaled: bool
+    sample: enc.Sample | None
+    odometry: enc.OdometrySample | None
+    measured_cpf: tuple[float, float] | None
+    measured_speed: tuple[float, float] | None
+    tracking_error: tuple[float, float] | None
+    last_ack: float | None
+    counters: Counters
+    rejected_samples: int
+    resets_detected: int
+    no_motion_suspected: bool
+    motion_while_inhibited: bool
+    odometry_discontinuity: bool
+    last_accepted_sample: float | None
+    zero_unconfirmed: bool
+
+
+class _Sustained:
+    """True once a condition has held for `hold` seconds; unknown samples neither advance nor clear it."""
+
+    def __init__(self, hold: float):
+        self.hold, self.since, self.active = hold, None, False
+
+    def update(self, t: float, condition: bool | None) -> bool:
+        if condition is False:
+            self.since, self.active = None, False
+        elif condition is True:
+            self.since = t if self.since is None else self.since
+            self.active = t - self.since >= self.hold - 1e-9
+        return self.active
+
+
+class MotorDriver:
+    def __init__(self, config: MotorConfiguration, gate: AuthorizationGate, open_port: Callable[[], object],
+                 settings: Settings = Settings(), clock: Callable[[], float] = time.monotonic,
+                 wall_clock: Callable[[], float] = time.time):
+        self.cfg, self.gate, self.settings, self.clock, self.wall_clock = config, gate, settings, clock, wall_clock
+        self._open_port = open_port
+        self.port = None
+        self.state = CLOSED
+        self.fault_reasons: list[str] = []
+        self.role, self.role_reason = ROLE_NOT_ATTEMPTED, "port not opened"
+        self.counters = Counters()
+        self.encoder_reset = "not attempted"
+        self._reader = mp.ReplyReader()
+        self._fail = {mp.COUNTS: 0, mp.OK: 0}
+        self._unanswered: deque[_Line] = deque(maxlen=MAX_OPEN)            # in the order sent
+        self._order_lost = False                 # a line had to be dropped from `_unanswered`: no reply is certain any more
+        self._quiet_needed = False
+        self._line: bytes | None = b""           # accepted by the host since the last CR; None: not known
+        self._phase, self._phase_t = "", 0.0
+        self._still: list[tuple[int, int]] = []
+        self._zero_pending = False
+        self._interruptions = 0                  # of the authority, as seen at the start of this cycle
+        self._zero_tried = False                 # written in full since authority was lost
+        self._previous = (0.0, 0.0)              # continuous wheel target sent last [m/s]
+        self._in_force: tuple[tuple[int, int], bool] | None = None   # (target counts, acknowledged) since the last m
+        self.tracker = enc.EncoderTracker(config.r, config.n, config.wheel_max, config.encoder_signs)
+        self.odometry = enc.Odometry(config.r, config.n, config.b)
+        self._gap = False
+        self._last_ack: float | None = None
+        self._last_accepted: float | None = None
+        self._errors: deque[tuple[float, float, float]] = deque()
+        self._no_motion = [_Sustained(settings.no_motion_s) for _ in (0, 1)]
+        self._uncommanded = [_Sustained(settings.uncommanded_s) for _ in (0, 1)]
+        self._opened = False
+        self._begin_cycle()
+
+    # ------------------------------------------------------------------------------ cycle
+    def _begin_cycle(self) -> None:
+        self._sent: tuple[dd.WheelTarget, tuple[int, int], bool] | None = None
+        self._acked = False
+        self._scaled = False
+        self._sample: enc.Sample | None = None
+        self._odom: enc.OdometrySample | None = None
+        self._measured: tuple[float, float] | None = None
+
+    def cycle(self) -> Report:
+        self._begin_cycle()
+        try:
+            if self.state == CLOSED:
+                self._open()
+            elif self.state == BOOT_WAIT:
+                self.port.read(0.0)                                  # bootloader output is discarded
+                if self.clock() - self._phase_t >= self.settings.boot_wait_s:
+                    self._drain()
+                    self.state, self._phase, self._phase_t = VERIFYING, "listen", self.clock()
+                    self.role, self.role_reason = ROLE_IN_PROGRESS, "listening for unsolicited data"
+            elif self.state == VERIFYING:
+                self._verify()
+            elif self.state in (INHIBITED, ACTIVE):
+                self._run()
+            elif self.state in (FAULT_COMM, FAULT_RESET) and self.port is not None:
+                if self._unsafe():
+                    self._stray(self.port.read(0.0))                 # receive only: a line would run the fragment
+                else:
+                    self._poll_encoders(faulted=True)
+        except PortLost as exc:
+            self._lost(str(exc))
+        return self._report()
+
+    def _open(self) -> None:
+        if self._opened:                                             # one open per process, successful or not
+            return
+        self._opened = True
+        try:
+            self.port = self._open_port()
+        except PortError as exc:
+            self.fault_reasons = [f"port not opened: {exc}"]
+            return
+        self.state, self._phase_t = BOOT_WAIT, self.clock()
+        self.role_reason = "waiting for the device to boot"
+
+    def _lost(self, why: str) -> None:
+        if self.port is not None:
+            self.port.close()
+            self.port = None
+        self._quiet_needed = False
+        self._in_force = None
+        self._zero_pending = self._zero_pending or self.state == ACTIVE
+        if self.state not in FAULTS:
+            self.state, self.fault_reasons = FAULT_COMM, [f"{FLT_COMM}: {why}; the port is not reopened"]
+            if self.role != ROLE_VERIFIED:
+                self.role, self.role_reason = ROLE_FAILED, f"device lost during verification: {why}"
+
+    def close(self) -> None:
+        """Process shutdown: a last zero if a non-zero target may be in force, with its acknowledgement awaited
+        so that it has left the host, then the port is closed. Nothing is written after a fragment that may move."""
+        if self.port is None:
+            return
+        try:
+            if not self._unsafe() and (self.state == ACTIVE or (self._zero_pending and self.state not in FAULTS)):
+                self._send_zero()
+        except PortError:
+            pass
+        if self.port is not None:
+            self.port.close()
+            self.port = None
+
+    # ---------------------------------------------------------------------- serial transactions
+    def _drain(self) -> None:
+        self.port.read(0.0)
+        self._reader.clear()
+
+    def _stray(self, data: bytes) -> None:
+        """Lines that arrive while no request is outstanding."""
+        for kind, _ in self._reader.feed(data):
+            self._unmatched(kind)
+
+    def _unmatched(self, kind: str) -> None:
+        if kind == mp.MALFORMED:
+            self.counters.malformed_replies += 1
+        elif (line := self._match(kind)) is not None:
+            self.counters.late_replies += 1
+            if self._zero_tried and not self._unsafe() and self._proves_zero(line):
+                self._zero_pending = False
+        else:
+            self.counters.unexpected_replies += 1
+            self._expect(kind, zero=False)                           # replies and requests have slipped
+
+    def _expect(self, kind: str, zero: bool) -> _Line:
+        self._order_lost = self._order_lost or len(self._unanswered) == MAX_OPEN
+        self._unanswered.append(line := _Line(kind, zero))
+        return line
+
+    def _may_answer(self, kind: str) -> bool:
+        return any(line.kind == kind for line in self._unanswered)
+
+    def _match(self, kind: str) -> _Line | None:
+        """The earliest open line that can have sent this reply. It and all lines before it are closed."""
+        if not self._may_answer(kind):
+            return None
+        while (line := self._unanswered.popleft()).kind != kind:
+            pass
+        return line
+
+    def _proves_zero(self, line: _Line) -> bool:
+        """`line` is the earliest possible sender of an `OK`; the later ones are still open."""
+        return not self._order_lost and line.zero and all(x.zero for x in self._unanswered if x.kind == mp.OK)
+
+    def _unsafe(self) -> bool:
+        """A further byte could end a line that moves a wheel."""
+        return self._line is None or mp.may_move(self._line)
+
+    def _settle_line(self, preempt: Callable[[], bool] = lambda: False) -> None:
+        """Before a request: take what is already there, and after a time-out wait for a quiet line."""
+        if (data := self.port.read(0.0)):
+            self._stray(data)
+        if self._quiet_needed:
+            quiet = self.settings.reply_timeout_s
+            end, limit = self.clock() + quiet, self.clock() + 3 * quiet
+            while (now := self.clock()) < min(end, limit):
+                if preempt():
+                    break
+                if (data := self.port.read(min(end - now, 0.005))):
+                    self._stray(data)
+                    end = self.clock() + quiet
+            else:
+                if now >= end:                                       # quiet, not merely the time limit
+                    self._quiet_needed = False                       # says nothing about the replies still open
+        if self._reader.partial:                                     # an unterminated fragment answers nothing
+            self.counters.malformed_replies += 1
+            self._reader.clear()
+
+    def _transact(self, request: bytes, expect: str, timeout: float) -> Reply:
+        """One request and its reply. `_settle_line` has been called; nothing else is in progress. The only
+        place that writes."""
+        if self._unsafe():
+            return Reply(False)
+        if b" " in self._line and request != mp.CR:                  # past the letter: only a CR ends it
+            failures = dict(self._fail)
+            self._transact(mp.CR, mp.OK, timeout)                    # executes as `m 0 0`, with its own reply
+            self._fail = failures                                    # neither a success nor a failure of its class
+            if self._line:
+                return self._failed(expect)
+        before = self._line
+        self._line = None                                            # not known while, or if, the write fails
+        sent = self.port.write(request, timeout)
+        if 0 < sent <= len(request):
+            self._line = request[:sent].rsplit(mp.CR, 1)[-1]
+        elif sent == 0:
+            self._line = before
+        if sent != len(request):
+            self.counters.write_failures += 1
+            return self._failed(expect)
+        t_sent = self.clock()
+        deadline = t_sent + timeout
+        mine = self._expect(expect, zero=expect == mp.OK and request == ZERO_REQUEST)
+        got: list[tuple[tuple[int, int] | None, float]] = []
+        certain = zero = False
+        while (now := self.clock()) < deadline and not certain:
+            data = self.port.read(deadline - now)
+            for kind, counts in self._reader.feed(data) if data else ():
+                if kind == expect and not certain:
+                    line = self._match(kind)
+                    certain, zero = line is mine and not self._order_lost, zero or self._proves_zero(line)
+                    got.append((counts, self.clock()))
+                else:
+                    self._unmatched(kind)
+        if not got:
+            self.counters.reply_timeouts += 1
+            self._quiet_needed = True
+            return replace(self._failed(expect), written=True)
+        counts, t_reply = got[-1]
+        self.counters.late_replies += len(got) - 1
+        if not certain:
+            self._quiet_needed = True
+            self.counters.ambiguous_replies += 1
+            self._count_failure(expect)
+            return Reply(False, counts, True, t_sent, t_reply, True, zero)
+        if expect in self._fail:
+            self._fail[expect] = 0
+        return Reply(True, counts, False, t_sent, t_reply, True, zero)
+
+    def _count_failure(self, expect: str) -> None:
+        if expect in self._fail:
+            self._fail[expect] += 1
+
+    def _failed(self, expect: str) -> Reply:
+        self._count_failure(expect)
+        return Reply(False)
+
+    # ------------------------------------------------------------------------------ verification
+    def _verify(self) -> None:
+        s = self.settings
+        if self._phase == "listen":
+            if self.port.read(0.0):
+                self._role_failed("unsolicited data while listening: another device, or noise at another baud rate")
+            elif self.clock() - self._phase_t >= s.listen_s:
+                self._phase = "baud"
+            return
+        if self._phase == "baud":
+            r = self._transact(mp.baud_request(), mp.BAUD_REPLY, s.verify_timeout_s)
+            if not r.ok or self._other_lines():
+                self._role_failed("no clean `57600` reply to the baud-rate request")
+                return
+            self._phase = "counts"
+            self.role_reason = "baud-rate reply correct"
+            return
+        self._settle_line()
+        r = self._transact(mp.encoder_request(), mp.COUNTS,
+                           s.verify_timeout_s if self._phase == "counts" else s.reply_timeout_s)
+        if self._phase == "counts":
+            if not r.ok or self._other_lines():
+                self._role_failed("no clean reply of two integers to the encoder request")
+                return
+            self.role, self.role_reason, self._phase = ROLE_VERIFIED, "", "still"
+        if not r.ok:
+            self._encoders_not_reset("skipped: the encoder reading was not reliable")
+            return
+        self._still.append(r.counts)
+        if len(set(self._still)) > 1:
+            self._encoders_not_reset("skipped: the wheels were moving")
+        elif len(self._still) >= s.stationary_samples:
+            self._settle_line()
+            r = self._transact(mp.reset_encoders_request(), mp.OK, s.reply_timeout_s)
+            self.encoder_reset = "done" if r.ok else "unconfirmed; not repeated"
+            self._enter_inhibited()
+
+    def _other_lines(self) -> bool:
+        c = self.counters
+        return bool(c.malformed_replies or c.unexpected_replies or c.late_replies)
+
+    def _encoders_not_reset(self, why: str) -> None:
+        self.encoder_reset = why
+        self._enter_inhibited()
+
+    def _role_failed(self, why: str) -> None:
+        self.state, self.role, self.role_reason = FAULT_ROLE, ROLE_FAILED, why
+        self.fault_reasons = [f"{FLT_ROLE}: {why}"]
+
+    # ------------------------------------------------------------------------- normal operation
+    def _decide(self) -> Decision:
+        d = self.gate.evaluate(self.clock())
+        exp = self.cfg.override_expires
+        if exp is not None and self.wall_clock() >= exp:             # V2-CFG-012: no value changes, motion ends
+            why = "CND-CFG-EXPIRED: a motion-relevant temporary override has expired"
+            return Decision(False, d.reasons + (why,), lease_valid=d.lease_valid, lease_epoch=d.lease_epoch,
+                            lease_sequence=d.lease_sequence)
+        return d
+
+    def _enter_inhibited(self) -> None:
+        self.state, self._zero_pending, self._previous = INHIBITED, True, (0.0, 0.0)
+        self._zero_tried = False
+
+    def _run(self) -> None:
+        d = self._decide()
+        if self.state == ACTIVE and (not d.permitted or d.interruptions != self._interruptions):
+            self._enter_inhibited()                                  # also for a hold or revocation that is over already
+        self._interruptions = d.interruptions
+        self._settle_line(preempt=lambda: (self._zero_pending and not self._zero_tried)
+                          or (self.state == ACTIVE and not self._decide().permitted))
+        if self._zero_pending or (self.state == INHIBITED and self._may_answer(mp.COUNTS)):
+            self._send_zero()                                        # the second: its `OK` closes a lost `e`
+            if self.state in FAULTS:
+                return
+        self._poll_encoders()
+        if self.state in FAULTS:
+            return
+        if self.state == INHIBITED:
+            if self._zero_pending or not self._decide().permitted:
+                return
+            self.state, self._previous = ACTIVE, (0.0, 0.0)
+        self._settle_line(preempt=lambda: not self._decide().permitted)
+        d = self._decide()
+        plan = self._plan(d) if d.permitted else None
+        last = self._decide()                                        # the instant of transmission
+        if last.permitted and plan is not None and (last.v, last.w, last.envelope, last.issued) != (d.v, d.w, d.envelope, d.issued):
+            plan = self._plan(last)
+        if not last.permitted or last.interruptions != self._interruptions or plan is None:
+            self._enter_inhibited()
+            self._send_zero()
+            return
+        target, following, self._scaled = plan
+        self._send(target, following)
+
+    def _plan(self, d: Decision) -> tuple[dd.WheelTarget, tuple[float, float], bool]:
+        """(integer target, continuous target, scaled) for an authorized command."""
+        c = self.cfg
+        # The limits in force now AND those the command was issued under: neither relaxes the other.
+        active, issued = c.limits_for(d.envelope), c.limits_for(d.issued)
+        env = replace(active, **{f: min(getattr(active, f), getattr(issued, f)) for f in LIMIT_FIELDS})
+        v, w, s = dd.scale_to_limits(d.v, d.w, c.b, env.wheel, env.linear, env.angular)
+        bound = dd.wheel_step_bound(env.linear_acceleration, env.angular_acceleration, c.b, self.settings.cycle_s,
+                                    self.settings.step_factor)
+        wheels = dd.wheel_speeds(v, w, c.b)
+        nxt = dd.step_toward(self._previous, wheels, bound) if bound > 0.0 else (0.0, 0.0)
+        # An intermediate target must satisfy the limits in force now, which may have been lowered.
+        bv, bw = dd.body_twist(*nxt, c.b)
+        k = dd.limit_scale(bv, bw, c.b, env.wheel, env.linear, env.angular)
+        nxt = (nxt[0] * k, nxt[1] * k)
+        limit = min(dd.max_counts(env.wheel, c.r, c.n, c.tf), mp.INT16_MAX)
+        return dd.quantize(nxt, c.r, c.n, c.tf, limit, c.min_effective), nxt, s < 1.0
+
+    def _send_zero(self) -> None:
+        self._settle_line(preempt=lambda: not self._zero_tried)      # a first stop does not wait for a quiet line
+        self._send(dd.WheelTarget((0, 0), (0.0, 0.0), False, False), (0.0, 0.0))
+
+    def _send(self, target: dd.WheelTarget, continuous: tuple[float, float]) -> None:
+        wire = (self.cfg.motor_signs[0] * target.counts[0], self.cfg.motor_signs[1] * target.counts[1])
+        limit = max(abs(wire[0]), abs(wire[1]))
+        r = self._transact(mp.motor_request(wire[0], wire[1], limit), mp.OK, self.settings.reply_timeout_s)
+        self._previous = continuous
+        self._acked = r.ok
+        if r.written:
+            self._sent = (target, wire, r.ok)
+            self._in_force = (target.counts, r.ok)
+            self._zero_tried = target.counts == (0, 0)
+        else:
+            self._in_force = None
+            if self._unsafe():
+                self._framing_lost()
+            elif self.state not in FAULTS:
+                self._enter_inhibited()                              # a zero is the next request
+        if r.ok:
+            self._last_ack = r.t_reply
+        if target.counts == (0, 0) and r.zero:
+            self._zero_pending = False
+        self._check_failures()
+
+    def _check_failures(self) -> None:
+        worst = max(self._fail, key=lambda k: self._fail[k])
+        if self._fail[worst] >= self.settings.failure_limit and self.state not in FAULTS:
+            what = "encoder" if worst == mp.COUNTS else "motor"
+            self._fault(FAULT_COMM, f"{FLT_COMM}: {self._fail[worst]} consecutive {what} replies missing or unusable")
+
+    def _framing_lost(self) -> None:
+        """No zero attempt and no polling: either would execute the fragment first."""
+        held = "an unknown part of a command" if self._line is None else f"`{self._line.decode('ascii')}`"
+        self.state, self._zero_pending, self._previous = FAULT_COMM, True, (0.0, 0.0)
+        self.fault_reasons = [f"{FLT_COMM}: incomplete motor command: {held} may be in the Motor Nano's line buffer and "
+                              "any further line would execute it; nothing more is sent, no zero command was issued"]
+
+    def _fault(self, state: int, why: str) -> None:
+        attempt_zero = state == FAULT_COMM
+        self.state, self.fault_reasons, self._previous = state, [why], (0.0, 0.0)
+        if attempt_zero:                                             # one attempt; afterwards `e` only
+            self._zero_pending = True
+            self._send_zero()
+
+    # ------------------------------------------------------------------------------- encoders
+    def _poll_encoders(self, faulted: bool = False) -> None:
+        self._settle_line(preempt=lambda: self.state == ACTIVE and not self._decide().permitted)
+        if self._may_answer(mp.COUNTS) and not faulted:              # two open `e` could never be told apart
+            return
+        r = self._transact(mp.encoder_request(), mp.COUNTS, self.settings.reply_timeout_s)
+        if r.counts is None:
+            self._gap = True
+            if self._unsafe() and not faulted:
+                self._framing_lost()
+            if not faulted:
+                self._check_failures()
+            return
+        t = 0.5 * (r.t_sent + r.t_reply)
+        s = self.tracker.update(r.counts, t, after_gap=self._gap, ambiguous=r.ambiguous)
+        self._sample = s
+        if not r.ambiguous:
+            self._gap = False
+        if s.kind == enc.RESET:
+            if not faulted:
+                self._fault(FAULT_RESET, f"{FLT_RESTART}: Motor Nano reset detected ({s.reason})")
+            else:
+                self.fault_reasons.append(f"{FLT_RESTART}: Motor Nano reset detected after the fault")
+            return
+        if faulted:
+            return
+        if s.kind == enc.ACCEPTED:
+            self._last_accepted = s.t
+            self._odom = self.odometry.integrate(s)
+            self._measured = (s.delta[0] * self.cfg.tf / s.dt, s.delta[1] * self.cfg.tf / s.dt)
+        self._monitor(t)
+        if self.tracker.consecutive_rejected >= self.settings.failure_limit:
+            self._fault(FAULT_COMM, f"{FLT_COMM}: {self.tracker.consecutive_rejected} consecutive encoder samples "
+                                    f"rejected ({s.reason})")
+            return
+        self._check_failures()
+
+    def _monitor(self, t: float) -> None:
+        """Compares the target that was in force during the sample interval with the measurement."""
+        if self._in_force is None:
+            return
+        (target, acked), m, s = self._in_force, self._measured, self.settings
+        for i in (0, 1):
+            self._no_motion[i].update(t, None if m is None else
+                                      acked and abs(target[i]) >= s.no_motion_target and abs(m[i]) < s.no_motion_measured)
+            self._uncommanded[i].update(t, None if m is None else target == (0, 0) and abs(m[i]) >= s.uncommanded_measured)
+        if m is not None:
+            self._errors.append((t, target[0] - m[0], target[1] - m[1]))
+        while self._errors and t - self._errors[0][0] > s.tracking_window_s:
+            self._errors.popleft()
+
+    # --------------------------------------------------------------------------------- report
+    def _report(self) -> Report:
+        c, now = self.cfg, self.clock()
+        d = self._decide()
+        if self.state in FAULTS or (self.state == CLOSED and self.fault_reasons):
+            reasons = tuple(self.fault_reasons)
+        elif self.state in (CLOSED, BOOT_WAIT, VERIFYING):
+            reasons = (self.role_reason,)
+        elif self.state == ACTIVE:
+            reasons = ()
+        else:
+            reasons = d.reasons
+        if self._zero_pending and self.state not in (CLOSED, BOOT_WAIT, VERIFYING):
+            reasons += ("the zero command is not acknowledged",)
+        speed = None
+        if self._measured is not None:
+            speed = tuple(dd.frame_speed(m, c.r, c.n, c.tf) for m in self._measured)
+        err = None
+        if self._measured is not None and self._errors:
+            k = dd.frame_speed(1.0, c.r, c.n, c.tf) / len(self._errors)
+            err = (k * sum(e[1] for e in self._errors), k * sum(e[2] for e in self._errors))
+        broken = self._sample is not None and self._sample.kind in (enc.REJECTED, enc.AMBIGUOUS, enc.RESET)
+        return Report(
+            now, self.state, reasons, self.role, self.role_reason, d, self._sent is not None, self._acked,
+            self._sent[0] if self._sent else None, self._sent[1] if self._sent else None, self._scaled,
+            self._sample, self._odom, self._measured, speed, err, self._last_ack, Counters(**vars(self.counters)),
+            self.tracker.rejected, self.tracker.resets, any(x.active for x in self._no_motion),
+            any(x.active for x in self._uncommanded), broken or self.tracker.discontinuity_latched,
+            self._last_accepted, self._zero_pending)

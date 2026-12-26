@@ -191,4 +191,4 @@ def test_original_calibration_tests_pass(repo_root):
                         str(repo_root / "tools" / "calibration" / "tests")], capture_output=True, text=True, timeout=300,
                        cwd=repo_root)
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-2000:]
-    assert "27 passed" in r.stdout
+    assert "30 passed" in r.stdout

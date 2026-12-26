@@ -9,7 +9,8 @@ Separation kept explicit (assignment §5.1):
 An `OK` says only that the firmware parsed the command (SW §12.3, HF-18).
 
 Faults (SW §31.4), selected and scheduled by faults.FaultSchedule:
-  no_reply                the reply to a command is not sent (the command has executed)
+  no_reply                the reply to a command is not sent (the command has executed); request: only for this
+                          command text, for example `m 0 0`
   late_reply              delay_ms (default 300): the reply leaves that much later; later replies queue behind it
   corrupted_reply         mode bitflip (default; index, bit), truncate (CR LF removed, merging lines) or garbage
   torn_encoder_count      the `e` reply shows a torn 32-bit read of one wheel (wheel left|right, step +-1,
@@ -44,7 +45,7 @@ class MotorNanoDevice(SimDevice):
     role = "motor_nano"
     baud = BAUDRATE
     fault_params = {
-        "no_reply": set(),
+        "no_reply": {"request"},
         "late_reply": {"delay_ms"},
         "corrupted_reply": {"mode", "index", "bit"},
         "torn_encoder_count": {"wheel", "preset", "step", "split_bytes"},
@@ -158,8 +159,10 @@ class MotorNanoDevice(SimDevice):
             rest = rest[cut:]
         for line in lines:
             self.faults.update(t_us, **self._counters())
-            if self.faults.apply("no_reply") is not None:
-                self.log.add("REPLY_SUPPRESSED", text=line.decode("latin-1"))
+            number, request = self.fw.answering.popleft()            # RevB prints one line per command, in order
+            spec = self.faults.active("no_reply")
+            if spec is not None and spec.params.get("request", request) == request and self.faults.apply("no_reply"):
+                self.log.add("REPLY_SUPPRESSED", text=line.decode("latin-1"), command=number, request=request)
                 continue
             delay = 0
             late = self.faults.apply("late_reply")
@@ -168,7 +171,7 @@ class MotorNanoDevice(SimDevice):
             bad = self.faults.apply("corrupted_reply")
             if bad is not None:
                 line = self._corrupt(line, bad.params, bad.applied)
-            self.log.add("REPLY", text=line.decode("latin-1"), delay_us=delay)
+            self.log.add("REPLY", text=line.decode("latin-1"), delay_us=delay, command=number, request=request)
             self._send(line, t_us + delay)
 
     def _corrupt(self, line: bytes, params: dict[str, Any], n: int) -> bytes:

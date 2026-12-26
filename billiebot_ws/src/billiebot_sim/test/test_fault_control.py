@@ -127,3 +127,12 @@ def test_sensor_nano_time_trigger_is_not_activated_early_by_setup_records():
     assert not d.log.of_kind("FAULT_ACTIVATED")
     d.advance_to(701_000)
     assert [e.t_us for e in d.log.of_kind("FAULT_ACTIVATED")] == [700_000]
+
+
+def test_a_motor_nano_on_the_sensor_port_is_silent_and_persistent():
+    d = SensorNanoDevice({"boot_silent_ms": 100}, [{"fault": "wrong_role", "trigger": {"at_us": 0}}])
+    d.advance_to(5_000_000)
+    assert d.read() == b"" and d.records_formed == 0 and d.effective_baud == 57600
+    assert [e.kind for e in d.log.of_kind("WRONG_ROLE", "FAULT_CLEARED")] == ["WRONG_ROLE"]
+    with pytest.raises(FaultError):
+        SensorNanoDevice({}, [{"fault": "wrong_role", "trigger": {"at_us": 0}, "clear": {"duration_us": 5}}])
