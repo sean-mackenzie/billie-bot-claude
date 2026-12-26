@@ -27,8 +27,8 @@ endpoint is accepted only under the non-physical execution contract (`BILLIEBOT_
 if it is the live simulator's own pseudoterminal.
 
 With the repository's configuration the Motor Nano driver verifies the device, polls the encoders and
-stays `INHIBITED`: the signs are unverified, no safety timing or envelope is established, and no
-physical qualification record exists. `/base/status` and `/system/node_status` list each reason.
+stays `INHIBITED`: the signs are unverified and no physical qualification record exists. Wheel motion is measured
+and published all the same (`/odom`, `/joint_states`). `/base/status` and `/system/node_status` list each reason.
 
 ## What permits a non-zero wheel target
 
@@ -72,11 +72,32 @@ leave five unusable replies of one type, which is `FAULT_COMM`; after that fault
 the process is restarted. Limits: a device that answered one line twice, or a corrupted line that forms another
 valid one, could not be recognized; the protocol has neither numbers nor checksums.
 
-**Contract for the supervisor (INC-4).** A lease with motion authority is honoured only in an epoch in which
+**Contract with the supervisor (`billiebot_safety`).** A lease with motion authority is honoured only in an epoch in which
 this driver has already received a lease *without* it (source `NONE` or validity 0). The supervisor starts
 each epoch that way and leaves it only on an operator request, so a driver that restarts, or sees a new
 supervisor, never resumes on a grant that was already running. Equal or lower lease sequences never
-extend validity, and any loss of authority discards the held command.
+extend validity, and any loss of authority discards the held command. `interruption` counts the ends of authority and
+the beginnings and ends of holds: a lease with another count drops the held command and every earlier lease, so a
+revocation or hold whose own message was never received still takes effect.
+
+**Integer targets (OD-INC4-02).** Limits hold for what is sent, not for the command before rounding. `realize` takes the
+nearest integer pair (AN-02) when its body speeds and both wheel speeds are within every limit in force; otherwise the
+feasible pair within three counts below it that deviates least, a deviation across the path counting four times one along it. Ties:
+smaller |left| + |right|, then smaller |left|. Only magnitudes enter, so the rule is sign-symmetric. Straight 0.20 m/s gives
+61 counts per frame (0.1974 m/s); the nearest, 62, would be 0.2007 m/s. These are calculated targets, not measured speeds.
+
+**Motion against command (SW §23.6).** Every accepted encoder interval is compared per wheel with the targets in force
+during it. The driver inhibits itself and the fault needs a new authorization; the supervisor latches it.
+
+| Fault | Condition per wheel | For |
+|---|---|---|
+| `FLT-BASE-NOMOTION` | acknowledged target ≥ 6, measured < 1 count/frame | 1.0 s |
+| `FLT-BASE-TRACK` | measured > 1.5 × target + 6 counts/frame, or opposite sign | 0.3 s |
+| `FLT-BASE-UNCMD` | target zero, measured ≥ 3 counts/frame | 0.3 s |
+
+An interval that is longer than 2.5 driver cycles, follows an unanswered request or spans targets with different verdicts is
+unknown: it neither adds to a fault nor ends one. Wheels are still measured after a driver fault while the encoder replies
+can be attributed. No feedback means *unavailable*, never zero speed.
 
 ## Values
 
@@ -97,7 +118,7 @@ modules, provisional as SW §26.7 marks them.
 - The Sensor Nano driver publishes raw counts. Voltage, plausible rates and frozen values are for the battery
   monitor (INC-5). A Sensor Nano whose IMU failed at power-up sends only `B`, `P` and `S`, which is one type
   short of role verification (SW §14.3): it is reported as `FLT-ROLE-SENSOR`, without battery data.
-- `no_motion_suspected` and `motion_while_inhibited` are indications; latching a fault is INC-4 (#73).
+- Faults are latched, kept across restarts and cleared by the supervisor (`billiebot_safety`), not here.
 
 Tests: `test/` (E1, no device) and `billiebot_tests/e2/test_e2_{motor,sensor}_nano_driver.py` (E2, installed nodes
 against the simulators).
