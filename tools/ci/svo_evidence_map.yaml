@@ -862,6 +862,7 @@ claims:
                  test_the_device_disappearing_is_terminal,
                  "test_a_reset_of_the_device_stops_all_motor_commands[long-boot-1000]",
                  "test_a_reset_of_the_device_stops_all_motor_commands[short-boot-5]",
+                 "test_a_reset_of_the_device_stops_all_motor_commands[short-boot-5-next-command]",
                  test_counter_wrap_torn_reads_and_odometry,
                  test_reversed_simulated_feedback_is_visible_and_not_repaired]}
       - {tier: E2, module: e2.test_e2_sensor_nano_driver,

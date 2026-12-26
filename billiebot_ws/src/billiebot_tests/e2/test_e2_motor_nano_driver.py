@@ -525,7 +525,8 @@ def test_persistent_reply_faults_end_in_the_communication_fault(motor, name, spe
 
 def stop_in_doubt(m, seconds):
     """A clean stop as the control; then motion until the scenario's faults show, and authority ends after the driver's
-    second report of a failure. Returns (time of the clean stop, time of the second stop)."""
+    second report of a failure. The stop follows that report at once: only then is the reply to the last target surely
+    still under way when the zero is sent. Returns (time of the clean stop, time of the second stop)."""
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
     m.drive(STRAIGHT, seconds=0.3)
@@ -533,7 +534,7 @@ def stop_in_doubt(m, seconds):
     m.drive(STRAIGHT, seconds=0.0)
     failures = lambda s: s.reply_timeouts + s.malformed_replies                             # noqa: E731
     base = failures(m.status[-1][1])
-    wait_for(lambda: len({failures(s) for _, s in m.status[-8:] if failures(s) > base}) >= 2, 10.0, "two failing cycles")
+    wait_for(lambda: len({failures(s) for _, s in m.status[-8:] if failures(s) > base}) >= 2, 10.0, "two failing cycles", interval_s=0.002)
     t_stop = m.station.set(STANDBY)
     time.sleep(seconds)
     return t_clean, t_stop
@@ -665,11 +666,15 @@ def test_the_device_disappearing_is_terminal(motor):
 
 
 # --------------------------------------------------------------------------- resets and encoders
-@pytest.mark.parametrize("name, silent_ms", [("short-boot", 5), ("long-boot", 1000)])
-def test_a_reset_of_the_device_stops_all_motor_commands(motor, name, silent_ms):
+@pytest.mark.parametrize("name, silent_ms, at", [pytest.param("short-boot", 5, 160, id="short-boot-5"),
+                                                 pytest.param("short-boot-next", 5, 161, id="short-boot-5-next-command"),
+                                                 pytest.param("long-boot", 1000, 160, id="long-boot-1000")])
+def test_a_reset_of_the_device_stops_all_motor_commands(motor, name, silent_ms, at):
     """A reset shorter than the reply tolerance shows as counts near zero (FAULT_RESET). With a normal silent
-    boot the communication fault comes first, and the reset is recognized when the device answers again."""
-    m = motor(name=name, faults=[{"fault": "reset", "trigger": {"at_command": 160}, "params": {"boot_silent_ms": silent_ms}}])
+    boot the communication fault comes first, and the reset is recognized when the device answers again.
+    The two short boots hit an `e` and an `m`. If the reply to `e` is lost, one authorized target can follow before the
+    next `e` shows the reset: until then nothing distinguishes it from a lost reply."""
+    m = motor(name=name, faults=[{"fault": "reset", "trigger": {"at_command": at}, "params": {"boot_silent_ms": silent_ms}}])
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
     m.drive(STRAIGHT, seconds=0.0)
@@ -682,7 +687,10 @@ def test_a_reset_of_the_device_stops_all_motor_commands(motor, name, silent_ms):
     assert any("FLT-BASE-RESTART" in r for r in s.reasons)
     trace = m.finish()
     reset = events(m.sim, "RESET")[-1][0]
-    assert all(x == (0, 0) for x in targets(trace, reset + REPLY)) and not targets(trace, t)
+    shown = next(tt for tt, c, _ in trace if c == "e" and tt > reset)         # the first reply that can show the reset
+    blind = [x for x in targets(trace, reset, shown) if x != (0, 0)]
+    assert len(blind) <= 1 and all(x == (0, 0) for x in targets(trace, shown)) and not targets(trace, t)
+    assert silent_ms >= 20 or shown - reset <= CYCLE + 2 * REPLY + LATENCY
     assert not [o for tt, o in m.odom if tt > t]                             # nothing integrated across the reset
     assert max(o.twist.twist.linear.x for _, o in m.odom) < 0.25
 
