@@ -547,6 +547,8 @@ class MotorDriver:
     def _send(self, target: dd.WheelTarget, continuous: tuple[float, float]) -> None:
         wire = (self.cfg.motor_signs[0] * target.counts[0], self.cfg.motor_signs[1] * target.counts[1])
         limit = max(abs(wire[0]), abs(wire[1]))
+        if limit:
+            self._zero_level = ZERO_NOT_ISSUED                       # an earlier zero says nothing about what follows this target
         r = self._transact(mp.motor_request(wire[0], wire[1], limit), mp.OK, self.settings.reply_timeout_s)
         self._previous = continuous
         self._acked = r.ok

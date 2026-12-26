@@ -227,6 +227,20 @@ def test_zero_command_evidence_is_graded():
     assert report.zero_command >= core.ZERO_EXECUTED
 
 
+def test_a_zero_of_an_earlier_stop_is_not_reported_for_a_later_one():
+    """Found end to end (INC-4): stopped with an acknowledged zero, moving again, then a target written only in part."""
+    rig = running(0.1)
+    rig.sup.standby()
+    assert rig.cycle().zero_command == core.ZERO_ACKNOWLEDGED
+    rig.sup.standby()
+    rig.drive(0.0, cycles=3)                                         # an arbiter's ramp begins with an authorized, acknowledged zero
+    assert rig.drive(0.1, cycles=6).state == core.ACTIVE
+    rig.port.rules = [(lambda line: line.startswith(b"m") and line != ZERO, ("short", 4))]
+    report = rig.drive(0.1)
+    assert report.state == core.FAULT_COMM and report.zero_command == core.ZERO_NOT_ISSUED
+    assert rig.cycle().zero_command == core.ZERO_NOT_ISSUED
+
+
 def test_the_step_bound_uses_the_configured_factor():
     for factor, start in ((2.0, 15), (1.0, 8)):
         rig = Rig(configuration(step_factor=factor))

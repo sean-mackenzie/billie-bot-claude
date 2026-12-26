@@ -64,7 +64,7 @@ class MotionArbiter(Node):
         self.inputs = [(self.create_subscription(kind, topic, lambda m: None, qos, callback_group=polled), kind, use) for kind, topic, qos, use in (
             (ManualCommand, MANUAL, q_cmd(NOMINAL_RATE_HZ[MANUAL]), self._manual), (Twist, NAVIGATION, Q_CMD_UNTIMED, self._navigation))]
         self.create_subscription(MotionAuthorization, LEASE, self._lease, q_cmd(NOMINAL_RATE_HZ[LEASE]))
-        self.create_subscription(NavigationCommandContext, CONTEXT, self._context, Q_LATCHED)
+        self.create_subscription(NavigationCommandContext, CONTEXT, self._navigation_context, Q_LATCHED)
         self.create_timer(1.0 / NOMINAL_RATE_HZ[COMMAND], self._cycle)
         self.create_timer(0.1, self._graph)
 
@@ -73,7 +73,7 @@ class MotionArbiter(Node):
         if self.core is not None and self.core.on_lease(lease_of(m), time.monotonic(), time.time_ns()):
             self._cycle()
 
-    def _context(self, m: NavigationCommandContext) -> None:
+    def _navigation_context(self, m: NavigationCommandContext) -> None:
         if self.core is not None:
             self.core.on_context(m, time.monotonic())
 

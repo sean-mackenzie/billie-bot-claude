@@ -39,7 +39,7 @@ UNKNOWN, SATISFIED, NOT_SATISFIED, NOT_APPLICABLE = range(4)                    
 STANDBY = 3                                                  # messages without authority before any grant
 START_S = 0.5                                                # shortest STARTING: one base-status age
 GATEWAY, MISSION_MANAGER = "operator_gateway", "mission_manager"
-DETECTOR = "oakd_detector"
+DETECTOR, ARBITER = "oakd_detector", "motion_arbiter"
 NAVIGATION_SERVERS = ("planner_server", "controller_server", "behavior_server", "bt_navigator", "velocity_smoother", "collision_monitor")
 ZERO = Envelope(ENV_ZERO, 0.0, 0.0, 0.0, 0.0, 0.0)
 NO_ENVELOPE = Envelope(ENV_NONE, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -140,6 +140,7 @@ class Supervisor:
         self.nodes: dict[tuple[str, str], Watch] = {}
         self.peer, self._peer_progress = Watch(a["pi_link_age"]), 0
         self.graph = Watch(a["publisher_period"])
+        self.output = Watch(a["publisher_period"])           # receipt of IF-ROS-03: DDS reports a crashed publisher only after its lease, 10 s
         self._granted_publisher: str | None = None
         self._arbiter: str | None = None
         self.hold = ProximityHold(s["hold_enter"], s["hold_release"], s["hold_release_time"], a["dog_state_age"])
@@ -264,7 +265,7 @@ class Supervisor:
         if w.offer(m, stamp_ns(m.header), t, instance=m.instance_id) and m.host and m.host == self.compat.peer:
             self._peer_progress += 1                         # any node of that host whose own status advanced
             self.peer.offer(m, self._peer_progress, t)
-        if m.node_name == "motion_arbiter" and m.host == self.compat.host:
+        if m.node_name == ARBITER and m.host == self.compat.host:
             if self._arbiter not in (None, m.instance_id) and self.authorized:
                 self.latch(t, FLT_PUBLISHER, "motion_arbiter was restarted while motion was authorized")
             self._arbiter = m.instance_id
@@ -314,6 +315,10 @@ class Supervisor:
             self.latch(t, FLT_PUBLISHER, f"{lease} publishers on /safety/motion_authorization")
         if self.authorized and self._granted_publisher is not None and list(command) != [self._granted_publisher]:
             self.latch(t, FLT_PUBLISHER, "the publisher of /motion/cmd_authorized disappeared or was replaced while motion was authorized")
+
+    def on_command(self, m: Any, t: float) -> None:
+        """IF-ROS-03, observed only: the arbiter publishes every cycle, with and without authority."""
+        self.output.offer(True, stamp_ns(m.header), t)
 
     # ------------------------------------------------------------------------------ conditions
     def conditions(self, source: int, t: float, request: bool = False) -> list[Condition]:
@@ -413,9 +418,16 @@ class Supervisor:
         if len(command) != 1 or lease > 1:
             return self._row("C8", f"{len(command)} publishers on /motion/cmd_authorized, {lease} on /safety/motion_authorization",
                              self.graph.age(t), FLT_PUBLISHER)
+        if (late := self._late("C8", self.output, "arbiter output", t, FLT_PUBLISHER)):
+            return late
         if (late := self._late("C8", self.base, "motor driver status", t)):
             return late
         m = self.base.value
+        # A new supervisor does not discover the endpoint of its crashed predecessor; the receivers know it until the DDS lease ends.
+        arbiter = self.nodes.get((self.compat.host, ARBITER))
+        for who, x in (("the motor driver", m), ("the arbiter", arbiter.current(t) if arbiter is not None else None)):
+            if x is not None and any(r.startswith(FLT_PUBLISHER) for r in x.reasons):
+                return self._row("C8", f"{who} sees a second publisher", self.base.age(t), FLT_PUBLISHER)
         if m.motion_while_inhibited or any(m.uncommanded_motion):
             return self._row("C8", "measured wheel motion while inhibited", self.base.age(t), FLT_UNCOMMANDED)
         return self._row("C8", "", self.base.age(t))
@@ -551,7 +563,8 @@ class Supervisor:
         usable = (m := self.base.current(t)) is not None and self._measured(m) is not None and \
             m.measurement_age + self.base.age(t) <= self.cfg.timing["base_status_age"]
         s.cessation = CESS_PENDING if usable else CESS_UNAVAILABLE
-        if usable and t - s.revoked >= self.cfg.timing["stop_confirmation"]:
+        # Motion must be measured now: feedback that returns late (a restarted driver) is first seen as pending.
+        if usable and self._measured(m) and t - s.revoked >= self.cfg.timing["stop_confirmation"]:
             s.cessation = CESS_CONTINUES
             self.latch(t, FLT_UNCOMMANDED, f"wheel motion still measured {t - s.revoked:.1f} s after the stop: "
                                            f"{[round(float(x), 1) for x in m.measured_cpf]} counts/frame")

@@ -169,6 +169,7 @@ class Station:
         self.sent: list[dict[str, Any]] = []
         self.received: dict[str, list[tuple[float, Any]]] = {}
         self.epoch, self.sequence = 1000 + os.getpid() % 1000, 0
+        self.interruption = 1                        # authorization interval, as the supervisor counts them
         self.row: Row | None = None
         self.period = 1 / 30                         # of the commands; a lease goes with every third
         self._lock, self._stop, self._tick = threading.RLock(), threading.Event(), 0
@@ -222,7 +223,7 @@ class Station:
         if row.send_lease and lease_due:
             self.sequence += 1
             f = {"epoch": self.epoch, "sequence": self.sequence, "source": row.source, "validity": 0.30, "envelope": row.envelope,
-                 "session_id": "e2-session" if row.source else "", "mission_id": "e2-mission" if row.source == NAVIGATION else ""}
+                 "interruption": self.interruption, "session_id": "e2-session" if row.source else "", "mission_id": "e2-mission" if row.source == NAVIGATION else ""}
             f.update({k: value(v) for k, v in row.lease.items()})
             self._send_lease(f, now, row)
         if row.send_command:
@@ -244,7 +245,7 @@ class Station:
         m.header.stamp = now.to_msg()
         m.epoch, m.sequence, m.source.value, m.validity_duration = f["epoch"], f["sequence"], f["source"], f["validity"]
         self._fill_envelope(m.envelope, f["envelope"])
-        m.session_id, m.mission_id = f["session_id"], f["mission_id"]
+        m.session_id, m.mission_id, m.interruption = f["session_id"], f["mission_id"], f.get("interruption", self.interruption)
         self.lease_pub.publish(m)
         self._note("lease", row, f)
 

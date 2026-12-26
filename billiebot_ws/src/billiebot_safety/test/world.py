@@ -25,7 +25,7 @@ OWN = Identity("3.0.0", "d" * 64, "a" * 64, "b" * 64, "c" * 64, "MOCK")
 MOCK = msg.DataSource(value=3)
 #: producer -> period [s] at which the world publishes it
 PERIODS = dict(heartbeat=0.5, base=1 / 30, sensor=1.0, power=0.2, mission=0.5, nodes=1.0, peer=1.0, scan=0.1, dog=0.2, ekf=1 / 30,
-               pose=0.5, transform=0.05, location=0.5, costmaps=0.5, graph=0.1)
+               pose=0.5, transform=0.05, location=0.5, costmaps=0.5, graph=0.1, output=1 / 30)
 
 
 def configuration(**kw):
@@ -163,6 +163,9 @@ class World:
 
     def graph(self):
         self.s.on_graph(self.command_publishers, self.lease_publishers, self.t)
+
+    def output(self):
+        self.s.on_command(self.stamp(msg.MotionCommand()), self.t)
 
     # --------------------------------------------------------------------------------- time
     def run(self, seconds, dt=0.01):

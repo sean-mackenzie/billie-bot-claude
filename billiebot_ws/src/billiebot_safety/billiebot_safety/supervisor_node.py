@@ -65,20 +65,20 @@ class SafetySupervisor(Node):
         except (ConfigurationInvalid, StoreError, OSError) as exc:
             self.invalid = str(exc)
             self.get_logger().error(f"FLT-CFG: motion stays inhibited until a restart: {exc}")
-        self._services()
+        self._offer_services()
         if self.core is None:
             self.create_timer(STANDBY_PERIOD, self._invalid_cycle)
             return
         self.receipts = ReceiptClock(time.monotonic(), TICK)
         self.tf = tf2_ros.Buffer(cache_time=Duration(seconds=2.0))
         self.tf_listener = tf2_ros.TransformListener(self.tf, self)
-        self._subscriptions()
+        self._listen()
         self.create_timer(TICK, self._tick)
         self.create_timer(0.1, self._graph)
         self.create_timer(cfg.timing["renewal"], self._renew)
 
     # -------------------------------------------------------------------------------- inputs
-    def _subscriptions(self) -> None:
+    def _listen(self) -> None:
         s = self.core
 
         def plain(kind, topic, qos, use):
@@ -92,6 +92,7 @@ class SafetySupervisor(Node):
         plain(msg.RuntimeIdentity, identity_qos.TOPIC, identity_qos.IF_ROS_26_SUBSCRIBER, s.on_runtime_identity)
         plain(msg.LocalizationContext, "/localization/context", Q_LATCHED, s.on_localization)
         plain(msg.CostmapStatus, "/navigation/costmap_status", Q_LATCHED, s.on_costmaps)
+        plain(msg.MotionCommand, COMMAND, q_cmd(NOMINAL_RATE_HZ[COMMAND]), s.on_command)
         plain(LaserScan, "/scan", Q_SENSOR, lambda m, t: s.on_scan(core.stamp_ns(m.header), usable(m), t, self._latency(m)))
         plain(PoseWithCovarianceStamped, "/amcl_pose", Q_STATE, lambda m, t: s.on_pose(m, t, self._latency(m)))
         plain(Odometry, "/odometry/filtered", Q_STATE, lambda m, t: s.on_estimator(m, t, self._latency(m)))
@@ -221,12 +222,12 @@ class SafetySupervisor(Node):
         m.software_motion_authorization = (C.MOTION_AUTH_AUTHORIZED if s.authorized else
                                            C.MOTION_AUTH_REVOKED if s.stop.revoked is not None else C.MOTION_AUTH_NOT_AUTHORIZED)
         m.motor_power_availability = C.MOTOR_POWER_NOT_SENSED
-        if b is not None and b.command_sent:
-            if any(b.target_cpf):
+        if b is not None:
+            if b.command_sent and any(b.target_cpf):
                 m.execution_acknowledgement = C.ACK_COMMAND_ACKNOWLEDGED if b.command_acknowledged else C.ACK_NOT_ACKNOWLEDGED
-            elif b.command_acknowledged or b.zero_command >= msg.BaseStatus.ZERO_ACKNOWLEDGED:
+            elif b.zero_command == msg.BaseStatus.ZERO_ACKNOWLEDGED or (b.command_sent and b.command_acknowledged):
                 m.execution_acknowledgement = C.ACK_ZERO_COMMAND_ACKNOWLEDGED
-            else:
+            elif b.zero_command != msg.BaseStatus.ZERO_NOT_ISSUED or b.command_sent:
                 m.execution_acknowledgement = C.ACK_ZERO_COMMAND_ISSUED
         moving = s._measured(b) if b is not None and b.measurement_age + s.base.age(t) <= s.base.limit else None
         m.measured_motion = C.MEASURED_UNAVAILABLE if moving is None else C.MEASURED_MOVING if moving else C.MEASURED_CESSATION_CONFIRMED
@@ -245,7 +246,7 @@ class SafetySupervisor(Node):
         self.node_status.update(msg.NodeStatus.STATE_FAULT, [f"{core.FLT_CFG}: {self.invalid}"])
 
     # ------------------------------------------------------------------------------ services
-    def _services(self) -> None:
+    def _offer_services(self) -> None:
         def serve(kind, name, handler):
             def call(q, a):
                 if self.core is None:

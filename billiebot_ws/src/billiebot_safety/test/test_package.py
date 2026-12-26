@@ -60,3 +60,14 @@ def test_there_is_no_switch_that_grants_eligibility():
 
 def test_no_function_is_called_an_emergency_stop():
     assert not re.search(r"e-?stop|emergency", "".join(f.read_text() for f in CODE.glob("*.py")), re.I)
+
+
+def test_no_node_method_hides_an_attribute_of_the_ros_node():
+    """rclpy.Node keeps its state in instance attributes such as _services, _subscriptions and _context."""
+    import rclpy.node
+    kept = set(re.findall(r"self\.(_\w+)\s*(?::[^=\n]+)?=", Path(rclpy.node.__file__).read_text()))
+    assert {"_services", "_subscriptions", "_context"} <= kept
+    for name in ("supervisor_node", "arbiter_node"):
+        for n in ast.walk(ast.parse((CODE / f"{name}.py").read_text())):
+            if isinstance(n, ast.FunctionDef):
+                assert n.name not in kept, (name, n.name)

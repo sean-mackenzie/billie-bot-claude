@@ -252,6 +252,50 @@ def test_publisher_faults(w, change):
         assert not cleared and "publishers" in refused[0][1]
 
 
+def test_feedback_that_returns_after_the_confirmation_time_confirms_or_contradicts_the_stop(tmp_path):
+    """Found end to end (INC-4): a restarted driver's first sample of still wheels was taken for motion that did not cease."""
+    for cpf, latched_codes in ((0.0, set()), (5.0, {core.FLT_UNCOMMANDED})):
+        w = World(tmp_path / str(cpf)).moving()
+        assert w.s.release_motion(NAV, w.sid, "mission-1", "", w.t)[0]
+        w.silent.add("base")
+        w.run(4.0)
+        assert w.s.stop.cessation == core.CESS_UNAVAILABLE and not w.s.state.latches
+        w.silent.discard("base")
+        w.over["base"] = {"measured_cpf": [cpf, cpf]}
+        w.run(0.3)
+        assert set(w.s.state.latches) == latched_codes
+        assert w.s.stop.cessation == (core.CESS_CONTINUES if latched_codes else core.CESS_CONFIRMED)
+
+
+def test_an_arbiter_that_falls_silent_latches_before_dds_notices(w):
+    """Its endpoint stays discoverable for the DDS lease (10 s) after a crash."""
+    w.moving()
+    after = lost_after(w, "output", 1.0)
+    assert 1.0 < after <= 1.0 + 0.1 + 0.02 and set(w.s.state.latches) == {core.FLT_PUBLISHER}
+    assert "arbiter output" in w.s.state.latches[core.FLT_PUBLISHER].detail
+
+
+@pytest.mark.parametrize("who", ["driver", "arbiter"])
+def test_no_grant_and_no_clear_while_a_receiver_sees_a_second_publisher(w, who):
+    """Found end to end (INC-4): only the receivers know the endpoint of a crashed supervisor. A grant would move nothing."""
+    text = "FLT-ARB-PUBLISHER: 2 publishers on /safety/motion_authorization"
+    w.ready()
+    if who == "driver":
+        w.over["base"] = {"reasons": [text]}
+        w.run(0.1)
+    else:
+        w.silent.add("nodes")
+        w.node("motion_arbiter", instance=w.arbiter, reasons=[text])
+    ok, why = w.request(MAN)
+    assert not ok and any(x.startswith("C8: ") and who in x for x in why)
+    w.s.latch(w.t, core.FLT_PUBLISHER, "test")
+    assert "second publisher" in w.s.clear(GW, w.sid, [core.FLT_PUBLISHER], w.t)[1][0][1]
+    w.over["base"] = {}
+    w.silent.discard("nodes")
+    w.run(1.2)
+    assert w.s.clear(GW, w.sid, [core.FLT_PUBLISHER], w.t)[0] and w.request(MAN)[0]
+
+
 def test_a_replaced_publisher_without_authority_is_no_fault(w):
     w.ready()
     w.command_publishers = ["gid-2"]

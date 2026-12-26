@@ -18,6 +18,9 @@
   <exec_depend>billiebot_common</exec_depend>
   <!-- E2: the installed drivers under test and the messages the station publishes and receives -->
   <exec_depend>billiebot_base</exec_depend>
+  <exec_depend>billiebot_safety</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>tf2_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
