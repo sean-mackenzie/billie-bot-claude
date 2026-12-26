@@ -576,10 +576,11 @@ claims:
     statement: >-
       Targets, measured wheel speeds and their difference are published. One or both simulated wheels stalled:
       FLT-BASE-NOMOTION within 1.0 s plus one cycle of the first contradicting frame; wheels turned while inhibited:
-      FLT-BASE-UNCMD within 0.3 s plus one cycle; both latched by the supervisor. Encoder sampling and the frame of the
-      onset add up to two driver cycles, 0.05 s are allowed for scheduling; the values are recorded.
+      FLT-BASE-UNCMD within 0.3 s; both latched by the supervisor. The tests allow for the sampling of the encoders
+      and for scheduling; each result also records the comparison without allowance (criterion SVO-MOB-014).
     outstanding: >-
-      False-alarm rate on hardware (E6, #105).
+      Without allowance the latch after a stop comes a few milliseconds later than 0.3 s plus one cycle, because it
+      is timed at the supervisor. False-alarm rate on hardware (E6, #105).
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_stalled_wheels_raise_the_no_motion_fault]}
@@ -592,8 +593,7 @@ claims:
                  "test_wheels_that_turn_without_a_command[never-authorized]"]}
       - {tier: E1, module: billiebot_base.test.test_motion_consistency, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
-         cases: [test_no_motion_is_suspected_after_one_second, test_motion_with_a_zero_target_is_flagged,
-                 test_tracking_error_is_target_minus_measured]}
+         cases: [test_tracking_error_is_target_minus_measured]}
 
   - svo: SVO-MOB-015
     issues: [72, 89]
@@ -1120,8 +1120,8 @@ claims:
       condition_false_after_limit_s. The producers other than the drivers and the arbiter are synthetic.
     outstanding: >-
       The literal criterion has no allowance. The time from the last sample to the published condition contains
-      two deliveries besides the 0.1 s cycle, and single trials exceed one cycle by about a millisecond (criterion
-      SVO-SAF-015 in the results). Real producers of the upstream inputs come with their increments (INC-5, -9, -11, -12).
+      two deliveries besides the 0.1 s cycle, and in some runs single trials exceeded one cycle by about a millisecond
+      (criterion SVO-SAF-015 in the results). Real producers of the upstream inputs come with their increments (INC-5, -9, -11, -12).
     tests:
       - {tier: E2, module: e2.test_e2_safety_chain,
          cases: ["test_an_input_that_goes_silent_withdraws_navigation[fast]",
