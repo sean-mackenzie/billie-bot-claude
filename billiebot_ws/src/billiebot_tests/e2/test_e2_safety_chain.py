@@ -19,6 +19,7 @@ import pytest
 from billiebot_interfaces.msg import BaseStatus, MotionChainStatus, MotionCommand, SafetyStatus
 from billiebot_tests.e2_harness.chain import (CYCLE, FRONT, GATEWAY, LATENCY, MANUAL, MAP, NAVIGATION, NONE, POWER, STOP_BOUND, SUPERVISOR_CYCLE,
                                               Chain, stamp_s)
+from billiebot_tests.e2_harness import timing
 from billiebot_tests.e2_harness.drivers import HostFaults, events, qualified_inputs, replies, repository_inputs
 
 S, C = SafetyStatus, MotionChainStatus
@@ -161,7 +162,8 @@ def test_an_input_that_goes_silent_withdraws_navigation(chain, evidence, group):
             assert s.system_mode == (S.MODE_FAULT_LATCHED if codes else S.MODE_MONITORING)
             others = [x.condition_id for x in s.conditions if x.state not in (1, 3) and x.condition_id not in (cid, "C2")]
             assert not others or name in ("dog", "node:oakd_detector"), others
-            c.trial(name, last, limit, criterion={"SVO-NAV-012": ("zero_executed", 0.67)} if name == "scan" else {})
+            c.trial(name, last, limit, criterion={"scan": {"SVO-NAV-012": ("zero_executed", 0.67)}, "dog": {"AN-08 estimate, dog state": ("zero_executed", 1.17)},
+                                                  "heartbeat": {"AN-08 estimate, connection": ("zero_executed", 2.17)}}.get(name, {}))
             r = c.request(NAVIGATION)
             assert not r.accepted and any(x.startswith(f"{cid}: ") for x in r.reasons), list(r.reasons)
             c.up.silent.discard(name)
@@ -173,8 +175,11 @@ def test_an_input_that_goes_silent_withdraws_navigation(chain, evidence, group):
             assert c.status().active_source.value == NONE                   # no automatic pickup
     trace = c.finish()
     c.timing(trace)
-    evidence.set(condition_false_after_limit_s=json.dumps(late, sort_keys=True), **{                  # without the allowance above
-        "criterion SVO-SAF-015 condition false <= limit + 0.100": "NOT MET" if any(x > SUPERVISOR_CYCLE for v in late.values() for x in v) else "MET"})
+    criteria = timing.Criteria()                                             # without the allowance above
+    for name, values in late.items():
+        for k, x in enumerate(values):
+            criteria.add("SVO-SAF-015", "condition false after the limit", SUPERVISOR_CYCLE, x, LATENCY, f"{name}-{k}")
+    evidence.set(condition_false_after_limit_s=json.dumps(late, sort_keys=True), **criteria.properties())
 
 
 #: what a producer says -> condition; the withdrawal takes one message and one supervisor cycle
@@ -232,7 +237,7 @@ def test_a_command_source_that_falls_silent_gets_zero(chain):
             time.sleep(0.01)
             last = c.up.times[name][-1]
             c.forbid(last + 0.25 + STOP_BOUND + LATENCY)
-            c.trial(f"source-{name}", last, 0.25)
+            c.trial(f"source-{name}", last, 0.25, criterion={"AN-08 estimate, source silent": ("zero_executed", 0.32)})
             time.sleep(1.0)
             s, b = c.status(), c.base()
             assert s.active_source.value == source and not s.latched_faults and s.system_mode in (S.MODE_MISSION, S.MODE_MANUAL)
@@ -270,8 +275,12 @@ def test_a_process_that_dies_ends_motion_and_its_restart_starts_none(chain, evid
         limit = {"supervisor": 0.30, "arbiter": 0.25, "motor_nano_driver": 0.0}[who]
         c.forbid(t + limit + STOP_BOUND + LATENCY)
         c.trial(who, t, limit, path=2 * CYCLE + 0.02 if who != "motor_nano_driver" else 0, no_zero=who == "motor_nano_driver",
-                criterion={"supervisor": {"SVO-SAF-004": ("arbiter_zero_published", 0.30 + CYCLE), "SVO-SAF-019 motion end": ("measured_cessation", 0.30)},
-                           "arbiter": {"SVO-SAF-004": ("zero_executed", 0.25 + CYCLE), "SVO-SAF-019 motion end": ("measured_cessation", 0.25)}}.get(who, {}))
+                criterion={"supervisor": {"SVO-SAF-004": ("arbiter_zero_published", 0.30 + CYCLE), "AN-08 estimate, supervisor lost": ("zero_executed", 0.34),
+                                          "SVO-SAF-019 motion ends (arbiter layer)": ("first_stationary_sample", 0.30)},
+                           "arbiter": {"SVO-SAF-004": ("zero_executed", 0.25 + CYCLE), "AN-08 estimate, arbiter lost": ("zero_executed", 0.29),
+                                       "SVO-SAF-019 motion ends (driver layer)": ("first_stationary_sample", 0.25)},
+                           # no encoder reading without the driver: when the wheels stop is not observed, only when the firmware ends the target
+                           "motor_nano_driver": {"SVO-SAF-019 firmware layer, target ended": ("auto_stop_after_last_m", 0.5)}}[who])
         time.sleep(1.0)
         if who != "supervisor":
             _, s = c.until(lambda s: s.system_mode == S.MODE_FAULT_LATCHED, 3.0, "latched", after=t)
@@ -287,12 +296,14 @@ def test_a_process_that_dies_ends_motion_and_its_restart_starts_none(chain, evid
         c.settle()
     trace = c.finish()
     out = c.timing(trace)
-    if who == "motor_nano_driver":
-        stops = [t for t, e in events(c.motor, "AUTO_STOP")]
-        for x in c.trials:
-            last = [t for t, cmd, _ in trace if cmd == "m" and t <= x["event"] + 0.05][-1]
-            stop = next(t for t in stops if t > last)
-            assert 0.5 < stop - last <= 0.52
+    for x in out[who]:                                                      # the auto-stop is independent of the zero in every case
+        assert x["auto_stop_after_last_m"] is None or 0.5 < x["auto_stop_after_last_m"] <= 0.52
+        assert x["supervisor_result"].startswith("unavailable") == (who == "supervisor")
+        if who == "motor_nano_driver":
+            stop = x["firmware_auto_stop"]                                   # everything else comes from the next process
+            assert all(y is None or y > stop for y in (x["zero_executed"], x["first_stationary_sample"])), x
+        else:
+            assert x["first_stationary_sample"] < x["second_stationary_sample"]
     evidence.set(process=who, trials=len(out[who]))
 
 
@@ -320,6 +331,7 @@ def test_proximity_hold_and_restriction_for_both_sources(chain, evidence):
     c.drive(NAVIGATION, (0.20, 0.0), 0.6, "navigation")
     c.up.positions = 1.9
     t_near = time.time()
+    c.cap(t_near + 0.2 + STOP_BOUND + LATENCY, 31, name="0.10 m/s near the dog")
     time.sleep(0.8)
     assert c.status().active_envelope.envelope_id == 2 and list(c.base().target_cpf) == [30, 30]
     c.up.positions = 0.59
@@ -452,6 +464,175 @@ def test_a_process_that_is_held_up_resumes_no_motion(chain, run_dir, who):
     c.timing(c.finish())
 
 
+# ------------------------------------------------------------- the reviewed sequences, end to end (INC4-F01 to -F05)
+@pytest.mark.parametrize("d, counts", [(0.4, 0), (1.4, 31)])
+def test_one_returning_dog_observation_acts_at_once(chain, d, counts):
+    """INC4-F03: manual driving at 0.15 m/s, no dog state for 1.4 s, then exactly one message. 0.4 m: zero; 1.4 m: the near-dog limit."""
+    c = chain()
+    for k in range(3):
+        c.drive(MANUAL, (0.15, 0.0), 0.3, f"returning-{k}")
+        c.up.silent.add("dog")
+        time.sleep(1.4 + 0.03 * k)
+        assert max(c.base().target_cpf) > 40 and c.status().system_mode == S.MODE_MANUAL        # no dog awareness needed
+        c.up.positions = d
+        t = c.up.emit("dog")
+        c.up.positions = None
+        c.cap(t + 2 * CYCLE + 0.02 + LATENCY, counts, t + 0.9, f"one observation at {d} m")
+        _, s = c.until(lambda s: s.active_envelope.envelope_id == (4 if counts == 0 else 2), 0.5, "protective envelope", after=t)
+        time.sleep(0.9)
+        s = c.status()
+        assert s.system_mode == S.MODE_MANUAL and s.proximity_hold_active == (counts == 0)
+        if counts == 0:
+            c.forbid(t + 2 * CYCLE + 0.02 + LATENCY)
+            time.sleep(0.5)
+            assert not any(c.base().target_cpf) and c.up.call("confirm", caller=GATEWAY, session_id=c.up.session, operator_action_evidence="e2").accepted
+            c.windows.append({"start": time.time(), "end": math.inf, "name": f"cleared-{k}", "source": MANUAL})
+            c.until(lambda b: any(b.target_cpf), 2.0, "motion after the operator's confirmation", "/base/status", after=c.windows[-1]["start"])
+        c.release(MANUAL)
+        c.up.silent.discard("dog")
+        c.settle()
+    c.finish()
+
+
+def test_an_area_clear_loses_against_one_returning_observation(chain):
+    """INC4-F03: hold, 1.4 s without dog state, one message at 0.4 m and the confirmation right after it."""
+    c = chain()
+    c.drive(MANUAL, (0.10, 0.0), 0.3)
+    c.up.positions = 0.5
+    t = time.time()
+    c.forbid(t + 0.2 + STOP_BOUND + LATENCY)
+    c.until(lambda s: s.proximity_hold_active, 1.0, "hold", after=t)
+    c.up.silent.add("dog")
+    confirm = lambda: c.up.call("confirm", caller=GATEWAY, session_id=c.up.session, operator_action_evidence="e2: area clear")     # noqa: E731
+    for k in range(3):
+        time.sleep(1.4)
+        c.up.positions = 0.4
+        c.up.emit("dog")
+        c.until(lambda s: "0.40 m" in c.condition("C13", s).reason, 0.5, "the observation", after=time.time() - 0.3)
+        r = confirm()
+        assert not r.accepted and r.hold_active and "0.40 m" in r.reasons[0], list(r.reasons)
+    time.sleep(1.1)
+    assert not any(c.base().target_cpf) and c.status().proximity_hold_active
+    c.windows.append({"start": time.time(), "end": math.inf, "name": "nothing contradicts any more", "source": MANUAL})
+    assert confirm().accepted
+    time.sleep(0.6)
+    c.finish()
+
+
+def test_a_session_opened_just_after_the_limit_inherits_nothing(chain, evidence):
+    """INC4-F04: the last heartbeat of A is placed so that its 2.0 s end right after an evaluation of the supervisor, and B is opened,
+    and its heartbeat sent, before the next one. Fresh commands of B follow at once. Five trials; the order reached is recorded."""
+    c = chain()
+    orders, phase = [], None
+    for k in range(5):
+        c.drive(MANUAL, (0.10, 0.0), 0.3, f"session-{k}")
+        c.up.silent.add("heartbeat")
+        time.sleep(0.25)
+        # The supervisor evaluates on two timers of 0.05 and 0.1 s. Begin after a renewal, then after the evaluation that was first.
+        if phase is None:
+            phase = stamp_s(c.up.seen["/safety/motion_authorization"][-1][1].header) % 0.05
+        now = time.time()
+        time.sleep(max(0.0, now - now % 0.05 + phase + 0.10 + 0.004 - time.time()))
+        last = c.up.emit("heartbeat")
+        c.forbid(last + 2.0 + STOP_BOUND + LATENCY)
+        time.sleep(max(0.0, last + 2.0 + 0.006 - time.time()))
+        t_open = time.time()
+        r = c.up.call("open", caller=GATEWAY, operator_action_evidence="e2: B")
+        assert r.accepted, list(r.reasons)
+        c.up.session = r.session_id
+        c.up.emit("heartbeat")
+        c.up.silent.discard("heartbeat")
+        t, s = c.until(lambda s: "FLT-SUP-LOSS" in {f.code for f in s.latched_faults}, 0.5, "FLT-SUP-LOSS", after=last + 1.9)
+        assert s.interruption and s.active_source.value == NONE
+        if t < t_open:
+            phase = stamp_s(s.header) % 0.05
+        orders.append({"opened_after_last_heartbeat_s": round(t_open - last, 4), "latched_s": round(t - last, 4),
+                       "order": "opening first" if t >= t_open else "evaluation first"})
+        time.sleep(1.0)                                                       # B's operator keeps the control pressed
+        assert not any(c.base().target_cpf) and c.latched() == {"FLT-SUP-LOSS"}
+        assert not c.request(MANUAL).accepted
+        c.clear({"FLT-SUP-LOSS"})
+        c.settle()
+        time.sleep(0.4)
+        assert c.status().system_mode == S.MODE_MONITORING and not any(c.base().target_cpf)      # clearing moves nothing
+    c.drive(MANUAL, (0.10, 0.0), 0.4, "a new request of B")
+    c.finish()
+    evidence.set(session_orders=json.dumps(orders))
+    assert any(o["order"] == "opening first" for o in orders), orders
+
+
+def test_a_replaced_navigation_pipeline_takes_its_command_with_it(chain):
+    """INC4-F01: the producer's context is that of another process instance from now on, and no further Twist follows. The held Twist
+    would last 0.25 s by its age. A Twist of the new pipeline moves again; the authorization has not changed."""
+    c = chain()
+    for k in range(4):
+        c.drive(NAVIGATION, (0.10, 0.0), 0.3 + 0.013 * k, f"pipeline-{k}")
+        t_twist = c.up.times["navigation"][-1]
+        while c.up.times["navigation"][-1] == t_twist:                        # directly after a Twist: it has almost all its life left
+            time.sleep(0.001)
+        c.up.speed["navigation"] = None
+        time.sleep(0.02)
+        now = c.up.node.get_clock().now().nanoseconds
+        c.up.over["context"] = {"instance_id": f"e2-navigation-{k + 2}", "output_valid_from.sec": now // 10**9, "output_valid_from.nanosec": now % 10**9}
+        t = c.up.emit("context")
+        c.forbid(t + 2 * CYCLE + 0.02 + LATENCY)
+        c.trial("pipeline-replaced", t, 0.0, path=2 * CYCLE + 0.02)
+        time.sleep(0.6)
+        s = c.status()
+        assert s.system_mode == S.MODE_MISSION and not any(c.base().target_cpf)
+        c.up.speed["navigation"] = (0.10, 0.0)
+        c.windows.append({"start": time.time(), "end": math.inf, "name": f"new-pipeline-{k}", "source": NAVIGATION})
+        c.until(lambda b: any(b.target_cpf), 1.0, "motion by the new pipeline", "/base/status", after=c.windows[-1]["start"])
+        c.release(NAVIGATION)
+        c.settle()
+    c.timing(c.finish())
+
+
+def test_an_operator_input_ages_from_its_receipt_at_the_gateway(chain, evidence):
+    """INC4-F02: every ManualCommand is published fresh. With an input of 0.10 s ago they drive, and IF-ROS-03 carries the origin; with
+    one of 1.0 s ago, or a stamp from the future or none, nothing moves."""
+    c = chain()
+    c.up.held["manual"] = 0.10
+    c.drive(MANUAL, (0.10, 0.0), 0.8, "input 0.10 s old")
+    origins = {round(t - 0.10, 2) for t in c.up.times["manual"]}
+    used = [m for _, m in c.up.seen["/motion/cmd_authorized"][-15:] if m.input_present]
+    assert used and all(m.input_age >= 0.099 for m in used)
+    for m in used:
+        stamp = m.input_stamp.sec + m.input_stamp.nanosec * 1e-9
+        assert any(abs(stamp - o) <= 0.012 for o in origins) and abs(stamp_s(m.header) - stamp - m.input_age) < 0.01
+    for name, change in (("1.0 s old", 1.0), ("future", -0.2), ("none", None)):
+        t = time.time()
+        if change is None:
+            c.up.over["manual"] = {"header.stamp.sec": 0, "header.stamp.nanosec": 0}
+        else:
+            c.up.held["manual"] = change
+        c.forbid(t + 0.25 + STOP_BOUND + LATENCY)
+        time.sleep(1.2)
+        assert c.status().system_mode == S.MODE_MANUAL and not any(c.base().target_cpf), name
+        t = time.time()
+        c.up.over.pop("manual", None)
+        c.up.held["manual"] = 0.004
+        c.windows.append({"start": t, "end": math.inf, "name": f"after {name}", "source": MANUAL})
+        c.until(lambda b: any(b.target_cpf), 1.0, "motion with a current input", "/base/status", after=t)
+    c.finish()
+
+
+def test_one_stationary_sample_before_the_feedback_ends_confirms_no_stop(chain):
+    """INC4-F05: after a stop the simulator answers `e` until the wheels stand, then no more. Whether one or two stationary samples were
+    on the wire is read from the simulator's record; the supervisor may say confirmed only with two."""
+    c = chain(motor_faults=[{"fault": "no_reply", "trigger": {"at_moving_frame": 45}, "params": {"request": "e"}}])
+    c.drive(NAVIGATION, (0.10, 0.0), 0.0)
+    t, _ = c.until(lambda s: "FLT-BASE-COMM" in {f.code for f in s.latched_faults}, 6.0, "FLT-BASE-COMM")
+    c.windows[-1]["end"] = t + LATENCY
+    time.sleep(1.5)
+    e = c.status().stop_evidence
+    assert e.measured_cessation == e.CESSATION_CONFIRMATION_UNAVAILABLE and math.isnan(e.cessation_delay)
+    assert c.status().motion_status.measured_motion == C.MEASURED_UNAVAILABLE and e.zero_command >= e.ZERO_ISSUED
+    trace = c.finish()
+    zero = next(x for x, cmd, y in trace if cmd == "m" and y == (0, 0) and x > c.windows[-1]["start"] + 0.5)
+    assert timing.stationary(timing.intervals(replies(c.motor)), zero)[1] is None
+
+
 # ---------------------------------------------------------------------- publishers (SVO-SAF-002)
 def test_a_second_or_missing_publisher_latches_and_inhibits(chain, evidence):
     """SVO-SAF-002: a rogue publisher of IF-ROS-03 with and without messages and one of IF-ROS-04; discovery delay reported apart."""
@@ -479,7 +660,7 @@ def test_a_second_or_missing_publisher_latches_and_inhibits(chain, evidence):
         t, s = c.until(lambda s: "FLT-ARB-PUBLISHER" in {f.code for f in s.latched_faults}, 1.0, "publisher latch", after=t0)
         assert t - t0 <= 1.0 + SUPERVISOR_CYCLE                              # SVO-SAF-002, no allowance
         _, b = c.until(lambda b: b.driver_state == b.STATE_INHIBITED, 1.0, "driver inhibited", "/base/status", after=t0)
-        c.trial(f"publisher-{name}", t0, 1.0)
+        c.trial(f"publisher-{name}", t0, 1.0, criterion={"SVO-SAF-002": ("revocation_published", 1.0 + SUPERVISOR_CYCLE)})
         delays[name] = {"latched": round(t - t0, 4), "discovered_by_the_test": None if found is None else round(found - t0, 4)}
         assert not c.up.call("clear", caller=GATEWAY, session_id=c.up.session, fault_codes=["FLT-ARB-PUBLISHER"]).accepted    # the cause persists
         node.destroy_publisher(rogue)
@@ -492,75 +673,137 @@ def test_a_second_or_missing_publisher_latches_and_inhibits(chain, evidence):
 
 
 # ------------------------------------------------------------------ motion consistency (SVO-MOB-014, SAF-012)
-def moving(name, n, **params):
-    clear = params.pop("clear", None)
+def moving(name, n, clear=None, **params):
     return {"fault": name, "trigger": {"at_moving_frame": n}, "params": params, **({"clear": {"duration_us": clear}} if clear else {})}
 
 
-@pytest.mark.parametrize("name, fault, code, wheel, limit", [
-    ("stall-left", moving("wheel_stall", 30, wheel="left"), "FLT-BASE-NOMOTION", 0, 1.0), ("stall-both", moving("wheel_stall", 30), "FLT-BASE-NOMOTION", None, 1.0),
-    ("overspeed-right", moving("external_motion", 30, wheel="right", counts_per_s=2400), "FLT-BASE-TRACK", 1, 0.3),
-    ("reversed-left", moving("reversed_feedback_sign", 30, wheel="left"), "FLT-BASE-TRACK", 0, 0.3)])
-def test_measured_motion_that_contradicts_the_target(chain, evidence, name, fault, code, wheel, limit):
-    """The simulator changes one wheel under a running authorization at a fixed frame. The driver detects it from encoder replies, inhibits
-    itself and the supervisor latches. The limit starts at the first contradicting frame; a frame has 33 ms and a sample one cycle."""
-    c = chain(motor_faults=[{**fault, "clear": {"duration_us": 4_000_000}}])
-    c.drive(NAVIGATION, seconds=0.0, name=name)
-    t, s = c.until(lambda s: code in {f.code for f in s.latched_faults}, 6.0, code)
-    detail = next(f for f in s.latched_faults if f.code == code)
-    b = c.base()
-    flags = {"FLT-BASE-NOMOTION": b.no_motion_events, "FLT-BASE-TRACK": b.tracking_events}
-    assert flags[code] >= 1 and "counts/frame" in detail.detail
-    c.windows[-1]["end"] = t + LATENCY
-    time.sleep(0.5)
-    assert c.status().active_source.value == NONE
-    if "BASE-NOMOTION" in code:
-        assert "motor power is not sensed" in detail.reason
-    time.sleep(3.6)
-    c.up.speed["navigation"] = None
-    c.clear()
-    c.settle()
-    c.drive(NAVIGATION, seconds=0.5, name="after-clear")
+FLAGS = {"FLT-BASE-NOMOTION": "no_motion", "FLT-BASE-TRACK": "tracking_fault", "FLT-BASE-UNCMD": "uncommanded_motion"}
+
+
+def stages(c, trace, onset, code, holds, seconds, only_after=False):
+    """OD-INC4-05: the separate instants of one detected fault, relative to its initiating event. The evidence comes from the
+    simulator's encoder replies, not from the driver; `only_after`: an interval that contains the event belongs to it only in part."""
+    rows = [r for r in timing.intervals(replies(c.motor)) if not only_after or r[0] >= onset]
+    seen = timing.sustained(rows, onset, holds, seconds)
+    t_base, b = next((t, m) for t, m in c.up.seen["/base/status"] if stamp_s(m.header) > onset and any(getattr(m, FLAGS[code])))
+    inhibited = next(t for t, m in c.up.seen["/base/status"] if t >= t_base and m.driver_state == m.STATE_INHIBITED)
+    s = next(m for _, m in c.up.seen["/safety/status"] if stamp_s(m.header) > onset and code in {f.code for f in m.latched_faults})
+    latch = next(f.time for f in s.latched_faults if f.code == code)
+    zero = next((t for t, cmd, y in trace if cmd == "m" and y == (0, 0) and t > (onset + 0.05 if only_after else onset)), None)
+    r = {**seen, "driver_detection": stamp_s(b.header), "driver_detection_received": t_base, "local_inhibition_received": inhibited,
+         "zero_executed": zero, "supervisor_latch": latch.sec + latch.nanosec * 1e-9, "latch_published": stamp_s(s.header)}
+    r = {k: None if v is None else round(v - onset, 4) for k, v in r.items()}
+    r["evidence_lasts"] = round(r["evidence_complete"] - r["first_interval_begin"], 4)
+    # The driver may not decide without the evidence, and has it one status later at most.
+    assert -0.012 <= r["driver_detection"] - r["evidence_complete"] <= CYCLE + 0.012, r
+    assert r["evidence_lasts"] >= seconds - timing.RESOLUTION
+    return r
+
+
+def report_stages(c, name, svo, trials, bound, keys):
+    criteria = timing.Criteria()
+    for k, r in enumerate(trials):
+        for key in keys:
+            criteria.add(svo, key, bound, r[key], LATENCY + CYCLE, f"{c.run_dir.name}/chain.json {name} trial {k}")
+    c.record(criteria, {"stages": {name: trials}})
+    c.evidence.set(**{f"stages_{name}": json.dumps(trials)})
+
+
+@pytest.mark.parametrize("name, fault, code, holds, limit", [
+    ("stall-left", ("wheel_stall", dict(wheel="left")), "FLT-BASE-NOMOTION", lambda a, b: abs(a) < 1, 1.0),
+    ("stall-both", ("wheel_stall", {}), "FLT-BASE-NOMOTION", lambda a, b: abs(a) < 1 or abs(b) < 1, 1.0),
+    ("overspeed-right", ("external_motion", dict(wheel="right", counts_per_s=2400)), "FLT-BASE-TRACK", lambda a, b: b > 1.5 * 31 + 6, 0.3),
+    ("reversed-left", ("reversed_feedback_sign", dict(wheel="left")), "FLT-BASE-TRACK", lambda a, b: a < 0 or a > 1.5 * 31 + 6, 0.3),
+    ("one-count-backwards", ("external_motion", dict(wheel="left", counts_per_s=-31)), "FLT-BASE-TRACK", lambda a, b: a < 0, 0.3)],
+    ids=["stall-left", "stall-both", "overspeed-right", "reversed-left", "one-count-backwards"])
+def test_measured_motion_that_contradicts_the_target(chain, evidence, name, fault, code, holds, limit):
+    """The simulator changes one wheel under a running authorization at a fixed frame, three trials. The driver detects it from encoder
+    replies, inhibits itself and the supervisor latches. OD-INC4-05: each stage is reported from the fault's onset, and the
+    criterion is compared from there; the asserted bound allows for the sampling, which begins at an unrelated instant.
+    one-count-backwards: -0.99 counts/frame against a target of 5 (INC4-F06).
+    overspeed-right: one trial, because the restart after a wheel was turned while stopped can begin with a reversal by the committed
+    firmware (billiebot_sim test_motor_nano_restart.py), which the driver then reports as a tracking fault."""
+    kind, params = fault
+    slow, count = name == "one-count-backwards", 1 if name == "overspeed-right" else 3
+    c = chain(motor_faults=[moving(kind, n, clear=2_500_000, **params) for n in (30, 131, 233)[:count]])
+    for k in range(count):
+        if slow:
+            c.grant(NAVIGATION, (0.015, 0.0), f"{name}-{k}")
+        else:
+            c.drive(NAVIGATION, (0.10, 0.0), 0.0, f"{name}-{k}")
+        t0 = c.windows[-1]["start"]
+        t, s = c.until(lambda s: code in {f.code for f in s.latched_faults}, 8.0, code, after=t0)
+        detail = next(f for f in s.latched_faults if f.code == code)
+        assert any(getattr(c.base(), FLAGS[code])) or c.base().driver_state == BaseStatus.STATE_INHIBITED
+        assert "counts/frame" in detail.detail
+        c.windows[-1]["end"] = t + LATENCY
+        time.sleep(0.5)
+        assert c.status().active_source.value == NONE
+        if code == "FLT-BASE-NOMOTION":
+            assert "motor power is not sensed" in detail.reason
+        time.sleep(2.2)
+        c.up.speed["navigation"] = None
+        c.clear()
+        c.settle()
+    c.drive(NAVIGATION, (0.10, 0.0), seconds=0.4, name="after-clear")
     trace = c.finish()
-    onset = events(c.motor, "FAULT_ACTIVATED")[0][0]
-    zero = next(x for x, cmd, y in trace if cmd == "m" and y == (0, 0) and x > onset)
+    again = [m.measured_cpf for t, m in c.up.seen["/base/status"] if t > c.windows[-1]["start"] and m.measured_valid]
+    if name == "overspeed-right":
+        evidence.set(restart_after_a_turned_wheel_min_cpf=round(float(min(x[1] for x in again)), 1))
+        assert min(x[1] for x in again) >= -1 or "FLT-BASE-TRACK" in c.latched()
+    else:
+        assert max(x[1] for x in again) > 6
+    onsets = [t for t, _ in events(c.motor, "FAULT_ACTIVATED")]
+    assert len(onsets) == count
+    trials = [stages(c, trace, onset, code, holds, limit) for onset in onsets]
     # reversal and overspeed need a few frames to exceed the bound: the wheel model has 80 ms, the controller reacts in 33 ms
-    slack = {"stall-left": 0.08, "stall-both": 0.08, "overspeed-right": 0.0, "reversed-left": 0.35}[name]
-    assert limit - CYCLE <= zero - onset <= limit + slack + 3 * CYCLE + LATENCY, zero - onset
-    evidence.set(onset_to_zero_s=round(zero - onset, 4), onset_to_latch_s=round(t - onset, 4),
-                 **({f"criterion SVO-MOB-014 zero <= {limit + CYCLE:.3f}": "MET" if zero - onset <= limit + CYCLE else "NOT MET"}
-                    if code == "FLT-BASE-NOMOTION" else {}))                 # the criterion names no limit for FLT-BASE-TRACK
+    slack = {"reversed-left": 0.35}.get(name, 0.0)
+    for r in trials:
+        assert limit - CYCLE - 0.005 <= r["zero_executed"] <= limit + slack + 3 * CYCLE + LATENCY, r
+    # The matrix names a limit for FLT-BASE-NOMOTION; that for FLT-BASE-TRACK is P-SAF-04 and is compared in the same way.
+    report_stages(c, name, "SVO-MOB-014" if code == "FLT-BASE-NOMOTION" else "P-SAF-04 (no limit in SVO-MOB-014)", trials, limit + CYCLE,
+                  ("driver_detection", "zero_executed", "supervisor_latch", "latch_published"))
 
 
 @pytest.mark.parametrize("case", ["never-authorized", "after-a-stop"])
 def test_wheels_that_turn_without_a_command(chain, evidence, case):
-    """SVO-SAF-012, SVO-MOB-014: the wheels are turned from outside while inhibited, or do not stop after a release. The alert states that
-    software cannot remove motor power."""
-    push = {"fault": "external_motion", "params": {"wheel": "both", "counts_per_s": 400}, "clear": {"duration_us": 5_000_000}}
-    c = chain(motor_faults=[{**push, "trigger": {"at_command": 500} if case == "never-authorized" else {"at_moving_frame": 40}}])
-    if case == "after-a-stop":
-        c.drive(NAVIGATION, (0.05, 0.0), 1.2)
-        t_stop = c.release(NAVIGATION)
-    _, s = c.until(lambda s: "FLT-BASE-UNCMD" in {f.code for f in s.latched_faults}, 40.0, "FLT-BASE-UNCMD")
-    t = next(stamp_s(m.header) for _, m in c.up.seen["/safety/status"] if "FLT-BASE-UNCMD" in {f.code for f in m.latched_faults})
-    text = next(f.reason for f in s.latched_faults if f.code == "FLT-BASE-UNCMD")
-    assert "software cannot remove motor power" in text and "physical intervention" in text
-    assert not c.request(MANUAL).accepted
-    r = c.up.call("clear", caller=GATEWAY, session_id=c.up.session, fault_codes=["FLT-BASE-UNCMD"])
-    assert not r.accepted                                                    # they still turn
-    assert c.status().motion_status.measured_motion == C.MEASURED_MOVING
-    if case == "after-a-stop":
-        c.until(lambda s: s.stop_evidence.measured_cessation == s.stop_evidence.CESSATION_NOT_CONFIRMED, 4.0, "no cessation", after=t_stop + 2.5)
-    time.sleep(5.5)
-    c.clear()
+    """SVO-SAF-012, SVO-MOB-014: the wheels are turned from outside while inhibited, or do not stop after a release; three trials. The
+    alert states that software cannot remove motor power."""
+    idle = case == "never-authorized"
+    push = lambda n, us: {"fault": "external_motion", "params": {"wheel": "both", "counts_per_s": 400}, "clear": {"duration_us": us},      # noqa: E731
+                          "trigger": {"at_command" if idle else "at_moving_frame": n}}
+    c = chain(motor_faults=[push(600, 3_000_000), push(900, 3_000_000), push(1207, 3_000_000)] if idle else
+              [push(40, 5_500_000), push(140, 4_500_000), push(240, 4_500_000)])
+    after, begins = 0.0, []
+    for k in range(3):
+        if not idle:
+            c.drive(NAVIGATION, (0.05, 0.0), 1.2 if k == 0 else 4.0, f"pushed-{k}")
+            after = c.release(NAVIGATION)
+        t, s = c.until(lambda s: "FLT-BASE-UNCMD" in {f.code for f in s.latched_faults}, 40.0, "FLT-BASE-UNCMD", after=after)
+        text = next(f.reason for f in s.latched_faults if f.code == "FLT-BASE-UNCMD")
+        assert "software cannot remove motor power" in text and "physical intervention" in text
+        if k == 0:
+            assert not c.request(MANUAL).accepted
+            r = c.up.call("clear", caller=GATEWAY, session_id=c.up.session, fault_codes=["FLT-BASE-UNCMD"])
+            assert not r.accepted                                            # they still turn
+            assert c.status().motion_status.measured_motion == C.MEASURED_MOVING
+            if not idle:
+                c.until(lambda s: s.stop_evidence.measured_cessation == s.stop_evidence.CESSATION_NOT_CONFIRMED, 4.0, "no cessation", after=after + 2.5)
+        begins.append(after)
+        time.sleep(3.0)
+        c.clear()
+        c.settle()
+        after = time.time()
     trace = c.finish()
-    onset = events(c.motor, "FAULT_ACTIVATED")[0][0] if case == "never-authorized" else next(
-        x for x, cmd, y in trace if cmd == "m" and y == (0, 0) and x > t_stop)
-    assert 0.3 - CYCLE <= t - onset <= 0.3 + 4 * CYCLE + LATENCY, t - onset
-    if case == "never-authorized":
+    pushed = [t for t, _ in events(c.motor, "FAULT_ACTIVATED")]
+    onsets = pushed if idle else [next(x for x, cmd, y in trace if cmd == "m" and y == (0, 0) and x > t) for t in begins]
+    assert len(onsets) == 3
+    trials = [stages(c, trace, x, "FLT-BASE-UNCMD", lambda a, b: abs(a) >= 3 or abs(b) >= 3, 0.3, only_after=not idle) for x in onsets]
+    for r in trials:
+        assert 0.3 - CYCLE <= r["latch_published"] <= 0.3 + 4 * CYCLE + LATENCY, r
+    if idle:
         assert set(targets(trace)) == {(0, 0)}
-    evidence.set(onset_to_latch_s=round(t - onset, 4),
-                 **{"criterion SVO-MOB-014 latch <= 0.333": "MET" if t - onset <= 0.3 + CYCLE else "NOT MET"})
+    report_stages(c, case, "SVO-MOB-014", trials, 0.3 + CYCLE, ("driver_detection", "supervisor_latch", "latch_published"))
 
 
 # ------------------------------------------------------------------------- stop, latches, serial faults
@@ -572,7 +815,7 @@ def test_software_stop_timing_and_latches_across_a_supervisor_restart(chain, evi
         t = time.time()
         assert c.up.call("stop", caller="e2_any_node", reason=f"trial {k}").accepted
         c.forbid(t + 0.17 + LATENCY)
-        c.trial("software-stop", t, 0.0, path=0.17, criterion={"SVO-SAF-008": ("zero_executed", 0.17)})
+        c.trial("software-stop", t, 0.0, path=0.17, criterion={"SVO-SAF-008": ("zero_executed", 0.17), "AN-08 estimate, software stop": ("zero_executed", 0.17)})
         time.sleep(0.2)
         assert c.latched() == {"FLT-OP-STOP"}
         if k < 9:

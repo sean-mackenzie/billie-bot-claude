@@ -43,8 +43,11 @@ The harness (`billiebot_tests.e2_harness`) provides:
   imposed on an installed driver from outside, through its environment; no production file has a hook for them;
 - `chain`: the complete installed chain (two `host_monitor`, `safety_supervisor`, `motion_arbiter`, both drivers) between
   synthetic upstream producers and the two simulators. Every non-zero `m` must lie in a window in which the test permitted
-  motion and be covered by a lease and a command. Each loss of authority is timed separately at the lease, the
-  arbiter, the wire, the reply and the encoders (`timing.json`; `criterion …` properties compare with SW §32.4 without allowance);
+  motion and be covered by a lease and a command, and after a protection began no target may exceed its limit;
+- `timing`: the separate instants of a stop (lease, arbiter, wire, `OK`, auto-stop, first and second stationary sample of the
+  simulator's encoder replies, the supervisor's own confirmation or that it is unavailable) and of a motion fault (onset, first
+  interval, complete evidence, detection, inhibition, zero, latch), each with clock and observer (`timing.json`). `criterion …` properties
+  give the literal comparison with SW §32.4 first; an allowance is shown apart and changes no result. AN-08 values are estimates;
 - `e2/synthetic_eligibility/sitecustomize.py`: the only way a mode becomes eligible in E2. It replaces the function
   `billiebot_safety.eligibility.evaluate` in the supervisor and arbiter processes of a test, from outside, through their environment. It
   is not installed, refuses to work outside the non-physical contract or for `PHYSICAL`, and asserts that the production function refused

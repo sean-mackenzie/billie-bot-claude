@@ -30,7 +30,9 @@ import yaml
 
 from billiebot_common.qos import NOMINAL_RATE_HZ, Q_CMD_UNTIMED, Q_LATCHED, Q_SENSOR, Q_STATE, q_cmd
 
-from .drivers import MANUAL, NAVIGATION, NONE, ROOT, Driver, overlapping, qualified_inputs, replies, start_driver, unauthorized, wire
+from . import timing
+from .drivers import (MANUAL, NAVIGATION, NONE, ROOT, Driver, events, overlapping, qualified_inputs, replies, start_driver, unauthorized,
+                      wire)
 from .processes import wait_for
 from .simulators import start_simulator
 
@@ -112,6 +114,7 @@ class Upstream:
         self.identities = ("", "")                          # configuration, motion
         self.silent: set[str] = set()
         self.over: dict[str, dict[str, Any]] = {}
+        self.held = {"manual": 0.004}                        # [s] from the operator's input at the gateway to its publication
         self.times: dict[str, list[float]] = {}
         self.sent: list[dict[str, Any]] = []                 # motion commands
         self.bound = (0, 0, 0)                               # epoch, interruption, first seen [ns]
@@ -158,7 +161,8 @@ class Upstream:
                 return 0.0
             header = getattr(m, "header", None)
             if header is not None:
-                header.stamp = self.node.get_clock().now().to_msg()
+                now = self.node.get_clock().now().nanoseconds - round(self.held.get(name, 0.0) * 1e9)
+                header.stamp.sec, header.stamp.nanosec = divmod(now, 10**9)
             for path, value in {**self.over.get(name, {}), **fields}.items():
                 o, *rest = m, *path.split(".")
                 for p in rest[:-1]:
@@ -301,6 +305,7 @@ class Chain:
         self.running: dict[str, Driver] = {}
         self.windows: list[dict[str, Any]] = []              # when motion is permitted
         self.trials: list[dict[str, Any]] = []
+        self.caps: list[dict[str, Any]] = []                 # when a protection limits the target inside a window
         self.up.start()
         for name in ("monitor", "peer", "supervisor", "arbiter", "sensor_nano_driver", "motor_nano_driver"):
             if name not in absent:                           # a test starts it later
@@ -459,6 +464,10 @@ class Chain:
         """Motion is no longer permitted after this time; the bound is part of it."""
         self.windows[-1]["end"] = min(self.windows[-1]["end"], at)
 
+    def cap(self, start: float, counts: int, end: float = math.inf, name: str = "") -> None:
+        """No target above `counts` [count/frame] may be executed from `start` on; the test states both from the rule it checks."""
+        self.caps.append({"start": start, "end": end, "counts": counts, "name": name})
+
     def release(self, source: int) -> float:
         t = time.time()
         r = self.up.call("release", source=source, caller=MISSION_MANAGER if source == NAVIGATION else GATEWAY, session_id=self.up.session,
@@ -509,9 +518,12 @@ class Chain:
                      "v": m.linear_velocity, "w": m.angular_velocity, "source": m.source.value, "sequence": m.lease_sequence}
                     for _, m in seen["/motion/cmd_authorized"]]
         base = [[t, stamp_s(m.header), m.driver_state, list(map(int, m.target_cpf)), list(map(float, m.measured_cpf)), m.command_acknowledged,
-                 m.zero_command, list(m.reasons)[:2]] for t, m in seen["/base/status"]]
+                 m.zero_command, list(m.reasons)[:2], m.instance_id, m.status_sequence, m.measured_valid, m.measurement_age] for t, m in seen["/base/status"]]
+        status = [[t, stamp_s(m.header), m.instance_id, m.system_mode, m.interruption, m.active_envelope.envelope_id, m.proximity_hold_active,
+                   [f.code for f in m.latched_faults], m.stop_evidence.measured_cessation, m.stop_evidence.cessation_delay, m.stop_evidence.cause]
+                  for t, m in seen["/safety/status"]]
         (self.run_dir / "chain.json").write_text(json.dumps({
-            "clock_offset_s": self.clock, "windows": [{**w, "end": min(w["end"], 1e12)} for w in self.windows], "trials": self.trials, "wire": trace,
+            "clock_offset_s": self.clock, "windows": [{**w, "end": min(w["end"], 1e12)} for w in self.windows], "trials": self.trials, "caps": [{**c, "end": min(c["end"], 1e12)} for c in self.caps], "wire": trace, "status": status,
             "leases": leases, "commands": commands, "base": base, "upstream": self.up.sent, "upstream_times": self.up.times,
             "decisions": [ln for n, d in enumerate(p for p in self.procs.processes if p.name.startswith("supervisor"))
                           for ln in d.output().splitlines() if '"decision"' in ln]}))
@@ -525,6 +537,13 @@ class Chain:
         moving = [(t, x) for t, c, x in trace if c == "m" and x != (0, 0)]
         outside = [(round(t, 4), x) for t, x in moving if not any(w["start"] <= t <= w["end"] for w in self.windows)]
         assert not outside, f"non-zero targets while no motion was permitted: {outside[:5]} of {len(outside)}; windows {self.windows}"
+        for c in self.caps:
+            over = [(round(t, 4), x) for t, x in moving if c["start"] <= t <= c["end"] and max(map(abs, x)) > c["counts"]]
+            assert not over, f"targets above the protective limit {c}: {over[:5]} of {len(over)}"
+        # A measurement is identified by the stamp: the producer never gives two of them the same one (INC4-F05).
+        for i in {m.instance_id for _, m in seen["/base/status"]}:
+            stamps = [stamp_s(m.header) for _, m in seen["/base/status"] if m.instance_id == i and m.measured_valid]
+            assert all(a < b for a, b in zip(stamps, stamps[1:])), "two measurements of the driver with one stamp"
         for w in self.windows:
             assert w.get("silent") or any(w["start"] <= t <= w["end"] for t, _ in moving), f"nothing moved in window {w}"
         if oracle:
@@ -533,52 +552,78 @@ class Chain:
             self.evidence.set(largest_excess_over_cover_s=round(worst, 4))
         return trace
 
-    def timing(self, trace, allowance: float = LATENCY) -> dict[str, list[dict[str, float]]]:
-        """Every trial's separate instants, relative to its event, after finish(). Only `zero_executed` is asserted here, against
-        limit + one cycle of each process in the path + an open transaction."""
+    def confirmed(self, t0: float, end: float) -> dict[str, Any]:
+        """What the supervisor that was alive at t0 says about the wheels after a revocation in [t0, end)."""
+        got = self.up.seen["/safety/status"]
+        me = [m.instance_id for _, m in got if stamp_s(m.header) <= t0][-1:]
+        rows = [m for _, m in got if [m.instance_id] == me and t0 <= stamp_s(m.header) < end]
+        for m in rows:
+            e = m.stop_evidence
+            revoked = e.revoked_at.sec + e.revoked_at.nanosec * 1e-9
+            if e.authorization_revoked and revoked >= t0 - 0.005 and e.measured_cessation == e.CESSATION_CONFIRMED:
+                return {"supervisor_confirmed_sample": round(revoked + e.cessation_delay - t0, 4), "supervisor_confirmation": round(stamp_s(m.header) - t0, 4),
+                        "supervisor_result": "confirmed"}
+        return {"supervisor_confirmed_sample": None, "supervisor_confirmation": None,
+                "supervisor_result": "not confirmed before the next event" if rows else "unavailable: the supervisor had ended"}
+
+    def timing(self, trace, allowance: float = LATENCY) -> dict[str, list[dict[str, Any]]]:
+        """Every trial's separate instants (e2_harness/timing.py), relative to its event, after finish(). Asserted here:
+        `zero_executed` against limit + one cycle of each process in the path + an open transaction + the allowance, and that a
+        supervisor confirms nothing before two stationary samples were on the wire. The criteria of SW §32.4 and the estimates of
+        AN-08 that a trial names are compared without any allowance and recorded, whatever comes out."""
         got = replies(self.motor)
+        rows, stops = timing.intervals(got), [t for t, _ in events(self.motor, "AUTO_STOP")]
         leases, commands, base = (self.up.seen[k] for k in ("/safety/motion_authorization", "/motion/cmd_authorized", "/base/status"))
-        out: dict[str, list[dict[str, float]]] = {}
+        out: dict[str, list[dict[str, Any]]] = {}
+        criteria = timing.Criteria()
         for k, x in enumerate(self.trials):
             t0 = x["event"]
             k0 = x["window"]
             start = self.windows[k0]["start"]
             end = self.windows[k0 + 1]["start"] if k0 + 1 < len(self.windows) else math.inf
+            since = lambda t: None if t is None else round(t - t0, 4)                               # noqa: E731
 
             def ended(samples) -> float | None:
                 """The first inactive sample after the last active one of this window, and after the event. A zero from before the motion
                 began does not count: the last sample of a slow producer may be older than the grant."""
                 rows = [(t, active) for t, active in samples if start <= t < end]
                 last = max((t for t, active in rows if active), default=start)
-                return next((round(t - t0, 4) for t, active in rows if not active and t > last and t >= t0), None)
+                return next((since(t) for t, active in rows if not active and t > last and t >= t0), None)
             wheels = [(t, y != (0, 0)) for t, c, y in trace if c == "m"]
-            r = {"trial": k, "limit": x["limit"],
+            r = {"trial": k, "event_time": t0, "limit": x["limit"],
                  "revocation_published": ended((stamp_s(m.header), m.source.value != NONE) for _, m in leases),
+                 "arbiter_lease_expired": ended((stamp_s(m.header), m.lease_present) for _, m in commands),
                  "arbiter_zero_published": ended((stamp_s(m.header), (m.linear_velocity, m.angular_velocity) != (0.0, 0.0)) for _, m in commands),
-                 "last_nonzero_executed": max((round(t - t0, 4) for t, active in wheels if active and t0 <= t < end), default=0.0),
+                 "driver_inhibited_reported": ended((t, m.driver_state == m.STATE_ACTIVE) for t, m in base),
+                 "last_nonzero_executed": max((since(t) for t, active in wheels if active and t0 <= t < end), default=0.0),
                  "zero_executed": ended(wheels)}
-            r["zero_ok_delivered"] = None if r["zero_executed"] is None else next(
-                (round(d - t0, 4) for t, d, q, a in got if q == "m 0 0" and a == "OK" and t >= t0 + r["zero_executed"] - 1e-3), None)
             z = r["zero_executed"]
-            if z is not None:
-                r["measured_cessation"] = next((round(stamp_s(m.header) - t0, 4) for _, m in base if t0 + z < stamp_s(m.header) < end
-                                                and m.measured_valid and max(map(abs, m.measured_cpf)) < 1.0), None)
+            r["zero_ok_delivered"] = None if z is None else next(
+                (since(d) for t, d, q, a in got if q == "m 0 0" and a == "OK" and t >= t0 + z - 1e-3), None)
+            # `no_zero`: this driver sends none; a zero in the window is the next process's, after the auto-stop.
+            until = t0 + (r["last_nonzero_executed"] if z is None or x.get("no_zero") else z) + 1e-3
+            last = max((t for t, c, _ in trace if c == "m" and t <= until), default=t0)
+            stop, after = timing.auto_stop(trace, stops, last, end)
+            r["firmware_auto_stop"], r["auto_stop_after_last_m"] = since(stop), None if after is None else round(after, 4)
+            still = timing.stationary(rows, t0 + (z if z is not None else r["last_nonzero_executed"]), end)
+            r["first_stationary_sample"], r["second_stationary_sample"] = map(since, still)
+            r.update(self.confirmed(t0, end))
             out.setdefault(x["kind"], []).append(r)
+            if (c := r["supervisor_confirmed_sample"]) is not None:
+                assert still[1] is not None and c >= r["second_stationary_sample"] - 0.015, ("confirmed without two stationary samples", x, r)
             if not x.get("no_zero"):
                 assert z is not None, (x, r)
                 bound = x["limit"] + x.get("path", STOP_BOUND)
                 assert z <= bound + allowance, (x, r, bound)
-        # The criterion of SW §32.4 without any allowance, where a trial names one: (key, bound). Reported, whatever it says.
-        strict = {}
-        for x, r in zip(self.trials, (r for r in sorted((r for v in out.values() for r in v), key=lambda r: r["trial"]))):
-            for svo, (key, bound) in x.get("criterion", {}).items():
-                value = r.get(key)
-                strict.setdefault(f"{svo} {key} <= {bound:.3f}", []).append([value, value is not None and value <= bound])
-        for text, got in strict.items():
-            self.evidence.set(**{f"criterion {text}": f"{'MET' if all(ok for _, ok in got) else 'NOT MET'} {[v for v, _ in got]}"})
-        (self.run_dir / "timing.json").write_text(json.dumps({**out, "criteria": strict}, indent=1))
+            for name, (stage, bound) in x.get("criterion", {}).items():
+                criteria.add(name, stage, bound, r[stage], allowance, f"{self.run_dir.name}/chain.json trial {k}, event {t0:.4f}")
+        self.record(criteria, {"trials": out})
         self.evidence.set(timing_s=json.dumps({k: [r["zero_executed"] for r in v] for k, v in out.items()}, sort_keys=True))
         return out
+
+    def record(self, criteria: timing.Criteria, more: dict[str, Any]) -> None:
+        self.evidence.set(**criteria.properties())
+        (self.run_dir / "timing.json").write_text(json.dumps({**more, "criteria": criteria.report(), "uncertainty": timing.UNCERTAINTY}, indent=1))
 
 
 __all__ = ["Chain", "Upstream", "MANUAL", "NAVIGATION", "NONE", "HOST", "PEER", "CYCLE", "SUPERVISOR_CYCLE", "LATENCY", "REPLY", "STOP_BOUND", "wait_for"]
