@@ -1031,7 +1031,7 @@ claims:
       For the codes FLT-SUP-LOSS, -SUP-RESTART, -OP-STOP, -ARB-PUBLISHER, -ROLE-SENSOR, -CFG, -BASE-COMM,
       -RESTART, -NOMOTION, -TRACK and -UNCMD: latched, refused while the cause persists where a test keeps
       it, cleared by the operator's session afterwards, clearing authorizes nothing. A session that is opened after the
-      previous one expired, but before the supervisor's next evaluation, finds FLT-SUP-LOSS latched.
+      previous one expired finds FLT-SUP-LOSS latched; that the opening call itself comes first is forced in E1 only.
     outstanding: >-
       Every class A code and the absence of any other clearing path (#90, INC-5).
     tests:

@@ -452,9 +452,21 @@ class Chain:
         self.windows.append({"start": t, "end": math.inf, "name": name or f"grant-{len(self.windows)}", "source": source})
         return t
 
-    def drive(self, source: int = NAVIGATION, speed: tuple[float, float] = (0.10, 0.0), seconds: float = 0.6, name: str = "") -> float:
+    def grant_from_zero(self, source: int, speed: tuple[float, float], name: str = "") -> float:
+        """Authorized with a zero command first, then the speed. The executed `m 0 0` lets RevB forget what its encoders counted while it
+        was stopped; without it the wheels can surge at the start (billiebot_sim test_motor_nano_restart.py). For the trials after one in
+        which a wheel was turned from outside: they are about another fault. Nothing in the product guarantees this zero."""
+        t = self.grant(source, (0.0, 0.0), name)
+        self.until(lambda b: b.driver_state == b.STATE_ACTIVE and b.command_acknowledged and not any(b.target_cpf), 5.0, "a zero target in force",
+                   "/base/status", after=t)
+        time.sleep(0.1)
+        self.up.speed["navigation" if source == NAVIGATION else "manual"] = speed
+        return t
+
+    def drive(self, source: int = NAVIGATION, speed: tuple[float, float] = (0.10, 0.0), seconds: float = 0.6, name: str = "",
+              from_zero: bool = False) -> float:
         """The working control: authorized and turning (acknowledged target and measured counts)."""
-        t = self.grant(source, speed, name)
+        t = (self.grant_from_zero if from_zero else self.grant)(source, speed, name)
         self.until(lambda b: any(b.target_cpf) and b.command_acknowledged and b.measured_valid and max(map(abs, b.measured_cpf)) > 5, 5.0,
                    "measured motion", "/base/status", after=t)
         time.sleep(seconds)

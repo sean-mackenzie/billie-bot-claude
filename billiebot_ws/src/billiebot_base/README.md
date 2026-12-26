@@ -103,8 +103,8 @@ sign, and is not detected as opposite. Nine cycles of 1/30 s are 0.300 s, so jit
 Every accepted measurement has its own stamp in `BaseStatus`, also after a fault; a status that repeats a measurement repeats its stamp.
 
 After the wheels were turned while RevB was stopped, its first PID frame takes all those counts as speed: reverse, then far above
-the target (`billiebot_sim/test/test_motor_nano_restart.py`). A zero target immediately before prevents it; the driver does not
-guarantee one (SW §13.4). `FLT-BASE-TRACK` limits the time. Wheels are still measured after a driver fault while the encoder replies
+the target (`billiebot_sim/test/test_motor_nano_restart.py`); to a small extent also after normal coasting. A zero target immediately
+before prevents it; the driver does not guarantee one (SW §13.4). `FLT-BASE-TRACK` limits the time. Wheels are still measured after a driver fault while the encoder replies
 can be attributed. No feedback means *unavailable*, never zero speed.
 
 ## Values
