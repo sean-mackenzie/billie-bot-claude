@@ -39,8 +39,8 @@ def stopped(w):
 def status(w, taken, received, age=None, cpf=STILL, valid=True, instance=None, seq=None, stamp=None, **kw):
     """A status received at `received` whose latest accepted encoder sample was taken at `taken`."""
     w.t = received
-    w.n += 1
-    m = BaseStatus(instance_id=instance or w.driver, status_sequence=w.n if seq is None else seq, driver_state=core.B_INHIBITED,
+    w.statuses += 1
+    m = BaseStatus(instance_id=instance or w.driver, status_sequence=w.statuses if seq is None else seq, driver_state=core.B_INHIBITED,
                    measured_valid=valid, measured_cpf=list(cpf) if valid else [math.nan] * 2, zero_command=3,
                    measurement_age=received - taken if age is None else age, **kw)
     m.role_verification.value = 2
@@ -169,6 +169,107 @@ def test_a_step_of_the_system_clock_confirms_nothing_by_itself(w, step):
     assert status(w, t0 + 0.050, t0 + 0.095, age=0.038, stamp=t0 + 0.050 - step) == core.CESS_PENDING
 
 
+# ------------------------------------------------------------- statuses that did not arrive, samples that aged (INC4B-F03)
+def series(w, t0, cpf, lose=(), **kw):
+    """Consecutive statuses at 30 Hz, one per entry; those in `lose` are published and never received."""
+    got = []
+    for k, x in enumerate(cpf):
+        if k in lose:
+            w.statuses += 1
+            continue
+        got.append(status(w, t0 + 0.050 + k / 30, t0 + 0.055 + k / 30, cpf=x, **kw))
+    return got
+
+
+def test_motion_in_a_lost_status_is_not_bridged(w):
+    """INC4B-F03, as reviewed: 0, 20, 0 counts/frame. All three received: pending. Without the second: it must not be confirmed."""
+    t0 = stopped(w)
+    assert series(w, t0, [STILL, TURNING, STILL]) == [core.CESS_PENDING] * 3
+    assert series(w, w.t, [STILL, STILL])[-1] == core.CESS_CONFIRMED
+
+
+@pytest.mark.parametrize("lost", [1, 2, 3, 5])
+def test_a_gap_in_the_sequence_ends_the_pair_and_a_new_pair_confirms(w, lost):
+    """INC4B-F03, as reviewed. Up to five statuses lie within the interval over which the driver measures; what they said is unknown."""
+    t0 = stopped(w)
+    cpf = [STILL] + [TURNING] * lost + [STILL]
+    assert core.CESS_CONFIRMED not in series(w, t0, cpf, lose=range(1, 1 + lost))
+    assert w.s.wheels_stand(w.t) is None
+    assert status(w, w.t + 0.028, w.t + 0.033) == core.CESS_CONFIRMED
+
+
+def test_every_second_status_lost_never_confirms(w):
+    t0 = stopped(w)
+    got = series(w, t0, [STILL] * 40, lose=range(1, 40, 2))
+    assert core.CESS_CONFIRMED not in got
+
+
+@pytest.mark.parametrize("polls", [1, 2, 5])
+def test_a_missed_poll_that_was_reported_hides_nothing(w, polls):
+    """The statuses are all there and say that no sample was taken; the next sample counts everything since the last one."""
+    t0 = stopped(w)
+    status(w, t0 + 0.050, t0 + 0.055)
+    for k in range(1, polls + 1):
+        assert status(w, t0 + 0.050, t0 + 0.055 + k / 30, valid=False) != core.CESS_CONFIRMED
+    at = 0.050 + (polls + 1) / 30
+    assert status(w, t0 + at, t0 + at + 0.005) == core.CESS_CONFIRMED
+
+
+def test_a_status_received_out_of_order_ends_the_pair(w):
+    t0 = stopped(w)
+    n = w.statuses
+    status(w, t0 + 0.050, t0 + 0.055, seq=n + 1)
+    status(w, t0 + 0.116, t0 + 0.121, seq=n + 3)
+    assert status(w, t0 + 0.083, t0 + 0.122, seq=n + 2, cpf=TURNING) != core.CESS_CONFIRMED
+    assert status(w, t0 + 0.150, t0 + 0.155, seq=n + 4) == core.CESS_PENDING
+    assert status(w, t0 + 0.183, t0 + 0.188, seq=n + 5) == core.CESS_CONFIRMED
+
+
+def test_a_first_sample_that_is_too_old_at_confirmation_does_not_count(w):
+    """INC4B-F03, as reviewed: taken 0.05 and 0.15 s after the stop, received at 0.10 and 0.57 s: 0.52 and 0.42 s old then."""
+    t0 = stopped(w)
+    status(w, t0 + 0.050, t0 + 0.100)
+    assert status(w, t0 + 0.150, t0 + 0.570) != core.CESS_CONFIRMED
+    assert status(w, t0 + 0.550, t0 + 0.590) == core.CESS_PENDING
+
+
+@pytest.mark.parametrize("age, confirmed", [(0.499, True), (0.500, True), (0.501, False)])
+def test_both_samples_are_at_most_half_a_second_old(w, age, confirmed):
+    t0 = stopped(w)
+    status(w, t0 + 0.050, t0 + 0.100)
+    assert (status(w, t0 + 0.150, t0 + 0.050 + age) == core.CESS_CONFIRMED) == confirmed
+
+
+@pytest.mark.parametrize("cpf, still", [(0.999999, True), (1.0, False), (-1.0, False), (-0.999999, True), (1.000001, False)])
+@pytest.mark.parametrize("wheel", [0, 1])
+def test_one_count_per_frame_is_motion(w, wheel, cpf, still):
+    t0 = stopped(w)
+    x = (cpf, 0.0) if wheel == 0 else (0.0, cpf)
+    assert (series(w, t0, [x, x])[-1] == core.CESS_CONFIRMED) == still
+
+
+@pytest.mark.parametrize("taken, counts", [(0.009, False), (0.0101, True)])
+def test_the_first_sample_is_later_than_the_stop_by_more_than_its_uncertainty(w, taken, counts):
+    t0 = stopped(w)
+    status(w, t0 + taken, t0 + taken + 0.005)
+    assert (status(w, t0 + taken + 0.033, t0 + taken + 0.038) == core.CESS_CONFIRMED) == counts
+
+
+@pytest.mark.parametrize("jitter", [(0.030, 0.037), (0.034, 0.034), (0.001, 0.066)])
+def test_jitter_of_consecutive_statuses_does_not_matter(w, jitter):
+    t0 = stopped(w)
+    a, b = jitter
+    status(w, t0 + 0.050, t0 + 0.052 + a)
+    assert status(w, t0 + 0.050 + max(a, b), t0 + 0.055 + a + b) == core.CESS_CONFIRMED
+
+
+def test_a_driver_without_an_identity_confirms_nothing(w):
+    t0 = stopped(w)
+    for k in range(5):
+        got = status(w, t0 + 0.05 + 0.033 * k, t0 + 0.055 + 0.033 * k, instance=" ", seq=k + 1)
+    assert got != core.CESS_CONFIRMED
+
+
 # ------------------------------------------------------------------------------------- escalation is preserved
 @pytest.mark.parametrize("stamp", ["moving on", "repeated"])
 def test_continued_motion_latches_after_three_seconds_also_with_doubtful_time(w, stamp):
@@ -214,7 +315,7 @@ class Both:
         self.node = n = SimpleNamespace(
             frames=SimpleNamespace(base_frame="base_link"), cfg=self.rig.cfg, _last_stamp_ns=0, _sequence=0, get_clock=lambda: ros,
             node_status=SimpleNamespace(instance_id=instance), base_status=SimpleNamespace(publish=self.sent.append),
-            _publish_odometry=lambda *a: None, _publish_node_status=lambda *a: None)
+            get_logger=lambda: SimpleNamespace(info=lambda text: None), _publish_odometry=lambda *a: None, _publish_node_status=lambda *a: None)
         n._stamp = lambda t: node.MotorNanoDriver._stamp(n, t)
         n._status = lambda: node.MotorNanoDriver._status(n)
 
@@ -317,4 +418,32 @@ def test_a_restarted_driver_does_not_complete_the_pair_of_its_predecessor(w, mon
     status(w, w.t + 0.030, w.t + 0.035, instance="driver-2", seq=1)
     assert w.s.stop.cessation == core.CESS_PENDING and w.t - t0 < 0.3
     status(w, w.t + 0.030, w.t + 0.035, instance="driver-2", seq=2)
+    assert w.s.stop.cessation == core.CESS_CONFIRMED
+
+
+def test_reports_the_driver_node_dropped_leave_a_gap_in_the_sequence(w, monkeypatch):
+    """INC4B-F03, the producer. The node keeps the last 30 reports; when its executor is held up longer, the oldest are lost. The
+    published sequence is that of the driver's cycles, so that the receiver can tell."""
+    b = Both(w, monkeypatch).driving()
+    before = b.cycle(lambda: b.rig.drive(0.1)).status_sequence
+    for _ in range(3):
+        b.rig.drive(0.1)                                             # reports nobody published
+    assert b.cycle(lambda: b.rig.drive(0.1)).status_sequence == before + 4
+    after = [b.cycle(lambda: b.rig.drive(0.1)).status_sequence for _ in range(3)]
+    assert after == [before + 5, before + 6, before + 7]
+
+
+def test_a_status_the_real_driver_lost_between_two_stationary_ones(w, monkeypatch):
+    """The wheels stand, then turn for one frame that is lost, then stand."""
+    b = Both(w, monkeypatch).driving()
+    b.stop()
+    while not (m := b.cycle()).measured_valid or m.measured_cpf[0] >= 1.0:
+        pass
+    assert w.s.stop.cessation == core.CESS_PENDING
+    b.rig.port.counts[0] += 20
+    lost = b.publish(b.rig.cycle())
+    assert lost.measured_cpf[0] > 5
+    b.cycle()
+    assert w.s.stop.cessation == core.CESS_PENDING
+    b.cycle()
     assert w.s.stop.cessation == core.CESS_CONFIRMED

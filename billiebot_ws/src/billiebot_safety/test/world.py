@@ -43,7 +43,7 @@ class World:
         if fresh_store and not (tmp_path / "safety_latches.json").exists():
             from billiebot_safety.latches import State
             LatchStore(tmp_path).save(State({}, 5))
-        self.n = 0
+        self.n = self.statuses = 0
         self.silent, self.due = set(), dict.fromkeys(PERIODS, 0.0)
         self.over = {k: {} for k in PERIODS}          # producer -> fields that replace the healthy ones
         self.positions = []
@@ -78,8 +78,8 @@ class World:
         self.s.on_heartbeat(self.fields(msg.OperatorHeartbeat(session_id=sid, heartbeat_sequence=self.n), "heartbeat"), self.t)
 
     def base(self):
-        self.n += 1
-        m = msg.BaseStatus(instance_id=self.driver, status_sequence=self.n, driver_state=core.B_INHIBITED, measured_valid=True, measurement_age=0.01,
+        self.statuses += 1
+        m = msg.BaseStatus(instance_id=self.driver, status_sequence=self.statuses, driver_state=core.B_INHIBITED, measured_valid=True, measurement_age=0.01,
                            measured_cpf=[0.0, 0.0])
         m.role_verification.value = 2
         if self.s.authorized:

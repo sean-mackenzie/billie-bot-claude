@@ -7,6 +7,10 @@ topic (`retained`) the first sample may have been published long ago and is also
 
 `latency` is what is known of the age at receipt (same-host stamp, or an age the producer states): it counts from
 the start. An age of exactly the limit is still valid, as in the "max age" column of SW §23.4.
+
+Two times are kept apart (INC4B-F02). `t` is always the present: whether a watchdog has expired is judged by it. `held` is how
+long the sample may have waited in this process before it was looked at (ReceiptClock); it makes the sample older and never the
+present earlier.
 """
 
 from __future__ import annotations
@@ -30,7 +34,7 @@ class Watch:
         self._acquired = -math.inf
         self._reference = False                      # the latest key is a reference that did not refresh
 
-    def offer(self, value: Any, key: Any, t: float, latency: float = 0.0, instance: Any = None) -> bool:
+    def offer(self, value: Any, key: Any, t: float, latency: float = 0.0, instance: Any = None, held: float = 0.0) -> bool:
         """Returns whether the sample is new evidence."""
         if not (math.isfinite(latency) and latency >= 0.0):
             return False
@@ -42,7 +46,7 @@ class Watch:
         self._reference = after_expiry or (first and self.retained)
         if self._reference:
             return False
-        self.value, self._acquired = value, t - latency
+        self.value, self._acquired = value, t - held - latency
         return True
 
     def age(self, t: float) -> float:
@@ -65,23 +69,31 @@ class Wheels:
     share. The older date counts. A stamp in the future gives no date.
 
     Stationary measurements belong together only if the wheels were measured all the time between them: same process, no
-    Motor Nano reset, no rejected sample, and not further apart than the driver measures in one interval."""
+    Motor Nano reset, no rejected sample, not further apart than the driver measures in one interval, and no status missing or
+    out of order in between (INC4B-F03): a missing one may have been the one that reported motion. The sequence shows only that
+    nothing was hidden; what was measured is still told by the stamp. A status that was received and says that its encoder poll
+    failed hides nothing: the driver measures across it, and the next sample counts everything since the last one."""
 
     def __init__(self, limit: float):
         self.limit = limit
         self.moving: bool | None = None              # of the latest measurement
-        self._instance, self._stamp, self._breaks = "", 0, None
+        self._instance, self._stamp, self._breaks, self._sequence = "", 0, None, 0
         self._at = self._previous = -math.inf        # its date; date of the stationary one directly before it
 
-    def offer(self, m: Any, stamp_ns: int, moving: bool | None, t: float, latency: float) -> bool:
-        """latency: age of the stamp now. Returns whether the message brought a new, dated, current measurement."""
+    def offer(self, m: Any, stamp_ns: int, moving: bool | None, t: float, latency: float, held: float = 0.0, usable: bool = True) -> bool:
+        """Every status of the driver, in the order received; usable: it refreshed the status watchdog. latency: age of the stamp
+        now; held: see above. Returns whether the message brought a new, dated, current measurement."""
         if m.instance_id != self._instance:
-            self._instance, self._stamp = m.instance_id, 0
+            self._instance, self._stamp, self._sequence = m.instance_id, 0, 0
             self._forget()
-        if moving is None or stamp_ns <= self._stamp:
+        follows = m.status_sequence == self._sequence + 1
+        self._sequence = max(self._sequence, m.status_sequence)
+        if not follows or not usable or not m.instance_id.strip():
+            self._forget()
+        if not usable or not m.instance_id.strip() or moving is None or stamp_ns <= self._stamp:
             return False
         self._stamp = stamp_ns
-        breaks, age = (m.resets_detected, m.rejected_samples), max(m.measurement_age, latency)
+        breaks, age = (m.resets_detected, m.rejected_samples), max(m.measurement_age + held, latency)
         broken, self._breaks = breaks != self._breaks, breaks
         if not math.isfinite(age) or m.measurement_age < 0.0 or latency < -FUTURE or age > self.limit + EPS or t - age <= self._at:
             self._forget()
@@ -98,13 +110,14 @@ class Wheels:
         return self.moving is not None and t - self._at <= self.limit + EPS
 
     def stationary(self, t: float, since: float = -math.inf) -> float | None:
-        """Date of the second of two adjoining stationary measurements, both taken after `since`; None: not shown."""
-        pair = self.current(t) and self._previous > max(since + SAMPLING_ERROR, -math.inf)
+        """Date of the second of two adjoining stationary measurements, both taken after `since` and both still within the age
+        limit; None: not shown."""
+        pair = self.current(t) and self._previous > max(since + SAMPLING_ERROR, -math.inf) and t - self._previous <= self.limit + EPS
         return self._at if pair else None
 
 
 class ReceiptClock:
-    """Receipt times when the process itself was held up.
+    """Receipt times when the process itself was held up. They date evidence; decisions are made at the present time.
 
     `tick` is called periodically. When it finds a gap, what arrives until the next regular tick may have been waiting
     in a queue since the gap began and is dated to that instant: a backlog is never taken for current evidence."""

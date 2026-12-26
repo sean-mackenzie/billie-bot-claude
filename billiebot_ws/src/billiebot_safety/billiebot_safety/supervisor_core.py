@@ -1,6 +1,8 @@
 """Decision logic of safety_supervisor (SW §23.3 to §23.7; #88, #73). No ROS, no threads, no clock of its own.
 
-Every method takes the instant `t` (monotonic, see evidence.ReceiptClock for receipt times). Messages are read by
+Every method takes the instant `t` of the decision: the present, monotonic, never a receipt time. An input also takes `held`, the
+time it may have waited before this process looked at it (evidence.ReceiptClock); it ages the evidence and nothing else, so that a
+backlog can neither look current nor move a deadline (INC4B-F02). Messages are read by
 attribute. `step` is called at the lease renewal rate; `lease` gives the content of the next IF-ROS-04 message.
 
     STARTING --> MONITORING --> MANUAL | MISSION          only by an accepted request
@@ -208,16 +210,18 @@ class Supervisor:
         if self.authorized and not (c := self._c1(t)).met:
             self.latch(t, c.code, f"C1: {c.reason}")
 
-    def on_heartbeat(self, m: Any, t: float) -> None:
+    def on_heartbeat(self, m: Any, t: float, held: float = 0.0) -> None:
         self.supervise(t)
         if self.session is not None and m.session_id == self.session.sid:
-            self.session.heartbeat.offer(m, m.heartbeat_sequence, t)
+            self.session.heartbeat.offer(m, m.heartbeat_sequence, t, held=held)
 
-    def on_base_status(self, m: Any, t: float) -> None:
+    def on_base_status(self, m: Any, t: float, held: float = 0.0) -> None:
         known = self.base.value
         if known is not None and m.instance_id != known.instance_id:
             self.latch(t, FLT_RESTART, "the motor driver process was restarted")
-        if not self.base.offer(m, m.status_sequence, t, instance=m.instance_id):
+        usable = self.base.offer(m, m.status_sequence, t, instance=m.instance_id, held=held)
+        self.wheels.offer(m, stamp_ns(m.header), self._measured(m), t, self.wall() - stamp_ns(m.header) * 1e-9, held, usable)
+        if not usable:
             return
         if m.driver_state == B_ACTIVE and not self._grants:
             self.latch(t, FLT_SUP_RESTART, "the motor driver was active when this supervisor started")
@@ -242,16 +246,15 @@ class Supervisor:
         if any(n > done.get(c, 0) for c, (n, _) in counts.items()):
             self.state.base_events = {"instance": m.instance_id, **{c: int(n) for c, (n, _) in counts.items()}}
             self.unsaved = True
-        self.wheels.offer(m, stamp_ns(m.header), self._measured(m), t, self.wall() - stamp_ns(m.header) * 1e-9)
         self._cessation(m, t)
 
-    def on_sensor_status(self, m: Any, t: float) -> None:
-        self.sensor.offer(m, stamp_ns(m.header), t)
+    def on_sensor_status(self, m: Any, t: float, held: float = 0.0) -> None:
+        self.sensor.offer(m, stamp_ns(m.header), t, held=held)
         if m.role_verification.value == ROLE_FAILED:
             self.latch(t, FLT_ROLE_SENSOR, m.role_verification.reason or "; ".join(m.reasons))
 
-    def on_power(self, m: Any, t: float) -> None:
-        self.power.offer(m, stamp_ns(m.header), t)
+    def on_power(self, m: Any, t: float, held: float = 0.0) -> None:
+        self.power.offer(m, stamp_ns(m.header), t, held=held)
         if self._power_critical(m):
             self.latch(t, FLT_POWER, f"policy state {m.policy_state}, filtered voltage {m.filtered_voltage:.2f} V")
 
@@ -259,20 +262,20 @@ class Supervisor:
     def _power_critical(m: Any) -> bool:
         return m.critical_latched or m.policy_state in (POLICY_CRITICAL, POLICY_SHUTDOWN)
 
-    def on_mission_status(self, m: Any, t: float) -> None:
+    def on_mission_status(self, m: Any, t: float, held: float = 0.0) -> None:
         if m.mission_active and not self._session_seen:       # no session: it cannot have been accepted since this start
             self.latch(t, FLT_SUP_RESTART, f"mission {m.mission_id!r} was executing when this supervisor started")
-        self.missions.offer(m, stamp_ns(m.header), t)
+        self.missions.offer(m, stamp_ns(m.header), t, held=held)
 
-    def on_runtime_identity(self, m: Any, t: float) -> None:
+    def on_runtime_identity(self, m: Any, t: float, held: float = 0.0) -> None:
         self.compat.on_identity(m)
         self._check_compatibility(t)
 
-    def on_node_status(self, m: Any, t: float) -> None:
+    def on_node_status(self, m: Any, t: float, held: float = 0.0) -> None:
         w = self.nodes.setdefault((m.host, m.node_name), Watch(self.cfg.timing["node_status_age"], retained=True))
-        if w.offer(m, stamp_ns(m.header), t, instance=m.instance_id) and m.host and m.host == self.compat.peer:
+        if w.offer(m, stamp_ns(m.header), t, instance=m.instance_id, held=held) and m.host and m.host == self.compat.peer:
             self._peer_progress += 1                         # any node of that host whose own status advanced
-            self.peer.offer(m, self._peer_progress, t)
+            self.peer.offer(m, self._peer_progress, t, held=held)
         if m.node_name == ARBITER and m.host == self.compat.host:
             if self._arbiter not in (None, m.instance_id) and self.authorized:
                 self.latch(t, FLT_PUBLISHER, "motion_arbiter was restarted while motion was authorized")
@@ -284,22 +287,22 @@ class Supervisor:
         if (conflicts := self.compat.conflicts()):
             self.latch(t, FLT_CFG, "; ".join(conflicts))
 
-    def on_scan(self, ns: int, usable: bool, t: float, latency: float) -> None:
+    def on_scan(self, ns: int, usable: bool, t: float, latency: float, held: float = 0.0) -> None:
         if usable:
-            self.scan.offer(True, ns, t, latency)
+            self.scan.offer(True, ns, t, latency, held=held)
 
-    def on_dog_state(self, m: Any, t: float, positions: Sequence[tuple[float, ...]]) -> None:
+    def on_dog_state(self, m: Any, t: float, positions: Sequence[tuple[float, ...]], held: float = 0.0) -> None:
         """positions: every valid position of the message as (x, y, age of its evidence at receipt, view), in base_link.
 
         What protects is applied from every message, at once. The watchdog decides only whether the message also counts as
         continuous observation: for C12 and for the clearance that ends a hold (INC4-F03)."""
         ns = stamp_ns(m.header)
-        continuous = self.dog.offer(m, ns, t)
+        continuous = self.dog.offer(m, ns, t, held=held)
         if ns != self._dog_message[0]:
-            self._dog_message = ns, t
+            self._dog_message = ns, t - held
         current = {}                                         # view -> (time of the evidence, x, y)
         for i, (x, y, age, *view) in enumerate(positions):
-            at = min(t - age, self._dog_message[1])          # the stamp is that of the newest evidence: a repetition is no newer
+            at = min(t - held - age, self._dog_message[1])          # the stamp is that of the newest evidence: a repetition is no newer
             if all(map(math.isfinite, (x, y, age))) and 0.0 <= age and t - at <= self.dog.limit + 1e-9:
                 current[view[0] if view else i] = at, x, y
         d = {view: distance_to_polygon((x, y), self.cfg.footprint) for view, (_, x, y) in current.items()}
@@ -308,24 +311,24 @@ class Supervisor:
             self.log.append((t, f"proximity hold {'active: ' + self.hold.reason if self.hold.active else 'released: clearance observed'}"))
         self._select(t)
 
-    def on_localization(self, m: Any, t: float) -> None:
-        self.location.offer(m, stamp_ns(m.header), t, instance=m.instance_id)
+    def on_localization(self, m: Any, t: float, held: float = 0.0) -> None:
+        self.location.offer(m, stamp_ns(m.header), t, instance=m.instance_id, held=held)
 
-    def on_pose(self, m: Any, t: float, latency: float) -> None:
-        self.pose.offer(m, stamp_ns(m.header), t, latency)
+    def on_pose(self, m: Any, t: float, latency: float, held: float = 0.0) -> None:
+        self.pose.offer(m, stamp_ns(m.header), t, latency, held=held)
 
     def on_transform(self, ns: int, t: float, latency: float) -> None:
         self.transform.offer(True, ns, t, latency)
 
-    def on_estimator(self, m: Any, t: float, latency: float) -> None:
-        self.ekf.offer(m, stamp_ns(m.header), t, latency)
+    def on_estimator(self, m: Any, t: float, latency: float, held: float = 0.0) -> None:
+        self.ekf.offer(m, stamp_ns(m.header), t, latency, held=held)
 
-    def on_costmaps(self, m: Any, t: float) -> None:
-        self.costmaps.offer(m, stamp_ns(m.header), t, instance=m.instance_id)
+    def on_costmaps(self, m: Any, t: float, held: float = 0.0) -> None:
+        self.costmaps.offer(m, stamp_ns(m.header), t, instance=m.instance_id, held=held)
 
-    def on_graph(self, command: Sequence[str], lease: int, t: float) -> None:
+    def on_graph(self, command: Sequence[str], lease: int, t: float, held: float = 0.0) -> None:
         """Publishers discovered now: endpoint identifiers on IF-ROS-03, and their number on IF-ROS-04 (this one included)."""
-        self.graph.offer((tuple(command), lease), t, t)
+        self.graph.offer((tuple(command), lease), t, t, held=held)
         if len(command) > 1:
             self.latch(t, FLT_PUBLISHER, f"{len(command)} publishers on /motion/cmd_authorized")
         if lease > 1:
@@ -333,9 +336,9 @@ class Supervisor:
         if self.authorized and self._granted_publisher is not None and list(command) != [self._granted_publisher]:
             self.latch(t, FLT_PUBLISHER, "the publisher of /motion/cmd_authorized disappeared or was replaced while motion was authorized")
 
-    def on_command(self, m: Any, t: float) -> None:
+    def on_command(self, m: Any, t: float, held: float = 0.0) -> None:
         """IF-ROS-03, observed only: the arbiter publishes every cycle, with and without authority."""
-        self.output.offer(True, stamp_ns(m.header), t)
+        self.output.offer(True, stamp_ns(m.header), t, held=held)
 
     # ------------------------------------------------------------------------------ conditions
     def conditions(self, source: int, t: float, request: bool = False) -> list[Condition]:
@@ -558,7 +561,7 @@ class Supervisor:
         return any(abs(x) >= self.cfg.timing["still_cpf"] for x in m.measured_cpf)
 
     def _cessation(self, m: Any, t: float) -> None:
-        """Two adjoining stationary encoder measurements, both taken after the revocation."""
+        """Two adjoining stationary encoder measurements, both taken after the revocation and both current now."""
         s = self.stop
         if s.revoked is None or self.authorized:
             return

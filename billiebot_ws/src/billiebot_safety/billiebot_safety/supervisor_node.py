@@ -94,10 +94,10 @@ class SafetySupervisor(Node):
         plain(msg.LocalizationContext, "/localization/context", Q_LATCHED, s.on_localization)
         plain(msg.CostmapStatus, "/navigation/costmap_status", Q_LATCHED, s.on_costmaps)
         plain(msg.MotionCommand, COMMAND, q_cmd(NOMINAL_RATE_HZ[COMMAND]), s.on_command)
-        plain(LaserScan, "/scan", Q_SENSOR, lambda m, t: s.on_scan(core.stamp_ns(m.header), usable(m), t, self._latency(m)))
-        plain(PoseWithCovarianceStamped, "/amcl_pose", Q_STATE, lambda m, t: s.on_pose(m, t, self._latency(m)))
-        plain(Odometry, "/odometry/filtered", Q_STATE, lambda m, t: s.on_estimator(m, t, self._latency(m)))
-        plain(msg.DogStateV2, "/dog/state", Q_STATE, lambda m, t: s.on_dog_state(m, t, self._positions(m)))
+        plain(LaserScan, "/scan", Q_SENSOR, lambda m, t, held: s.on_scan(core.stamp_ns(m.header), usable(m), t, self._latency(m), held))
+        plain(PoseWithCovarianceStamped, "/amcl_pose", Q_STATE, lambda m, t, held: s.on_pose(m, t, self._latency(m), held))
+        plain(Odometry, "/odometry/filtered", Q_STATE, lambda m, t, held: s.on_estimator(m, t, self._latency(m), held))
+        plain(msg.DogStateV2, "/dog/state", Q_STATE, lambda m, t, held: s.on_dog_state(m, t, self._positions(m), held))
 
     def _latency(self, m) -> float:
         """Age at receipt of a sample stamped on this host. A stamp in the future gives a negative age: not accepted."""
@@ -112,7 +112,7 @@ class SafetySupervisor(Node):
 
     def _graph(self) -> None:
         command = [bytes(e.endpoint_gid).hex() for e in self.get_publishers_info_by_topic(COMMAND)]
-        self._decide(lambda n, t: self.core.on_graph(command, n, t), self.count_publishers(LEASE))
+        self._decide(lambda n, t, held: self.core.on_graph(command, n, t, held), self.count_publishers(LEASE))
 
     def _positions(self, m) -> list[tuple[float, float, float, int]]:
         """Every valid dog position of the message in base_link, with the age its producer states and the view it is from
@@ -153,10 +153,11 @@ class SafetySupervisor(Node):
 
     # ----------------------------------------------------------------------------- decisions
     def _decide(self, use, m):
-        """One input: the decision and, if it changed authority, its publication."""
-        t = self.receipts.receipt(time.monotonic())
-        self.core.supervise(t)                               # a lease that follows from this input must not outlive C1
-        result = use(m, t)
+        """One input: the decision and, if it changed authority, its publication. The decision is made now; only the evidence is
+        dated back when it may have been waiting (INC4B-F02)."""
+        now = time.monotonic()
+        self.core.supervise(now)                             # a lease that follows from this input must not outlive C1
+        result = use(m, now, now - self.receipts.receipt(now))
         self._after()
         return result
 
@@ -264,7 +265,7 @@ class SafetySupervisor(Node):
                     if kind is srv.RequestStop:
                         a.accepted = True                    # nothing is authorized; a stop is never refused
                     return a
-                self._decide(lambda _, t: handler(q, a, t), None)
+                self._decide(lambda _, t, held: handler(q, a, t), None)
                 return a
             self.create_service(kind, name, call)
         serve(srv.OpenSession, "/operator/open_session", self._open)
