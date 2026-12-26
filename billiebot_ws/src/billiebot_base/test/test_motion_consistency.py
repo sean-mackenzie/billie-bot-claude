@@ -69,7 +69,7 @@ def test_no_motion_thresholds_are_exact():
     assert not judge(core.FLT_NO_MOTION, (6, 6), True, 0, 1.0, limits)
     assert not judge(core.FLT_NO_MOTION, (6, 6), False, 0, 0.0, limits)                           # not acknowledged
     assert not judge(core.FLT_TRACK, (20, 20), True, 0, 36.0, limits) and judge(core.FLT_TRACK, (20, 20), True, 0, 36.01, limits)
-    assert not judge(core.FLT_TRACK, (20, 20), True, 0, -0.99, limits) and judge(core.FLT_TRACK, (20, 20), True, 0, -1.0, limits)
+    assert judge(core.FLT_TRACK, (20, 20), True, 0, -0.99, limits) and not judge(core.FLT_TRACK, (20, 20), True, 0, 0.0, limits)
     assert not judge(core.FLT_TRACK, (0, 0), True, 0, 50.0, limits)                               # that is UNCMD
     assert judge(core.FLT_TRACK, (0, 20), True, 0, 6.01, limits) and not judge(core.FLT_TRACK, (0, 20), True, 0, 6.0, limits)
     assert judge(core.FLT_UNCOMMANDED, (0, 0), False, 1, -3.0, limits) and not judge(core.FLT_UNCOMMANDED, (0, 0), True, 1, 2.99, limits)
@@ -149,19 +149,19 @@ def test_motion_is_still_measured_after_a_communication_fault():
 
 
 # --------------------------------------------------------------------- interrupted measurement windows
-def test_unknown_samples_neither_advance_nor_clear():
+def test_unknown_samples_end_the_evidence_so_far():
     rig = running(0.1)
     t = rig.driver._sent[0].counts[0]
     drive = lambda: rig.drive(0.1)                                                                   # noqa: E731
     assert first(imposed(rig, 3 * t, t, 6, act=drive), core.FLT_TRACK) is None
-    before = rig.driver._faults[core.FLT_TRACK][0].measured
+    assert rig.driver._faults[core.FLT_TRACK][0].measured > 0.15
     rig.port.rules = [(lambda line: line == b"e", "drop")]
     imposed(rig, 3 * t, t, 2, act=drive)
-    assert rig.driver._faults[core.FLT_TRACK][0].measured == before
     rig.port.rules = []
     imposed(rig, 3 * t, t, 1, act=drive)                             # its interval spans the gap: an average
-    assert rig.driver._faults[core.FLT_TRACK][0].measured == before
-    assert first(imposed(rig, 3 * t, t, 8, act=drive), core.FLT_TRACK) is not None
+    assert rig.driver._faults[core.FLT_TRACK][0].measured == 0.0
+    assert first(imposed(rig, 3 * t, t, 8, act=drive), core.FLT_TRACK) is None
+    assert first(imposed(rig, 3 * t, t, 2, act=drive), core.FLT_TRACK) is not None
 
 
 def test_a_healthy_interval_clears():

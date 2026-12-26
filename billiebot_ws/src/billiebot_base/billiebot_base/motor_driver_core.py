@@ -54,12 +54,14 @@ Motion consistency (P-SAF-04, P-MOB-18; #73). Each accepted encoder interval is 
 that was in force during it:
   FLT-BASE-NOMOTION   acknowledged target of at least 6 counts/frame, measured below 1, for 1.0 s. It cannot tell absent
                       motor power from a stall, a broken encoder path or a dead band (HF-18).
-  FLT-BASE-TRACK      measured above 1.5 x target + 6 counts/frame, or of the opposite sign (from 1 count/frame, the
-                      smallest motion whose sign is known), for 0.3 s.
+  FLT-BASE-TRACK      measured above 1.5 x target + 6 counts/frame, or of the opposite sign, for 0.3 s. One count per
+                      interval has a sign (0.99 counts/frame at 30 Hz); an interval without a count has none.
   FLT-BASE-UNCMD      measured at 3 counts/frame or more for 0.3 s while the target is zero, whether the driver is
                       inhibited, holds, or has just stopped.
-The times are sums of measured intervals. An interval without an accepted sample, one that spans a longer gap, and one
-with targets of which some fit and some do not are unknown: they add nothing and clear nothing. A fault ends authority
+The times are sums of adjoining measured intervals, each between two accepted samples. An interval that spans a longer
+gap, one with targets of which some fit and some do not, and anything around a rejected sample are unknown: the evidence
+begins again after them, and they clear no fault that is active. One missed poll is no gap: the next reply measures the
+whole interval. A fault ends authority
 here at once, independently of the supervisor, and later motion needs a new authorization (`gate.interrupt`); while the
 condition persists none is accepted. The filtered tracking error is reported only; no fault is derived from it.
 """
@@ -175,7 +177,7 @@ class Report:
 
 
 class _Sustained:
-    """True once a condition has been measured for `hold` seconds in total; unknown intervals neither add nor clear."""
+    """True once a condition has been measured for `hold` seconds without interruption. None: unknown."""
 
     def __init__(self, hold: float):
         self.hold, self.measured, self.active = hold, 0.0, False
@@ -183,11 +185,12 @@ class _Sustained:
     def update(self, dt: float, condition: bool | None) -> bool:
         """One interval of dt seconds. Returns whether the condition has just become active."""
         before = self.active
-        if condition is False:
-            self.measured, self.active = 0.0, False
-        elif condition is True:
+        if condition:
             self.measured += dt
-            self.active = self.measured >= self.hold - 1e-9
+            self.active = self.active or self.measured >= self.hold - 1e-9
+        else:
+            self.measured = 0.0
+            self.active = self.active and condition is None          # only a measurement ends a fault
         return self.active and not before
 
 
@@ -621,6 +624,10 @@ class MotorDriver:
                 self._odom = self.odometry.integrate(s)
             self._measured = (s.delta[0] * self.cfg.tf / s.dt, s.delta[1] * self.cfg.tf / s.dt)
             self._monitor(s.dt)
+        elif s.kind != enc.AMBIGUOUS:                                # measuring begins again; an ambiguous reply is a missed one
+            self._span = [self._in_force]
+            for w in (w for wheels in self._faults.values() for w in wheels):
+                w.update(0.0, None)
         if faulted:
             return
         if self.tracker.consecutive_rejected >= self.settings.failure_limit:
@@ -650,13 +657,15 @@ class MotorDriver:
             self._errors.popleft()
 
     @staticmethod
-    def _inconsistent(code: str, target: tuple[int, int], acked: bool, i: int, m: float, x: MonitorLimits) -> bool:
+    def _inconsistent(code: str, target: tuple[int, int], acked: bool, i: int, m: float, x: MonitorLimits) -> bool | None:
+        """None: no evidence either way."""
         if code == FLT_UNCOMMANDED:
             return target == (0, 0) and abs(m) >= x.uncommanded_measured
         if code == FLT_NO_MOTION:
-            return acked and abs(target[i]) >= x.no_motion_target and abs(m) < x.no_motion_measured
+            still = abs(target[i]) >= x.no_motion_target and abs(m) < x.no_motion_measured
+            return None if still and not acked else still
         return target != (0, 0) and (abs(m) > (1.0 + x.tracking_excess_ratio) * abs(target[i]) + x.tracking_excess_margin
-                                     or (m * target[i] < 0 and abs(m) >= x.no_motion_measured))
+                                     or m * target[i] < 0)
 
     # --------------------------------------------------------------------------------- report
     def _report(self) -> Report:

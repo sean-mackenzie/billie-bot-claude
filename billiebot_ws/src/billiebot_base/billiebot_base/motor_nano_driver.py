@@ -166,12 +166,13 @@ class MotorNanoDriver(Node):
         return Time(nanoseconds=ns)
 
     def _publish(self, r: core.Report) -> None:
+        if r.measured_cpf is not None:                               # an accepted sample, also after a fault
+            self._status_stamp = self._stamp(r.last_accepted_sample).to_msg()
         if r.odometry is not None:
-            stamp = self._stamp(r.odometry.t).to_msg()
-            self._publish_odometry(r.odometry, stamp)
-            self._status_stamp = stamp
+            self._publish_odometry(r.odometry, self._status_stamp)
         m = self._status()
-        # Encoder time of the latest accepted sample; before the first one there is none (zero stamp).
+        # Encoder time of the latest accepted sample, which also identifies it: a repeated stamp is no new measurement.
+        # Before the first one there is none (zero stamp).
         m.header.stamp = getattr(self, "_status_stamp", m.header.stamp)
         m.header.frame_id = self.frames.base_frame
         m.driver_state, m.reasons = r.state, list(r.reasons)

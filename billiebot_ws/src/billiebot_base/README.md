@@ -95,8 +95,16 @@ during it. The driver inhibits itself and the fault needs a new authorization; t
 | `FLT-BASE-TRACK` | measured > 1.5 × target + 6 counts/frame, or opposite sign | 0.3 s |
 | `FLT-BASE-UNCMD` | target zero, measured ≥ 3 counts/frame | 0.3 s |
 
-An interval that is longer than 2.5 driver cycles, follows an unanswered request or spans targets with different verdicts is
-unknown: it neither adds to a fault nor ends one. Wheels are still measured after a driver fault while the encoder replies
+The time is that of uninterrupted evidence. An interval that is longer than 2.5 driver cycles, follows an unanswered request or spans
+targets with different verdicts is unknown: evidence begins again after it, and a fault that is active stays active. Opposite sign has no
+dead band: one count backwards per frame is enough. Slower opposite motion leaves intervals without a count, which have no
+sign, and is not detected as opposite. Nine cycles of 1/30 s are 0.300 s, so jitter decides whether 0.3 s of evidence takes nine or ten.
+
+Every accepted measurement has its own stamp in `BaseStatus`, also after a fault; a status that repeats a measurement repeats its stamp.
+
+After the wheels were turned while RevB was stopped, its first PID frame takes all those counts as speed: reverse, then far above
+the target (`billiebot_sim/test/test_motor_nano_restart.py`). A zero target immediately before prevents it; the driver does not
+guarantee one (SW §13.4). `FLT-BASE-TRACK` limits the time. Wheels are still measured after a driver fault while the encoder replies
 can be attributed. No feedback means *unavailable*, never zero speed.
 
 ## Values
