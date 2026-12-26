@@ -142,7 +142,8 @@ def test_signs_are_applied_once_at_the_wire_and_once_at_the_encoder(signs):
 def test_ramp_is_bounded_and_a_stop_is_immediate():
     rig = Rig()
     rig.active(0.2, cycles=12)
-    targets = [int(line.split()[1]) for line in rig.port.sent(b"m")][1:]
+    assert rig.port.sent(b"m")[:2] == [b"m 0 0", b"m 0 0"]                   # at start-up, and for the restart (OD-INC4B-01)
+    targets = [int(line.split()[1]) for line in rig.port.sent(b"m")][2:]
     step = 0.0488334 * N * TF / (2 * 3.14159265 * R)                        # P-MOB-15 bound in counts
     assert targets[0] == 15 and targets[-1] == 61                        # 62 would be 0.2007 m/s (OD-INC4-02)
     assert all(b - a <= step + 1 for a, b in zip(targets, targets[1:]))
@@ -639,7 +640,8 @@ def test_releasing_a_hold_moves_nothing(during, cycles):
 
 @pytest.mark.parametrize("interruption", ["hold", "revocation"])
 def test_an_interruption_between_two_cycles_reaches_the_wire(interruption):
-    """Ended and replaced by a new grant and a new command before the driver looks: still a zero, then a new ramp."""
+    """Ended and replaced by a new grant and a new command before the driver looks: still a zero, then a new ramp, which takes a
+    zero of its own (OD-INC4B-01)."""
     rig = Rig()
     rig.active(0.1, cycles=12)
     n = len(rig.port.executed)
@@ -648,7 +650,8 @@ def test_an_interruption_between_two_cycles_reaches_the_wire(interruption):
     else:
         rig.sup.standby()
     report = rig.drive(0.1)
-    assert [e[1:] for e in rig.port.executed[n:]] == [(b"m", 0, 0), (b"e", 0, 0), (b"m", 15, 15)] and report.state == core.ACTIVE
+    assert [e[1:] for e in rig.port.executed[n:]] == [(b"m", 0, 0), (b"e", 0, 0), (b"m", 0, 0), (b"m", 15, 15)]
+    assert report.state == core.ACTIVE
 
 
 def test_a_hold_that_begins_during_the_encoder_transaction_stops_the_target():

@@ -15,6 +15,7 @@ an accepted sign record or qualification runs inhibited and says why (driver_con
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import signal
@@ -130,6 +131,7 @@ class MotorNanoDriver(Node):
 
     def shutdown(self) -> None:
         if self.driver is not None:
+            self.gate.interrupt("the driver process is ending")      # a cycle that is waiting for a reply sends no target after it
             self._stop.set()
             self._thread.join(timeout=2.0)
 
@@ -174,6 +176,8 @@ class MotorNanoDriver(Node):
         # Encoder time of the latest accepted sample, which also identifies it: a repeated stamp is no new measurement.
         # Before the first one there is none (zero stamp).
         m.header.stamp = getattr(self, "_status_stamp", m.header.stamp)
+        # The driver's cycle, not the message: a report that never reached this point leaves a gap in the sequence.
+        m.status_sequence = r.number
         m.header.frame_id = self.frames.base_frame
         m.driver_state, m.reasons = r.state, list(r.reasons)
         m.role_verification.value, m.role_verification.reason = r.role, r.role_reason
@@ -208,6 +212,8 @@ class MotorNanoDriver(Node):
         m.odometry_discontinuity = r.odometry_discontinuity
         self.base_status.publish(m)
         self._publish_node_status(r)
+        for t, text in r.log:                                        # when it was decided; the stamp above is an encoder time
+            self.get_logger().info(json.dumps({"monotonic": round(t, 6), "cycle": r.number, "decision": text}))
 
     def _publish_node_status(self, r: core.Report) -> None:
         if r.state == core.CLOSED:

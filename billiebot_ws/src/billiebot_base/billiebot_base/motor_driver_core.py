@@ -35,6 +35,21 @@ once more immediately before the `m` request is written, from the state at that 
 never computed before a blocking read and sent after it. When authority is gone the zero command is sent
 first thing, without waiting for the quiet period and without the per-cycle change bound.
 
+Restart (OD-INC4B-01). RevB takes the encoder reference of its PID frames only while a non-zero target is in force. After a stop
+the reference stays where the last reset left it, and the first frame of a new target takes every count since then for speed:
+full reverse, then far above the target. `m 0 0` sets the reference. The first non-zero target after anything else than a
+non-zero target is therefore preceded, in the same cycle, by an `m 0 0` of its own (`_restart`):
+  * needed unless the last `m` was non-zero and an `m` of this run of non-zero ones was acknowledged less than half the
+    auto-stop ago (`_regulating`; SW §12.3 asks for an `m` every 0.25 s). Whatever else came last - no target yet, a stop, a hold,
+    a target that rounds to zero, an incomplete write, a long gap - the reference may be old. A stop's own zero never counts;
+  * valid only with its own certain `OK`, with nothing unexpected on the line, and only for one PID frame time (33 ms) from the
+    moment before it was written. The first frame then holds at most the counts of that time, the target's own way to the
+    device and one frame, which is what the wheels turn now and not what they turned since the stop;
+  * it authorizes nothing. The decision and the target are made anew after it. If authority ended meanwhile, or the
+    zero is doubtful or too old, no target follows: the driver is INHIBITED and starts over with a zero.
+Its `OK` does not end a run of failed targets, or a device that answers zeros only would never be a communication fault.
+What no check can exclude is a process suspended between the last check and the write.
+
 `m 0 0` on entry to INHIBITED is sent once. It is repeated while no zero is known to be executed (so that a failed
 write is not taken for a delivered zero), and once after a lost `e` reply, as above; the failure limit bounds both.
 Otherwise no `m` is sent and the firmware's own auto-stop holds the outputs at zero.
@@ -145,6 +160,7 @@ class _Line:
 @dataclass(frozen=True)
 class Report:
     """Everything one cycle established. Times are the driver's monotonic clock."""
+    number: int                                  # of the cycle; a missing one is a report that was not passed on
     t: float
     state: int
     reasons: tuple[str, ...]
@@ -174,6 +190,7 @@ class Report:
     odometry_discontinuity: bool
     last_accepted_sample: float | None
     zero_unconfirmed: bool
+    log: tuple[tuple[float, str], ...]           # decisions of this cycle, when they were made
 
 
 class _Sustained:
@@ -219,6 +236,8 @@ class MotorDriver:
         self._zero_tried = False                 # written in full since authority was lost
         self._previous = (0.0, 0.0)              # continuous wheel target sent last [m/s]
         self._in_force: tuple[tuple[int, int], bool] | None = None   # (target counts, acknowledged) since the last m
+        self._regulated = -math.inf              # when the latest acknowledged `m` was sent, of a run of non-zero ones
+        self._cycles = 0
         self.tracker = enc.EncoderTracker(config.r, config.n, config.wheel_max, config.encoder_signs)
         self.odometry = enc.Odometry(config.r, config.n, config.b)
         self._gap = False
@@ -242,8 +261,13 @@ class MotorDriver:
         self._sample: enc.Sample | None = None
         self._odom: enc.OdometrySample | None = None
         self._measured: tuple[float, float] | None = None
+        self._log: list[tuple[float, str]] = []
+
+    def _note(self, what: str) -> None:
+        self._log.append((self.clock(), what))
 
     def cycle(self) -> Report:
+        self._cycles += 1
         self._begin_cycle()
         try:
             if self.state == CLOSED:
@@ -491,6 +515,8 @@ class MotorDriver:
         return d
 
     def _enter_inhibited(self) -> None:
+        if self.state == ACTIVE:
+            self._note("inhibited")
         self.state, self._zero_pending, self._previous = INHIBITED, True, (0.0, 0.0)
         self._zero_tried, self._zero_level = False, ZERO_NOT_ISSUED
 
@@ -515,6 +541,16 @@ class MotorDriver:
         self._settle_line(preempt=lambda: not self._decide().permitted)
         d = self._decide()
         plan = self._plan(d) if d.permitted else None
+        reference = math.inf                                         # when the PID reference stops being usable
+        if plan is not None and any(plan[0].counts) and not self._regulating():
+            reference = self.clock() + self.cfg.tf
+            if not self._restart():
+                if self.state not in FAULTS:
+                    self._enter_inhibited()
+                return
+            self._note("restart zero executed")
+            d = self._decide()                                       # what was planned before the transaction is void
+            plan = self._plan(d) if d.permitted else None
         last = self._decide()                                        # the instant of transmission
         if last.permitted and plan is not None and (last.v, last.w, last.envelope, last.issued) != (d.v, d.w, d.envelope, d.issued):
             plan = self._plan(last)
@@ -523,7 +559,27 @@ class MotorDriver:
             self._send_zero()
             return
         target, following, self._scaled = plan
+        if any(target.counts) and self.clock() > reference:
+            self._note("restart zero too old")
+            self._enter_inhibited()
+            return
         self._send(target, following)
+
+    def _regulating(self) -> bool:
+        """The PID frames run now, so that their encoder reference is current."""
+        return self.clock() - self._regulated <= 0.5 * self.cfg.auto_stop
+
+    def _restart(self) -> bool:
+        """`m 0 0` for the PID reference. Returns whether it was executed for certain and nothing is doubtful on the line."""
+        if self._quiet_needed:                                       # the line did not become quiet
+            return False
+        before, failures = replace(self.counters), self._fail[mp.OK]
+        self._send(dd.WheelTarget((0, 0), (0.0, 0.0), False, False), self._previous)
+        if not self._acked:
+            return False
+        self._fail[mp.OK] = failures
+        self._settle_line()
+        return self.counters == before
 
     def _plan(self, d: Decision) -> tuple[dd.WheelTarget, tuple[float, float], bool]:
         """(integer target, continuous target, scaled) for an authorized command."""
@@ -552,6 +608,8 @@ class MotorDriver:
         limit = max(abs(wire[0]), abs(wire[1]))
         if limit:
             self._zero_level = ZERO_NOT_ISSUED                       # an earlier zero says nothing about what follows this target
+        else:
+            self._regulated = -math.inf
         r = self._transact(mp.motor_request(wire[0], wire[1], limit), mp.OK, self.settings.reply_timeout_s)
         self._previous = continuous
         self._acked = r.ok
@@ -559,6 +617,8 @@ class MotorDriver:
             self._sent = (target, wire, r.ok)
             self._in_force = (target.counts, r.ok)
             if target.counts == (0, 0):
+                if self.state != ACTIVE:
+                    self._log.append((r.t_sent, "zero written"))
                 self._zero_level = max(self._zero_level, ZERO_ACKNOWLEDGED if r.ok else ZERO_EXECUTED if r.zero else ZERO_ISSUED)
             self._zero_tried = target.counts == (0, 0)
         else:
@@ -567,9 +627,12 @@ class MotorDriver:
                 self._framing_lost()
             elif self.state not in FAULTS:
                 self._enter_inhibited()                              # a zero is the next request
+            self._regulated = -math.inf
         self._span.append(self._in_force)
         if r.ok:
             self._last_ack = r.t_reply
+            if limit:
+                self._regulated = r.t_sent
         if target.counts == (0, 0) and r.zero:
             self._zero_pending = False
         self._check_failures()
@@ -583,12 +646,14 @@ class MotorDriver:
     def _framing_lost(self) -> None:
         """No zero attempt and no polling: either would execute the fragment first."""
         held = "an unknown part of a command" if self._line is None else f"`{self._line.decode('ascii')}`"
+        self._note(STATE_NAMES[FAULT_COMM])
         self.state, self._zero_pending, self._previous = FAULT_COMM, True, (0.0, 0.0)
         self.fault_reasons = [f"{FLT_COMM}: incomplete motor command: {held} may be in the Motor Nano's line buffer and "
                               "any further line would execute it; nothing more is sent, no zero command was issued"]
 
     def _fault(self, state: int, why: str) -> None:
         attempt_zero = state == FAULT_COMM
+        self._note(STATE_NAMES[state])
         self.state, self.fault_reasons, self._previous = state, [why], (0.0, 0.0)
         if attempt_zero:                                             # one attempt; afterwards `e` only
             self._zero_pending = True
@@ -647,6 +712,7 @@ class MotorDriver:
                     fits = {self._inconsistent(code, target, acked, i, m[i], limits) for target, acked in span} if known else {None}
                     if wheels[i].update(dt, fits.pop() if len(fits) == 1 else None):
                         self.events[code] += 1
+                        self._note(f"detected {code}")
                         self.gate.interrupt(f"{code}: {CONSISTENCY[code]} ({('left', 'right')[i]} wheel: measured {m[i]:.1f} "
                                             f"counts/frame, target {span[-1][0][i]})")
                         self._zero_pending = self._zero_pending or self.state == INHIBITED      # once more
@@ -691,10 +757,10 @@ class MotorDriver:
         flags = {c: tuple(x.active for x in self._faults[c]) if self._faults else (False, False) for c in CONSISTENCY}
         broken = self._sample is not None and self._sample.kind in (enc.REJECTED, enc.AMBIGUOUS, enc.RESET)
         return Report(
-            now, self.state, reasons, self.role, self.role_reason, d, self._sent is not None, self._acked,
+            self._cycles, now, self.state, reasons, self.role, self.role_reason, d, self._sent is not None, self._acked,
             self._sent[0] if self._sent else None, self._sent[1] if self._sent else None, self._scaled,
             self._sample, self._odom, self._measured, speed, err, self._last_ack, Counters(**vars(self.counters)),
             self.tracker.rejected, self.tracker.resets, flags[FLT_NO_MOTION], flags[FLT_TRACK], flags[FLT_UNCOMMANDED],
             dict(self.events), self.gate.counters.conflicts,
             ZERO_NOT_ISSUED if self.state == ACTIVE else self._zero_level, broken or self.tracker.discontinuity_latched,
-            self._last_accepted, self._zero_pending)
+            self._last_accepted, self._zero_pending, tuple(self._log))

@@ -230,7 +230,7 @@ class MotorNanoFirmware:
 
     def _trace(self, kind: str) -> None:
         if self.trace_frames:
-            self.frame_trace.append({"millis": self.millis, "frame": self.frames, "kind": kind,
+            self.frame_trace.append({"t_us": self.log.now_us(), "millis": self.millis, "frame": self.frames, "kind": kind,
                                      "enc": list(self.enc), "output": [p.output for p in self.pid],
                                      "prev_input": [p.PrevInput for p in self.pid],
                                      "target": [p.TargetTicksPerFrame for p in self.pid]})

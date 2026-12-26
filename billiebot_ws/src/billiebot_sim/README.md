@@ -66,7 +66,8 @@ port) and has no clear. Fault time is the simulation clock, also for records sta
 A reset fault's boot duration is the one of the specification applied at that reset. Random choices (which byte to corrupt)
 use the scenario seed only, so a scenario replays identically. `no_reply` can be limited to one command text
 (`params: {request: "m 0 0"}`). Every Motor Nano reply event names the command that caused it (`command`, `request`): the
-simulator's record, which is not on the wire.
+simulator's record, which is not on the wire. With `trace_frames` a served Motor Nano writes every PID frame (time, targets, outputs,
+speed input, counts) to `frames.jsonl` at its exit.
 
 | Device | Faults |
 |---|---|
