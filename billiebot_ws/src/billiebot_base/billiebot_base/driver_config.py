@@ -248,7 +248,7 @@ def _motion_blocks(status: Mapping[str, Any], motor: tuple[int, int], encoder: t
     return tuple(out)
 
 
-def _override_expiry(host: Mapping[str, Any]) -> float | None:
+def override_expiry(host: Mapping[str, Any]) -> float | None:
     active = (host.get("override") or {}).get("active") or {}
     times = [dt.datetime.fromisoformat(o["expires_utc"]).timestamp() for o in active.values() if o.get("motion_relevant")]
     return min(times) if times else None
@@ -297,5 +297,5 @@ def load_motor_configuration(effective_dir: str, configuration_identity: str, sn
         snapshot_identity(snap, snapshot_id, "motor_nano", data_source), values["wheel_radius"], values["wheel_separation"],
         values["encoder_counts_per_wheel_rev"], values["firmware_pid_interval"], stop, values["firmware_min_effective_target"],
         motor, encoder, fresh, valid, envelopes, wheel, layers, _motion_blocks(snap["status"], motor, encoder, missing),
-        _override_expiry(snap["host"]), values.get("wheel_step_factor", 2.0),
+        override_expiry(snap["host"]), values.get("wheel_step_factor", 2.0),
         MonitorLimits(**{k: values[k] for k in MONITOR}) if all(k in values for k in MONITOR) else None)
