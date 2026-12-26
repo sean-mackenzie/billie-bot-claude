@@ -8,7 +8,8 @@ import random
 
 import pytest
 
-from billiebot_base.authorization import ENV_MANUAL, ENV_NEAR_DOG, ENV_NORMAL, ENV_ZERO, Envelope, Lease
+from billiebot_base.authorization import (ENV_MANUAL, ENV_NEAR_DOG, ENV_NORMAL, ENV_ZERO, AuthorizationGate, Command,
+                                          Envelope, Lease)
 from billiebot_interfaces.msg import ManualCommand, NavigationCommandContext
 from billiebot_safety.arbiter_core import Arbiter, ArbiterConfiguration
 from world import ENVELOPES, HOST, MAN, NAV
@@ -386,6 +387,25 @@ def test_acceleration_and_immediate_zero():
     assert zero(b.out())
 
 
+@pytest.mark.parametrize("v, w", [(0.2, 0.8), (-0.2, 0.8), (0.2, -0.79), (0.15, 0.7), (0.5, 2.0), (3.0, 1.0)])
+def test_over_limit_commands_keep_their_curvature(v, w):
+    """SVO-MOB-004, AN-03: one factor for both values; the faster wheel, or the body speed, is exactly at its limit."""
+    b = Bench()
+    b.standby()
+    b.lease()
+    for k in range(40):
+        b.context()
+        b.pass_time(DT)
+        b.lease()
+        b.send(v, w)
+        o = b.out()
+    assert o.w / o.v == pytest.approx(w / v, rel=0.01) and o.scaled
+    use = (abs(o.v) / 0.20, abs(o.w) / 0.80, (abs(o.v) + B / 2 * abs(o.w)) / 0.25)
+    assert max(use) == pytest.approx(1.0, abs=1e-9)
+    if abs(v) + B / 2 * abs(w) > 0.25 and abs(v) <= 0.20 and abs(w) <= 0.80:
+        assert use[2] == pytest.approx(1.0, abs=1e-9)
+
+
 def test_randomized_inputs_never_exceed_any_limit():
     """SVO-SAF-016: independent check of body, wheel and acceleration limits, qualified limits below the configured ones."""
     rng = random.Random(16)
@@ -429,3 +449,64 @@ def test_the_output_names_the_newest_lease_and_its_limits():
     assert o.envelope.linear == 0.12 and (o.v, o.w) == pytest.approx((0.12, 0.24)) and o.scaled and o.lease.sequence == b.seq
 
 
+# ------------------------------------------------------------------------ arbiter and driver together
+class Pair(Bench):
+    """The arbiter and the driver's own gate behind it, on one clock. Every output is judged by the driver as it would arrive."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.driver = AuthorizationGate(0.25, 0.30)
+        self.outputs = 0
+
+    def lease(self, **kw):
+        super().lease(**kw)
+        f = dict(epoch=self.epoch, sequence=self.seq, source=self.source, validity=0.30, envelope=self.envelope, session_id="s",
+                 mission_id="m" if self.source == NAV else "", interruption=self.interruption)
+        self.driver.on_lease(Lease(**{**f, **kw}), self.t)
+
+    def out(self):
+        o = super().out()
+        self.outputs += 1
+        self.driver.on_command(Command(o.v, o.w, o.lease.source if o.lease else 0, o.lease is not None, o.lease.epoch if o.lease else 0,
+                                       o.lease.sequence if o.lease else 0, o.envelope, o.input is not None, o.input_age, self.outputs), self.t)
+        return o
+
+
+@pytest.mark.parametrize("source", [NAV, MAN])
+def test_the_driver_accepts_every_output_of_the_arbiter(source):
+    """Motion, zero under a lease, a hold and no lease at all are well formed for the receiver; only motion moves it."""
+    b = Pair(source=source)
+    b.moving()
+    d = b.driver.evaluate(b.t)
+    assert d.permitted and d.v == pytest.approx(0.1)
+    b.pass_time(DT)
+    b.send(0.0, 0.0)
+    assert zero(b.out()) and b.driver.evaluate(b.t).v == 0.0
+    b.interruption += 1
+    b.lease(envelope=ZERO)
+    b.pass_time(DT)
+    assert zero(b.out()) and b.driver.evaluate(b.t).v == 0.0
+    b.standby()
+    b.pass_time(DT)
+    assert b.out().lease is None and not b.driver.evaluate(b.t).permitted
+    assert b.driver.counters.malformed_commands == b.driver.counters.malformed_leases == 0
+
+
+@pytest.mark.parametrize("waited", [0.0, 0.1, 5.0])
+def test_the_residual_delay_of_the_newest_queued_lease(waited):
+    """What receipt-timed validity does not prevent (DFR-01): the supervisor dies, its last lease waits in the queue of depth one, and is
+    valid for 0.30 s from the moment it is taken, however long it waited. It is one lease, once: the same or an older one adds nothing."""
+    b = Pair(source=MAN)
+    b.moving()
+    b.pass_time(waited)
+    b.lease()                                                                # taken now, published `waited` ago
+    taken, ended = b.t, None
+    for _ in range(20):
+        b.pass_time(DT)
+        b.send()
+        b.seq -= 1
+        b.lease()                                                            # the same sequence again
+        b.out()
+        if ended is None and not b.driver.evaluate(b.t).permitted:
+            ended = b.t - taken
+    assert ended == pytest.approx(0.30, abs=DT + 1e-6)

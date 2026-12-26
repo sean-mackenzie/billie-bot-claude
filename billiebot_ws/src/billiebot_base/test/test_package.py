@@ -128,7 +128,8 @@ def test_qos_contracts():
     assert (qos.Q_STATE.reliability, qos.Q_STATE.depth) == (ReliabilityPolicy.RELIABLE, 10)
     assert (qos.Q_SENSOR.reliability, qos.Q_SENSOR.depth) == (ReliabilityPolicy.BEST_EFFORT, 5)
     assert (qos.Q_LATCHED.durability, qos.Q_LATCHED.depth) == (DurabilityPolicy.TRANSIENT_LOCAL, 1)
-    assert qos.NOMINAL_RATE_HZ == {"/motion/cmd_authorized": 30.0, "/safety/motion_authorization": 10.0}
+    assert qos.NOMINAL_RATE_HZ == {"/motion/cmd_manual": 10.0, "/motion/cmd_authorized": 30.0, "/safety/motion_authorization": 10.0,
+                                   "/operator/heartbeat": 2.0}
 
 
 def test_message_constants_equal_the_internal_ones():

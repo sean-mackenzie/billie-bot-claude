@@ -71,3 +71,33 @@ def test_no_node_method_hides_an_attribute_of_the_ros_node():
         for n in ast.walk(ast.parse((CODE / f"{name}.py").read_text())):
             if isinstance(n, ast.FunctionDef):
                 assert n.name not in kept, (name, n.name)
+
+
+def test_the_six_motion_status_items_and_no_power_feedback():
+    """SVO-SAF-011: six separate fields; motor power has one value, not sensed."""
+    from billiebot_interfaces.msg import BaseStatus, MotionChainStatus, SafetyStatus
+    assert list(MotionChainStatus.get_fields_and_field_types()) == [
+        "command_acceptance", "mission_authorization", "software_motion_authorization", "motor_power_availability",
+        "execution_acknowledgement", "measured_motion"]
+    for kind in (MotionChainStatus, BaseStatus):
+        assert [n for n in dir(kind) if n.startswith("MOTOR_POWER_")] == ["MOTOR_POWER_NOT_SENSED"] and kind.MOTOR_POWER_NOT_SENSED == 0
+    assert SafetyStatus.get_fields_and_field_types()["motion_status"] == "billiebot_interfaces/MotionChainStatus"
+    source = (CODE / "supervisor_node.py").read_text()
+    assert re.findall(r"motor_power_availability = (\S+)", source) == ["C.MOTOR_POWER_NOT_SENSED"]
+
+
+def test_requested_and_offered_qos():
+    """SW §11.3: the pairs this package takes part in connect, and a shorter requested deadline or a volatile offer does not. This is
+    why /motion/cmd_nav is subscribed without a deadline: a standard Nav2 publisher offers none."""
+    from rclpy.qos import QoSCompatibility, QoSProfile, qos_check_compatible
+
+    from billiebot_common import qos as q
+    error = QoSCompatibility.ERROR                  # rclpy answers WARNING, not OK, wherever liveliness is left at its default
+    for rate in q.NOMINAL_RATE_HZ.values():
+        assert qos_check_compatible(q.q_cmd(rate), q.q_cmd(rate))[0] != error
+        assert qos_check_compatible(q.q_cmd(rate), q.q_cmd(rate * 1.5))[0] == error
+        assert qos_check_compatible(QoSProfile(depth=1), q.q_cmd(rate))[0] == error
+    assert qos_check_compatible(QoSProfile(depth=1), q.Q_CMD_UNTIMED)[0] != error
+    for latched in (q.Q_LATCHED, q.Q_LATCHED_MANY):
+        assert qos_check_compatible(q.Q_LATCHED, latched)[0] != error and qos_check_compatible(q.Q_STATE, latched)[0] == error
+    assert qos_check_compatible(q.Q_SENSOR, q.Q_STATE)[0] == error
