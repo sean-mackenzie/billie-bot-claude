@@ -14,7 +14,11 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from billiebot_base.encoder import MAX_INTEGRATION_GAP_S
+
 EPS = 1e-9
+SAMPLING_ERROR = 0.010              # [s] a sample is dated to the middle of its request, which lasts up to 0.020 s (P-MOB-08)
+FUTURE = 0.002                      # [s] tolerated: two reads of one clock
 
 
 class Watch:
@@ -50,6 +54,53 @@ class Watch:
 
     def current(self, t: float) -> Any:
         return self.value if self.fresh(t) else None
+
+
+class Wheels:
+    """The encoder measurements behind BaseStatus, each counted once (INC4-F05).
+
+    Status messages are not measurements: the driver publishes one per cycle, also without a new sample. A measurement is
+    identified by the driver process and the header stamp, the time of the latest accepted encoder sample. It is dated twice:
+    receipt minus the age the driver states, which leaves out the transport, and by its stamp on the system clock both nodes
+    share. The older date counts. A stamp in the future gives no date.
+
+    Stationary measurements belong together only if the wheels were measured all the time between them: same process, no
+    Motor Nano reset, no rejected sample, and not further apart than the driver measures in one interval."""
+
+    def __init__(self, limit: float):
+        self.limit = limit
+        self.moving: bool | None = None              # of the latest measurement
+        self._instance, self._stamp, self._breaks = "", 0, None
+        self._at = self._previous = -math.inf        # its date; date of the stationary one directly before it
+
+    def offer(self, m: Any, stamp_ns: int, moving: bool | None, t: float, latency: float) -> bool:
+        """latency: age of the stamp now. Returns whether the message brought a new, dated, current measurement."""
+        if m.instance_id != self._instance:
+            self._instance, self._stamp = m.instance_id, 0
+            self._forget()
+        if moving is None or stamp_ns <= self._stamp:
+            return False
+        self._stamp = stamp_ns
+        breaks, age = (m.resets_detected, m.rejected_samples), max(m.measurement_age, latency)
+        broken, self._breaks = breaks != self._breaks, breaks
+        if not math.isfinite(age) or m.measurement_age < 0.0 or latency < -FUTURE or age > self.limit + EPS or t - age <= self._at:
+            self._forget()
+            return False
+        joined = self.moving is False and not moving and not broken and t - age - self._at <= MAX_INTEGRATION_GAP_S + EPS
+        self._previous = self._at if joined else -math.inf
+        self.moving, self._at = moving, t - age
+        return True
+
+    def _forget(self) -> None:
+        self.moving, self._previous = None, -math.inf
+
+    def current(self, t: float) -> bool:
+        return self.moving is not None and t - self._at <= self.limit + EPS
+
+    def stationary(self, t: float, since: float = -math.inf) -> float | None:
+        """Date of the second of two adjoining stationary measurements, both taken after `since`; None: not shown."""
+        pair = self.current(t) and self._previous > max(since + SAMPLING_ERROR, -math.inf)
+        return self._at if pair else None
 
 
 class ReceiptClock:

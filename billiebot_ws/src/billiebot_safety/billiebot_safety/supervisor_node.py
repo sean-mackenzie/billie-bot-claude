@@ -1,7 +1,8 @@
 """safety_supervisor (SW §23): the only publisher of IF-ROS-04 and IF-ROS-17. Decisions: supervisor_core.
 
 A decision reaches the wire in the callback that made it: the lease first, then the status, then the latch record. In between
-the lease is renewed, and the status repeated, at the renewal rate.
+the lease is renewed, and the status repeated, at the renewal rate (0.10 s). The conditions are evaluated twice as often, so that
+an input which passes its age limit is found well within the one cycle that V2-SAF-015 allows.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ from . import supervisor_core as core
 from .node_common import PARAMETERS, envelope_message, parameters, run, snapshot, status_publisher
 
 LEASE, COMMAND = "/safety/motion_authorization", "/motion/cmd_authorized"
-TICK = 0.05                                          # [s] of the receipt clock
+TICK = 0.05                                          # [s] of the receipt clock and of the evaluation
 STANDBY_PERIOD = 0.1                                 # [s] without a valid configuration there is no configured period
 C = msg.MotionChainStatus
 STATIC = Time()
@@ -106,20 +107,24 @@ class SafetySupervisor(Node):
     def _tick(self) -> None:
         if self.receipts.tick(time.monotonic()):
             self.get_logger().warning("the supervisor was held up; waiting messages are dated to the beginning of the gap")
+        self._evaluate()
+        self._after()
 
     def _graph(self) -> None:
         command = [bytes(e.endpoint_gid).hex() for e in self.get_publishers_info_by_topic(COMMAND)]
         self._decide(lambda n, t: self.core.on_graph(command, n, t), self.count_publishers(LEASE))
 
-    def _positions(self, m) -> list[tuple[float, float, float]]:
-        """Every valid dog position of the message in base_link, with the age its producer states."""
+    def _positions(self, m) -> list[tuple[float, float, float, int]]:
+        """Every valid dog position of the message in base_link, with the age its producer states and the view it is from
+        (0 relative, 1 map)."""
         out = []
         location = self.core.location.value
         map_ok = m.map_position_valid and location is not None and m.map_identity == location.map_identity
-        for valid, frame, point, when in ((m.relative_position_valid, m.relative_position_frame, m.relative_position, m.relative_position_time),
-                                          (map_ok and self._map_transform() is not None, "map", m.map_position, m.map_position_time)):
+        views = ((m.relative_position_valid, m.relative_position_frame, m.relative_position, m.relative_position_time),
+                 (map_ok and self._map_transform() is not None, "map", m.map_position, m.map_position_time))
+        for view, (valid, frame, point, when) in enumerate(views):
             if valid and when.valid and (xy := self._to_base(frame, point)) is not None:
-                out.append((*xy, when.age))
+                out.append((*xy, when.age, view))
         return out
 
     def _to_base(self, frame: str, p) -> tuple[float, float] | None:
@@ -150,6 +155,7 @@ class SafetySupervisor(Node):
     def _decide(self, use, m):
         """One input: the decision and, if it changed authority, its publication."""
         t = self.receipts.receipt(time.monotonic())
+        self.core.supervise(t)                               # a lease that follows from this input must not outlive C1
         result = use(m, t)
         self._after()
         return result
@@ -168,11 +174,14 @@ class SafetySupervisor(Node):
         if not s.save():
             self.get_logger().error(s.store_problem, throttle_duration_sec=5.0)
 
-    def _renew(self) -> None:
+    def _evaluate(self) -> None:
         now = time.monotonic()
         if (ns := self._map_transform()) is not None:
             self.core.on_transform(ns, now, self._latency_ns(ns))
         self.core.step(now)
+
+    def _renew(self) -> None:
+        self._evaluate()
         self._after(renew=True)
         s = self.core
         ready = s.mode in (core.MONITORING, core.MANUAL, core.MISSION)
@@ -229,8 +238,9 @@ class SafetySupervisor(Node):
                 m.execution_acknowledgement = C.ACK_ZERO_COMMAND_ACKNOWLEDGED
             elif b.zero_command != msg.BaseStatus.ZERO_NOT_ISSUED or b.command_sent:
                 m.execution_acknowledgement = C.ACK_ZERO_COMMAND_ISSUED
-        moving = s._measured(b) if b is not None and b.measurement_age + s.base.age(t) <= s.base.limit else None
-        m.measured_motion = C.MEASURED_UNAVAILABLE if moving is None else C.MEASURED_MOVING if moving else C.MEASURED_CESSATION_CONFIRMED
+        # Never "confirmed" from one sample, or before the stop evidence says so.
+        m.measured_motion = {True: C.MEASURED_CESSATION_CONFIRMED, False: C.MEASURED_MOVING, None: C.MEASURED_UNAVAILABLE}[
+            s.wheels_stand(t) if b is not None else None]
         return m
 
     def _invalid_cycle(self) -> None:

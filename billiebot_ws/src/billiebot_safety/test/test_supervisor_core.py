@@ -433,6 +433,8 @@ def test_operator_confirmation(w):
     assert "places the dog" in w.s.confirm_area_clear(GW, w.sid, "click", w.t)[0]
     w.positions = []
     w.run(0.3)
+    assert "places the dog" in w.s.confirm_area_clear(GW, w.sid, "click", w.t)[0]     # seen 0.3 s ago: still current (C13: 1.0 s)
+    w.run(0.8)
     for caller, sid, evidence in ((MM, w.sid, "x"), (GW, "old", "x"), (GW, w.sid, "")):
         assert w.s.confirm_area_clear(caller, sid, evidence, w.t) and w.s.hold.active
     n = w.s.interruption

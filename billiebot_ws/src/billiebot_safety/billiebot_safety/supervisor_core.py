@@ -28,7 +28,7 @@ from billiebot_base.authorization import (ENV_MANUAL, ENV_NEAR_DOG, ENV_NONE, EN
 from billiebot_base.driver_config import clamp
 
 from .compatibility import Compatibility
-from .evidence import Watch
+from .evidence import Watch, Wheels
 from .hold import ProximityHold, distance_to_polygon
 from .latches import Latch, LatchStore, State, StoreError
 from .settings import SafetyConfiguration
@@ -97,8 +97,6 @@ class Stop:
     cancellation: int = CANCEL_UNKNOWN
     cessation: int = CESS_NONE
     delay: float = math.nan
-    still: int = 0                                           # consecutive measurements without motion since then
-    last: float = -math.inf                                  # instant of the latest measurement used
 
 
 @dataclass
@@ -139,6 +137,8 @@ class Supervisor:
         self.location, self.costmaps = (Watch(a["node_status_age"], retained=True) for _ in (0, 1))
         self.nodes: dict[tuple[str, str], Watch] = {}
         self.peer, self._peer_progress = Watch(a["pi_link_age"]), 0
+        self.wheels = Wheels(a["base_status_age"])
+        self._dog_message = (0, t)                           # stamp of the latest dog message, and its first receipt
         self.graph = Watch(a["publisher_period"])
         self.output = Watch(a["publisher_period"])           # receipt of IF-ROS-03: DDS reports a crashed publisher only after its lease, 10 s
         self._granted_publisher: str | None = None
@@ -202,7 +202,14 @@ class Supervisor:
         return True
 
     # -------------------------------------------------------------------------------- inputs
+    def supervise(self, t: float) -> None:
+        """C1 at this instant. Every call that uses, refreshes, ends or replaces the session begins with it: the loss of
+        supervision counts from the time limit and not from the next cycle, and no later event undoes it."""
+        if self.authorized and not (c := self._c1(t)).met:
+            self.latch(t, c.code, f"C1: {c.reason}")
+
     def on_heartbeat(self, m: Any, t: float) -> None:
+        self.supervise(t)
         if self.session is not None and m.session_id == self.session.sid:
             self.session.heartbeat.offer(m, m.heartbeat_sequence, t)
 
@@ -235,6 +242,7 @@ class Supervisor:
         if any(n > done.get(c, 0) for c, (n, _) in counts.items()):
             self.state.base_events = {"instance": m.instance_id, **{c: int(n) for c, (n, _) in counts.items()}}
             self.unsaved = True
+        self.wheels.offer(m, stamp_ns(m.header), self._measured(m), t, self.wall() - stamp_ns(m.header) * 1e-9)
         self._cessation(m, t)
 
     def on_sensor_status(self, m: Any, t: float) -> None:
@@ -280,13 +288,22 @@ class Supervisor:
         if usable:
             self.scan.offer(True, ns, t, latency)
 
-    def on_dog_state(self, m: Any, t: float, positions: Sequence[tuple[float, float, float]]) -> None:
-        """positions: every valid position of the message as (x, y, age of its evidence at receipt), in base_link."""
-        if not self.dog.offer(m, stamp_ns(m.header), t):
-            return
-        current = [p for p in positions if all(map(math.isfinite, p)) and 0.0 <= p[2] <= self.dog.limit]
-        d = [distance_to_polygon(p[:2], self.cfg.footprint) for p in current]
-        if self.hold.observe(t - max((p[2] for p in current), default=0.0), d):       # the time of the evidence
+    def on_dog_state(self, m: Any, t: float, positions: Sequence[tuple[float, ...]]) -> None:
+        """positions: every valid position of the message as (x, y, age of its evidence at receipt, view), in base_link.
+
+        What protects is applied from every message, at once. The watchdog decides only whether the message also counts as
+        continuous observation: for C12 and for the clearance that ends a hold (INC4-F03)."""
+        ns = stamp_ns(m.header)
+        continuous = self.dog.offer(m, ns, t)
+        if ns != self._dog_message[0]:
+            self._dog_message = ns, t
+        current = {}                                         # view -> (time of the evidence, x, y)
+        for i, (x, y, age, *view) in enumerate(positions):
+            at = min(t - age, self._dog_message[1])          # the stamp is that of the newest evidence: a repetition is no newer
+            if all(map(math.isfinite, (x, y, age))) and 0.0 <= age and t - at <= self.dog.limit + 1e-9:
+                current[view[0] if view else i] = at, x, y
+        d = {view: distance_to_polygon((x, y), self.cfg.footprint) for view, (_, x, y) in current.items()}
+        if self.hold.observe(t, d, {view: p[0] for view, p in current.items()}, reference=not continuous):
             self.interruption += 1
             self.log.append((t, f"proximity hold {'active: ' + self.hold.reason if self.hold.active else 'released: clearance observed'}"))
         self._select(t)
@@ -541,33 +558,37 @@ class Supervisor:
         return any(abs(x) >= self.cfg.timing["still_cpf"] for x in m.measured_cpf)
 
     def _cessation(self, m: Any, t: float) -> None:
+        """Two adjoining stationary encoder measurements, both taken after the revocation."""
         s = self.stop
         if s.revoked is None or self.authorized:
             return
         s.zero = max(s.zero, m.zero_command)
-        if s.cessation in (CESS_CONFIRMED, CESS_NONE) or self._measured(m) is None or not math.isfinite(m.measurement_age):
+        if s.cessation in (CESS_CONFIRMED, CESS_NONE) or (at := self.wheels.stationary(t, s.revoked)) is None:
             return
-        at = t - m.measurement_age
-        if at <= s.revoked or at <= s.last + 1e-3:       # an old or repeated measurement
-            return
-        s.last = at
-        s.still = 0 if self._measured(m) else s.still + 1
-        if s.still >= 2:
-            s.cessation, s.delay = CESS_CONFIRMED, at - s.revoked
-            self.log.append((t, f"measured wheel cessation confirmed {s.delay:.3f} s after the revocation"))
+        s.cessation, s.delay = CESS_CONFIRMED, at - s.revoked
+        self.log.append((t, f"measured wheel cessation confirmed {s.delay:.3f} s after the revocation"))
 
     def _confirmation(self, t: float) -> None:
         s = self.stop
         if s.revoked is None or self.authorized or s.cessation not in (CESS_PENDING, CESS_UNAVAILABLE):
             return
-        usable = (m := self.base.current(t)) is not None and self._measured(m) is not None and \
+        # A wheel reported to turn counts also when the time of the measurement is doubtful. Motion must be measured now:
+        # feedback that returns late (a restarted driver) is first seen as pending.
+        moving = (m := self.base.current(t)) is not None and bool(self._measured(m)) and \
             m.measurement_age + self.base.age(t) <= self.cfg.timing["base_status_age"]
-        s.cessation = CESS_PENDING if usable else CESS_UNAVAILABLE
-        # Motion must be measured now: feedback that returns late (a restarted driver) is first seen as pending.
-        if usable and self._measured(m) and t - s.revoked >= self.cfg.timing["stop_confirmation"]:
+        usable = m is not None and self._measured(m) is not None and self.wheels.current(t)
+        s.cessation = CESS_PENDING if moving or usable else CESS_UNAVAILABLE
+        if moving and t - s.revoked >= self.cfg.timing["stop_confirmation"]:
             s.cessation = CESS_CONTINUES
             self.latch(t, FLT_UNCOMMANDED, f"wheel motion still measured {t - s.revoked:.1f} s after the stop: "
                                            f"{[round(float(x), 1) for x in m.measured_cpf]} counts/frame")
+
+    def wheels_stand(self, t: float) -> bool | None:
+        """For the status: True with the evidence a confirmed stop needs, False when a wheel turns, None when neither is shown."""
+        if not self.wheels.current(t) or self.wheels.moving:
+            return False if self.wheels.current(t) else None
+        since = self.stop.revoked if self.stop.revoked is not None and not self.authorized else -math.inf
+        return True if self.stop.cessation == CESS_CONFIRMED or self.wheels.stationary(t, since) is not None else None
 
     # ------------------------------------------------------------------------------- services
     def _session_problem(self, sid: str, t: float) -> str:
@@ -577,12 +598,13 @@ class Supervisor:
         return "" if c.met else c.reason
 
     def open_session(self, caller: str, evidence: str, t: float) -> tuple[bool, str, list[str]]:
+        self.supervise(t)
         why = []
         if caller != GATEWAY:
             why.append(f"only {GATEWAY} opens a session")
         if not evidence:
             why.append("no operator action is stated")
-        if self.session is not None and t - max(self.session.opened, t - self.session.heartbeat.age(t)) <= self.cfg.timing["heartbeat"]:
+        if self.session is not None and (self.session.heartbeat.fresh(t) or t - self.session.opened <= self.cfg.timing["heartbeat"]):
             why.append("another session is active")
         if self.mode == SHUTTING_DOWN:
             why.append("shutting down")
@@ -594,6 +616,7 @@ class Supervisor:
         return True, self.session.sid, []
 
     def close_session(self, caller: str, sid: str, reason: str, t: float) -> tuple[bool, list[str]]:
+        self.supervise(t)
         if caller != GATEWAY:
             return False, [f"only {GATEWAY} closes a session"]
         if self.session is None or sid != self.session.sid:
@@ -605,6 +628,7 @@ class Supervisor:
         return True, []
 
     def request_motion(self, caller: str, source: int, sid: str, mission: str, t: float) -> tuple[bool, list[str]]:
+        self.supervise(t)
         if source not in (SOURCE_MANUAL, SOURCE_NAVIGATION):
             return False, ["unknown motion source"]
         nav = source == SOURCE_NAVIGATION
@@ -644,6 +668,7 @@ class Supervisor:
         return True, []
 
     def release_motion(self, source: int, sid: str, mission: str, reason: str, t: float) -> tuple[bool, list[str]]:
+        self.supervise(t)
         if not self.authorized:
             return False, ["no motion is authorized"]
         if source != self.source or self.session is None or sid != self.session.sid or mission != self.mission:
@@ -653,6 +678,7 @@ class Supervisor:
 
     def request_stop(self, caller: str, reason: str, code: str, t: float) -> None:
         """Always accepted, from any node."""
+        self.supervise(t)
         detail = f"{caller or 'unnamed caller'}: {reason or 'no reason given'}"
         if code and not CODE_RE.match(code):
             detail, code = f"{detail} (unknown code {code[:40]!r})", FLT_STOP
@@ -688,6 +714,7 @@ class Supervisor:
 
     def clear(self, caller: str, sid: str, codes: Sequence[str], t: float) -> tuple[list[str], list[tuple[str, str]], list[str]]:
         """(cleared, refused with reason, general reasons)."""
+        self.supervise(t)
         why = [] if caller == GATEWAY else [f"only {GATEWAY} clears faults"]
         if (p := self._session_problem(sid, t)):
             why.append(p)
@@ -712,6 +739,7 @@ class Supervisor:
 
     def confirm_area_clear(self, caller: str, sid: str, evidence: str, t: float) -> list[str]:
         """Reasons for refusal; [] when accepted. It authorizes nothing."""
+        self.supervise(t)
         why = [] if caller == GATEWAY else [f"only {GATEWAY} confirms the area"]
         if (p := self._session_problem(sid, t)):
             why.append(p)

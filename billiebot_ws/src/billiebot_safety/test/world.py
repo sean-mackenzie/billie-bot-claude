@@ -86,7 +86,9 @@ class World:
             m.driver_state, m.command_accepted = core.B_ACTIVE, True
         else:
             m.zero_command = 3
-        self.s.on_base_status(self.fields(self.stamp(m), "base"), self.t)
+        m = self.fields(m, "base")
+        age = m.measurement_age if m.measurement_age >= 0.0 else 0.01                 # the stamp is the time of that sample
+        self.s.on_base_status(self.stamp(m, self.t - age), self.t)
 
     def sensor(self):
         m = msg.SensorNanoStatus(link_state=3)

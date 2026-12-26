@@ -64,14 +64,24 @@ def test_the_release_distance_itself_and_missing_positions_release_nothing(d):
     assert feed(h, 1.0, d, 600.0) is None and h.active
 
 
-@pytest.mark.parametrize("breaker", [[], [0.89], [0.5], [2.0, 0.7]])
-def test_interrupted_clearance_starts_again(breaker):
-    """[2.0, 0.7]: two valid positions that disagree; the nearer one counts."""
+@pytest.mark.parametrize("breaker, released", [([], 7.2), ([0.89], 7.2), ([0.5], 7.2), ([2.0, 0.7], 8.2)])
+def test_interrupted_clearance_starts_again(breaker, released):
+    """[2.0, 0.7]: two views that disagree; the nearer one counts, and for as long as it is current (1.0 s, INC4-F03)."""
     h = hold()
     h.observe(0.0, [0.5])
     assert feed(h, 1.0, [1.5], 2.8) is None
     h.observe(4.0, breaker)
-    assert feed(h, 4.2, [1.5], 10.0) == pytest.approx(7.2)
+    assert feed(h, 4.2, [1.5], 10.0) == pytest.approx(released)
+
+
+def test_a_reference_protects_and_never_clears():
+    h = hold()
+    assert h.observe(0.0, [0.5], reference=True) and h.active
+    assert not any(h.observe(1.0 + 0.2 * k, [5.0], reference=True) for k in range(100)) and h.active
+    h = hold()
+    h.observe(0.0, [0.7])
+    h.observe(0.1, [5.0], reference=True)
+    assert h.nearest(0.2, 1.0) == 0.7                                 # it replaces no nearer current position
 
 
 def test_a_gap_longer_than_the_freshness_limit_interrupts_clearance():

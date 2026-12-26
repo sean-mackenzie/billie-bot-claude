@@ -50,8 +50,14 @@ whenever it arrives.
 
 That does not show what a navigation pipeline computed it *from*. Its producer must publish `NavigationCommandContext`: the
 mission, epoch and interval its output belongs to, and the time from which that holds. **Nothing in the repository publishes it
-yet** (INC-11, INC-12), so navigation commands are refused until something does. The two system times that are
-compared come from one host; a clock set back makes samples older or refuses them, never newer.
+yet** (INC-11, INC-12), so navigation commands are refused until something does. A held `Twist` belongs to the process instance and the
+boundary it was taken under. When the context names another instance, or a boundary after that `Twist`, the arbiter drops it in the same
+callback; only a new one moves again. A replaced instance does not come back.
+
+**Age of an input.** A manual input is as old as its header stamp, the receipt of the operator's input at the gateway; publishing it
+again or late makes it no younger, and that stamp is what `MotionCommand.input_stamp` carries. A `Twist` is as old as its publication.
+From then on age is counted on the monotonic clock. A stamp that is zero, in the future or after the publication is refused and ends
+what was held; so does a step of the system clock. The system times that are compared come from one host.
 
 ## Faults and recovery
 
@@ -61,6 +67,9 @@ grant is on record before the first lease exists, so a supervisor that died whil
 cleared by the operator's session, after its cause is gone, and clearing leads to `MONITORING` only. A lost class B
 condition withdraws authority without a latch and without grace. Nothing resumes by itself.
 
+**Session (C1).** Every operator callback first applies the time limits to the state as it is. A session whose heartbeat has expired while
+motion was authorized is therefore a latched `FLT-SUP-LOSS` before another session can open; the new one inherits nothing.
+
 After a crash DDS keeps the dead process's endpoint for up to 10 s. Until then receivers count two publishers and
 `FLT-ARB-PUBLISHER` cannot be cleared.
 
@@ -68,9 +77,18 @@ After a crash DDS keeps the dead process's endpoint for up to 10 s. Until then r
 no reversing, no rotation. It ends after 3 s of uninterrupted valid positions beyond 0.9 m, or when the operator confirms the
 area is clear and no current position contradicts it; not with the mission, the session, a new request or a lost position. It is kept
 in memory: after a restart motion needs an explicit request anyway. Manual driving needs no dog awareness.
+Every valid position protects at once, also the first after an interruption, which restores no availability and counts for no
+clearance. A position stays current for 1.0 s; the nearest current one of the two views (relative, map) counts, so for that time a
+message without a position does not make room for a confirmation.
+
+**Confirmed stop.** Two consecutive encoder measurements of one driver process, both taken after the revocation, valid, at most 0.5 s old
+and below 1 count/frame. A measurement is identified by the driver's instance and the stamp of its status, not by the
+status sequence or its arrival. A gap, a restart, a reset or a rejected sample separates measurements. Without current ones the result
+is *unavailable*; without a confirmation after 3 s, continued motion latches.
 
 ## What is not claimed
 
+- One count per frame (about 3 mm/s) is below the limit and counts as standing.
 - A software stop is a zero command. It does not remove motor power, motor power is not sensed, and an `OK` acknowledges parsing only.
   `StopEvidence` keeps revocation, zero issued, zero acknowledged, navigation cancellation (unknown until INC-12) and measured
   cessation apart. Measured cessation is the encoders' statement.
