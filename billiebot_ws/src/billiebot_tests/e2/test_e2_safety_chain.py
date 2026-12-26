@@ -1114,8 +1114,13 @@ def test_a_divergent_host_and_a_late_one(chain, run_dir, evidence):
     assert "host pi" in f.detail and "motion-relevant" in f.detail
     assert not c.up.call("clear", caller=GATEWAY, session_id=c.up.session, fault_codes=["FLT-CFG"]).accepted
     assert not c.request(MANUAL).accepted
-    published = {m.configuration_identity.value for _, m in c.up.seen["/system/runtime_identity"] if m.host == "pi"}
     divergent = c.running["peer"].identity()["configuration_sha256"]
+    # The observer of the test finds the new publisher independently of the supervisor, before it or after it.
+    c.until(lambda m: m.host == "pi" and m.configuration_identity.value == divergent, 10.0, "the divergent identity, observed",
+            "/system/runtime_identity", after=t)
+    received = next(x for x, m in c.up.seen["/system/runtime_identity"] if m.host == "pi" and m.configuration_identity.value == divergent)
+    evidence.set(observed_after_the_latch_s=round(received - t_latch, 4))
+    published = {m.configuration_identity.value for _, m in c.up.seen["/system/runtime_identity"] if m.host == "pi"}
     assert published == {peer.identity()["configuration_sha256"], divergent} and len(published) == 2
     evidence.set(divergent_configuration_identity=divergent)
     c.running["peer"] = peer
