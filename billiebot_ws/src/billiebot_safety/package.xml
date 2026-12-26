@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>billiebot_safety</name>
+  <version>0.1.0</version>
+  <description>
+    BillieBot motion authority (SW §23): safety_supervisor and motion_arbiter as separate processes,
+    and the owner files of the safety timing and motion envelopes.
+  </description>
+  <maintainer email="billie@todo.todo">billie</maintainer>
+  <license>MIT</license>
+
+  <depend>rclpy</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>billiebot_base</depend>
+  <depend>billiebot_common</depend>
+  <depend>billiebot_description</depend>
+  <depend>billiebot_interfaces</depend>
+
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>python3-yaml</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

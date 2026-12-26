@@ -142,12 +142,13 @@ def test_signs_are_applied_once_at_the_wire_and_once_at_the_encoder(signs):
 def test_ramp_is_bounded_and_a_stop_is_immediate():
     rig = Rig()
     rig.active(0.2, cycles=12)
-    targets = [int(line.split()[1]) for line in rig.port.sent(b"m")][1:]
+    assert rig.port.sent(b"m")[:2] == [b"m 0 0", b"m 0 0"]                   # at start-up, and for the restart (OD-INC4B-01)
+    targets = [int(line.split()[1]) for line in rig.port.sent(b"m")][2:]
     step = 0.0488334 * N * TF / (2 * 3.14159265 * R)                        # P-MOB-15 bound in counts
-    assert targets[0] == 15 and targets[-1] == 62
+    assert targets[0] == 15 and targets[-1] == 61                        # 62 would be 0.2007 m/s (OD-INC4-02)
     assert all(b - a <= step + 1 for a, b in zip(targets, targets[1:]))
     report = rig.drive(-0.2)                                                # reversal: ramped, not jumped
-    assert 40 < report.target.counts[0] < 62
+    assert 40 < report.target.counts[0] < 61
     report = rig.drive(0.0)
     assert report.wire_target == (0, 0) and report.state == core.ACTIVE     # an authorized zero, unslewed
 
@@ -155,16 +156,16 @@ def test_ramp_is_bounded_and_a_stop_is_immediate():
 def test_the_lease_envelope_and_the_configured_envelope_both_limit():
     rig = Rig()
     report = rig.active(0.2, cycles=12, envelope=NEAR_DOG)
-    assert report.target.counts == (31, 31)                                 # 0.10 m/s = 30.9
+    assert report.target.counts == (30, 30)                                 # 0.10 m/s = 30.9; 31 is above it
     wide = replace(NEAR_DOG, linear=5.0, wheel=5.0, angular=9.0)            # a lease above the configuration
-    assert rig.drive(5.0, cycles=12, envelope=wide).target.counts == (31, 31)
+    assert rig.drive(5.0, cycles=12, envelope=wide).target.counts == (30, 30)
 
 
 def test_an_envelope_lowered_while_moving_is_obeyed_at_once():
     rig = Rig()
     rig.active(0.2, cycles=12)
     report = rig.drive(0.2, envelope=NEAR_DOG)
-    assert report.target.counts == (31, 31)
+    assert report.target.counts == (30, 30)
 
 
 def test_small_targets_are_reported_below_effective():
@@ -639,7 +640,8 @@ def test_releasing_a_hold_moves_nothing(during, cycles):
 
 @pytest.mark.parametrize("interruption", ["hold", "revocation"])
 def test_an_interruption_between_two_cycles_reaches_the_wire(interruption):
-    """Ended and replaced by a new grant and a new command before the driver looks: still a zero, then a new ramp."""
+    """Ended and replaced by a new grant and a new command before the driver looks: still a zero, then a new ramp, which takes a
+    zero of its own (OD-INC4B-01)."""
     rig = Rig()
     rig.active(0.1, cycles=12)
     n = len(rig.port.executed)
@@ -648,7 +650,8 @@ def test_an_interruption_between_two_cycles_reaches_the_wire(interruption):
     else:
         rig.sup.standby()
     report = rig.drive(0.1)
-    assert [e[1:] for e in rig.port.executed[n:]] == [(b"m", 0, 0), (b"e", 0, 0), (b"m", 15, 15)] and report.state == core.ACTIVE
+    assert [e[1:] for e in rig.port.executed[n:]] == [(b"m", 0, 0), (b"e", 0, 0), (b"m", 0, 0), (b"m", 15, 15)]
+    assert report.state == core.ACTIVE
 
 
 def test_a_hold_that_begins_during_the_encoder_transaction_stops_the_target():
@@ -672,7 +675,7 @@ def test_a_hold_that_begins_during_the_encoder_transaction_stops_the_target():
 def test_a_relaxed_limit_needs_a_command_issued_under_it():
     """Near-dog to normal, and wider limits under the same envelope id: motion continues, at the old limit."""
     slow = replace(NORMAL, linear=0.05)
-    for tight, counts in ((NEAR_DOG, 31), (slow, 15)):
+    for tight, counts in ((NEAR_DOG, 30), (slow, 15)):
         rig = Rig()
         rig.active(0.2, cycles=12, envelope=tight)
         n = len(rig.port.executed)
@@ -680,11 +683,11 @@ def test_a_relaxed_limit_needs_a_command_issued_under_it():
         for _ in range(5):
             report = rig.cycle()
         assert {e[2:] for e in rig.port.executed[n:] if e[1] == b"m"} == {(counts, counts)} and report.state == core.ACTIVE
-        assert rig.drive(0.2, cycles=12).wire_target == (62, 62)
+        assert rig.drive(0.2, cycles=12).wire_target == (61, 61)
 
 
 def test_a_tightened_limit_applies_to_the_held_command_at_once():
-    for tight, counts in ((NEAR_DOG, 31), (replace(NORMAL, linear=0.05), 15), (replace(NORMAL, wheel=0.03), 9)):
+    for tight, counts in ((NEAR_DOG, 30), (replace(NORMAL, linear=0.05), 15), (replace(NORMAL, wheel=0.03), 9)):
         rig = Rig()
         rig.active(0.2, cycles=12)
         rig.sup.lease(envelope=tight)
@@ -753,23 +756,7 @@ def test_an_impossible_delta_is_rejected_flagged_and_recovered():
     assert report.state == core.FAULT_COMM and "rejected" in report.reasons[0]
 
 
-# ----------------------------------------------------------------------------------- monitors
-def test_no_motion_is_suspected_after_one_second():
-    rig = Rig()
-    rig.active(0.0, cycles=3)
-    rig.port.moving = False
-    flags = [rig.drive(0.1).no_motion_suspected for _ in range(45)]
-    assert not any(flags[:28]) and flags[-1]
-
-
-def test_motion_with_a_zero_target_is_flagged():
-    rig = Rig()
-    rig.ready()
-    rig.port.target, rig.port.t_last_m = (10, 10), rig.clock.t + 1000.0
-    reports = [rig.cycle() for _ in range(20)]
-    assert not reports[5].motion_while_inhibited and reports[-1].motion_while_inhibited
-
-
+# ----------------------------------------------------------- monitors (faults: test_motion_consistency.py)
 def test_tracking_error_is_target_minus_measured():
     rig = Rig()
     rig.active(0.1, cycles=30)

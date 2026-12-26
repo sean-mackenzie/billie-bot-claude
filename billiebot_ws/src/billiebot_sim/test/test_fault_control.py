@@ -80,6 +80,8 @@ def test_wrong_role_never_reports_a_recovery_while_the_impostor_is_on_the_port()
 
 @pytest.mark.parametrize("device, fault, params", [
     (MotorNanoDevice, "reversed_feedback_sign", {"wheel": "left"}),
+    (MotorNanoDevice, "wheel_stall", {"wheel": "left"}),
+    (MotorNanoDevice, "external_motion", {"wheel": "left", "counts_per_s": 300}),
     (SensorNanoDevice, "frozen_value", {"records": ["I"]}),
     (SensorNanoDevice, "rate_change", {"record": "I", "period_us": 40_000}),
     (SensorNanoDevice, "crc_self_check_failure", {}),

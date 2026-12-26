@@ -1,0 +1,39 @@
+# Safety timing and authorization rules: the single nominal owner of these values (SW §23, §26.7; owner id
+# safety_timing in the parameter registry). Change class EA (engineering-authorized): no temporary override, no
+# site value, no accepted-calibration entry.
+#
+# Every value is PROVISIONAL ([PRV] in SW §26.7): a design value, not measured on the targets and not qualified.
+# The resolver checks units, completeness and the ordering 0.25 < 0.30 < 0.50 s (AN-08).
+schema_version: 1
+owner: safety_timing
+parameters:
+  # P-MOB-07, P-SAF-01, P-SAF-02: the lease chain
+  safety.command_freshness_limit: {value: 0.25, unit: s}
+  safety.lease_renewal_period: {value: 0.10, unit: s}
+  safety.lease_validity: {value: 0.30, unit: s}
+  # P-HMI-01: supervision connectivity (condition C1)
+  safety.heartbeat_timeout: {value: 2.0, unit: s}
+  # P-SAF-03 and P-NAV-04: freshness of the authorization inputs (SW §23.4)
+  safety.freshness.base_status: {value: 0.5, unit: s}
+  safety.freshness.sensor_status: {value: 3.0, unit: s}
+  safety.freshness.power_status: {value: 2.0, unit: s}
+  safety.freshness.power_measurement: {value: 1.0, unit: s}
+  safety.freshness.mission_status: {value: 3.0, unit: s}
+  safety.freshness.node_status: {value: 3.0, unit: s}
+  safety.freshness.scan: {value: 0.5, unit: s}
+  safety.freshness.dog_state: {value: 1.0, unit: s}
+  safety.freshness.estimator: {value: 0.2, unit: s}
+  safety.freshness.pi_link: {value: 3.0, unit: s}
+  # P-SAF-04: FLT-BASE-TRACK, measured > (1 + ratio) x target + margin, or opposite sign
+  safety.tracking.excess_ratio: {value: 0.5, unit: "1"}
+  safety.tracking.excess_margin: {value: 6.0, unit: counts/frame}
+  safety.tracking.time: {value: 0.3, unit: s}
+  # P-MOB-18: FLT-BASE-NOMOTION and FLT-BASE-UNCMD
+  safety.no_motion.target: {value: 6.0, unit: counts/frame}
+  safety.no_motion.measured: {value: 1.0, unit: counts/frame}
+  safety.no_motion.time: {value: 1.0, unit: s}
+  safety.uncommanded.measured: {value: 3.0, unit: counts/frame}
+  safety.uncommanded.time: {value: 0.3, unit: s}
+  # P-SAF-05, P-SAF-06
+  safety.publisher_check_period: {value: 1.0, unit: s}
+  safety.stop_confirmation_time: {value: 3.0, unit: s}

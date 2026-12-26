@@ -16,7 +16,7 @@ from billiebot_common.runtime_identity.collector import DATA_SOURCES, NON_PHYSIC
 
 from .driver_config import protected_frame_names
 
-NODE_ARGS = ("data_source", "port", "endpoint_dir")
+NODE_ARGS = ("data_source", "port", "endpoint_dir", "host_id")
 
 
 def driver_launch(executable: str, frames: bool = False) -> LaunchDescription:

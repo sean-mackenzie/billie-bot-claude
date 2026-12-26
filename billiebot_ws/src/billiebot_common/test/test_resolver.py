@@ -356,7 +356,8 @@ def test_constraints_on_proposed_values_are_satisfied(full_root):
         assert st[cid]["status"] == "SATISFIED", (cid, st[cid])
 
 
-def test_constraints_are_not_evaluated_without_their_owner_files(root):
+def test_constraints_are_not_evaluated_without_their_owner_files(bare_root):
+    root = bare_root
     st = resolve(root).identity["status"]["constraints"]
     assert st["timing.freshness_lease_autostop"]["status"] == "NOT_EVALUATED"
     assert "safety.lease_validity" in st["timing.freshness_lease_autostop"]["missing"]
