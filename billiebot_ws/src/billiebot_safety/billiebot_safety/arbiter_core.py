@@ -24,6 +24,10 @@ A held navigation command stays usable only while the context that vouched for i
 this interval, with a boundary not later than the command. That is checked when a context arrives, so that a withdrawal between two
 cycles counts, and again at output. A replaced process is not accepted again; if it goes on speaking, two pipelines may be
 publishing Twists that name no author, and none is used for the life of a context.
+A context that does not name its producing process vouches for nothing (INC4B-F01): no later one could be told to come from the
+same process or from another. It ends the context in use, whoever sent it, and is otherwise forgotten, so that the next
+proper context is accepted. Whenever a context ends the binding, or another process takes over, a Twist published before that
+moment is refused also when the binding returns (`_nav_floor`): it may still have been on its way.
 
 Input age counts from its origin (operator input; Twist: publication) and further on the monotonic clock. Both system times that are
 compared come from this host. When its clock is stepped, everything held is dropped; set back, samples look older than the
@@ -46,6 +50,11 @@ from billiebot_base.driver_config import clamp
 NO_ENVELOPE = Envelope(ENV_NONE, 0.0, 0.0, 0.0, 0.0, 0.0)
 FUTURE_NS = 1_000_000                                # tolerated: two reads of one clock
 STEP_NS, SLEW = 2_000_000, 1e-3                      # a larger change of system time against monotonic time is a step
+
+
+def names_a_process(instance: Any) -> bool:
+    """A usable `instance_id`: one printable token."""
+    return isinstance(instance, str) and bool(instance) and instance.isprintable() and not any(c.isspace() for c in instance)
 
 
 def nanoseconds(stamp: Any) -> int:
@@ -95,6 +104,7 @@ class Arbiter:
         self._context_stamp: tuple[str, int] | None = None
         self._replaced: deque[str] = deque(maxlen=16)        # producer instances that another one has followed
         self._disputed = -math.inf                           # until then two producers are known to speak
+        self._nav_floor = 0                                  # system time of the latest end or change of the navigation binding
         self._newest = 0                                     # origin of the latest input taken
         self._offset: tuple[int, float] | None = None        # (system minus monotonic time [ns], when)
         self._last, self._last_t = (0.0, 0.0), 0.0         # command and instant of the last cycle
@@ -163,7 +173,7 @@ class Arbiter:
             self._refuse("navigation not selected")
         elif (why := self._context_problem(lease, t)):
             self._refuse(why)
-        elif published_ns < self._valid_from():
+        elif published_ns < max(self._valid_from(), self._nav_floor):
             self._refuse("published before the pipeline worked for this interval")
         else:
             self._take(v, w, published_ns, published_ns, t, wall_ns, self._context[0].instance_id)
@@ -172,7 +182,11 @@ class Arbiter:
         """Returns whether it ended the command in use, so that the zero must not wait for the next cycle."""
         stamp, wall = nanoseconds(m.header.stamp), self._wall(t)
         instance, last = self._context_stamp or (m.instance_id, -1)
-        if m.instance_id in self._replaced:
+        replaced = False
+        if not names_a_process(m.instance_id):
+            self._refuse("navigation context without a producer identity")
+            self._context = None                             # the order of proper contexts is not touched: the next one counts
+        elif m.instance_id in self._replaced:
             if stamp > last:                                 # not a late message of a process that has ended
                 self._refuse("a replaced navigation producer still speaks")
                 self._disputed = t + self.cfg.context_age
@@ -181,10 +195,14 @@ class Arbiter:
         elif wall is not None and stamp > wall + FUTURE_NS:
             self._context = None
         else:
-            if instance != m.instance_id:
+            replaced = instance != m.instance_id
+            if replaced:
                 self._replaced.append(instance)
             self._context, self._context_stamp = (m, t), (m.instance_id, stamp)
-        return self._revalidate(self.gate.held(t)[0], t)
+        lease = self.gate.held(t)[0]
+        if wall is not None and (replaced or lease is None or self._context_problem(lease, t)):
+            self._nav_floor = max(self._nav_floor, wall)
+        return self._revalidate(lease, t)
 
     def _revalidate(self, lease: Lease | None, t: float) -> bool:
         """Drops the held navigation command when what vouched for it no longer does. A later context cannot bring it back."""

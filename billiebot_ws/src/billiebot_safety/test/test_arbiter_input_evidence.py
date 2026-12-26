@@ -7,7 +7,7 @@ import math
 
 import pytest
 
-from bench import DT, Pair, zero
+from bench import DT, Bench, Pair, zero
 from bench import origin as origin_of
 from world import MAN, NAV
 
@@ -307,3 +307,117 @@ def test_a_fresh_zero_acts_in_the_same_cycle():
     b.send(0.0, 0.0, held=0.02)
     o = b.out()
     assert zero(o) and o.input is not None and o.input_age == pytest.approx(0.02, abs=1e-6) and not math.isnan(o.input_age)
+
+
+# ------------------------------------------------------------------- a context that names no producer (INC4B-F01)
+NAMELESS = {"empty": "", "space": " ", "blanks": " \t\n ", "inner space": "nav 1", "newline": "nav\n", "control": "nav\x07", "nul": "\x00"}
+
+
+@pytest.mark.parametrize("name", NAMELESS)
+def test_a_context_without_a_producer_identity_moves_nothing(name):
+    """INC4B-F01, as reviewed: from the first context on, and with a Twist in every cycle."""
+    b = Bench()
+    b.standby()
+    b.lease()
+    b.context(instance_id=NAMELESS[name])
+    for k in range(10):
+        b.pass_time(DT)
+        b.lease()
+        b.context(instance_id=NAMELESS[name])
+        b.send(0.1)
+        assert zero(b.out()), (name, k)
+
+
+def test_one_twist_with_an_empty_producer_identity_gives_no_output_at_all():
+    """INC4B-F01, the finding itself: one Twist and no other. Without the check it moved, 0.0167 and then 0.0333 m/s in cycles of
+    1/30 s (0.0165 and 0.0330 in the review)."""
+    b = Bench()
+    b.standby()
+    b.lease()
+    b.pass_time(DT)
+    b.context(instance_id="")
+    b.send(0.1)
+    outputs = []
+    for _ in range(3):
+        outputs.append(round(b.out().v, 4))
+        b.pass_time(DT)
+    assert outputs == [0.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize("name", NAMELESS)
+def test_a_nameless_context_ends_the_command_in_use(name):
+    """INC4B-F01, as reviewed: no other Twist arrives, and the output must not go on from the held one."""
+    b = Bench()
+    b.moving()
+    b.context(instance_id=NAMELESS[name], valid_from=1)
+    for _ in range(5):
+        assert zero(b.out())
+        b.pass_time(DT)
+        b.lease()
+
+
+@pytest.mark.parametrize("back", ["nav", "B"])
+@pytest.mark.parametrize("gap", [0.0, 0.004])
+def test_after_a_nameless_context_only_a_twist_published_later_moves(back, gap):
+    """A, nameless, then A again or B, all between two cycles. The restored context states a boundary long past, so that only the
+    invalidation separates the intents. A Twist published before it can still arrive."""
+    b = Bench()
+    b.moving()
+    b.pass_time(gap)
+    b.context(instance_id="", valid_from=1)
+    b.pass_time(gap)
+    b.context(instance_id=back, valid_from=1)
+    assert zero(b.out())                                     # the held command is not taken up again
+    b.pass_time(0.010)
+    b.send(0.1, delay=0.010 + 2 * gap + 0.001)               # published before the invalidation, delivered now
+    assert zero(b.out())
+    b.pass_time(DT)
+    b.send(0.1)
+    b.pass_time(DT)
+    b.send(0.1)
+    assert b.out().v > 0
+
+
+def test_nameless_contexts_block_nothing_for_good():
+    """However many there were and whatever time they carried, the next proper context of the same producer counts."""
+    b = Bench()
+    b.moving()
+    for k, stamp in enumerate((0, 1, b.wall + 10**12, 2**31 * 10**9 - 1, b.wall)):
+        b.context(instance_id=" " * k, stamp=stamp)
+        b.stamp = 0
+        assert zero(b.out())
+    for _ in range(12):
+        b.pass_time(DT)
+        b.lease()
+        b.context(valid_from=b.wall - 10**8)
+        b.send(0.1)
+        o = b.out()
+    assert o.v == pytest.approx(0.1, abs=0.03) and o.v > 0.05
+
+
+def test_a_nameless_context_does_not_touch_a_manual_command():
+    b = Bench(source=MAN)
+    b.moving()
+    b.context(instance_id="")
+    assert b.out().v > 0
+
+
+@pytest.mark.parametrize("over", [dict(host=""), dict(host="pi"), dict(mission_id="other"), dict(lease_epoch=1), dict(interruption=99),
+                                  dict(output_bound=False), dict(valid_from=0), dict(stamp="future")], ids=str)
+def test_a_twist_from_before_any_invalid_context_stays_refused(over):
+    b = Bench()
+    b.moving()
+    if over.get("stamp") == "future":
+        over = dict(stamp=b.wall + 10**10)
+    b.context(**over)
+    b.stamp = b.wall
+    b.pass_time(0.004)
+    b.context(valid_from=1)
+    b.pass_time(0.004)
+    b.send(0.1, delay=0.009)
+    assert zero(b.out())
+    b.pass_time(DT)
+    b.send(0.1)
+    b.pass_time(DT)
+    b.send(0.1)
+    assert b.out().v > 0
