@@ -221,6 +221,27 @@ def test_a_sensor_driver_that_falls_silent_withdraws_either_source(chain):
     c.timing(c.finish())
 
 
+def test_a_command_source_that_falls_silent_gets_zero(chain):
+    """The source stops publishing, three trials each; authorization goes on. The arbiter's freshness limit of 0.25 s ends motion
+    (AN-08: 0.32 s), nothing is latched, and no command is made up while the source is silent."""
+    c = chain()
+    for source, name in ((NAVIGATION, "navigation"), (MANUAL, "manual")):
+        for k in range(3):
+            c.drive(source, seconds=0.3 + 0.017 * k)
+            c.up.speed[name] = None
+            time.sleep(0.01)
+            last = c.up.times[name][-1]
+            c.forbid(last + 0.25 + STOP_BOUND + LATENCY)
+            c.trial(f"source-{name}", last, 0.25)
+            time.sleep(1.0)
+            s, b = c.status(), c.base()
+            assert s.active_source.value == source and not s.latched_faults and s.system_mode in (S.MODE_MISSION, S.MODE_MANUAL)
+            assert not any(b.target_cpf) and s.motion_status.measured_motion != C.MEASURED_MOVING
+            c.release(source)
+            c.settle()
+    c.timing(c.finish())
+
+
 def test_manual_needs_no_navigation_evidence_and_loses_nothing_with_it(chain):
     """Everything that only navigation needs is absent: navigation is refused with each reason, manual driving works."""
     c = chain()
