@@ -541,20 +541,28 @@ class Chain:
         out: dict[str, list[dict[str, float]]] = {}
         for k, x in enumerate(self.trials):
             t0 = x["event"]
-            k0 = x["window"]                             # a slow producer's last sample may be older than the grant
-            begin = max(t0, self.windows[k0]["start"] + 0.05)
+            k0 = x["window"]
+            start = self.windows[k0]["start"]
             end = self.windows[k0 + 1]["start"] if k0 + 1 < len(self.windows) else math.inf
-            first = lambda it: next((round(t - t0, 4) for t in it if begin <= t < end), None)               # noqa: E731
+
+            def ended(samples) -> float | None:
+                """The first inactive sample after the last active one of this window, and after the event. A zero from before the motion
+                began does not count: the last sample of a slow producer may be older than the grant."""
+                rows = [(t, active) for t, active in samples if start <= t < end]
+                last = max((t for t, active in rows if active), default=start)
+                return next((round(t - t0, 4) for t, active in rows if not active and t > last and t >= t0), None)
+            wheels = [(t, y != (0, 0)) for t, c, y in trace if c == "m"]
             r = {"trial": k, "limit": x["limit"],
-                 "revocation_published": first(stamp_s(m.header) for _, m in leases if m.source.value == NONE),
-                 "arbiter_zero_published": first(stamp_s(m.header) for _, m in commands if (m.linear_velocity, m.angular_velocity) == (0.0, 0.0)),
-                 "last_nonzero_executed": max((round(t - t0, 4) for t, c, y in trace if c == "m" and y != (0, 0) and begin <= t < end), default=0.0),
-                 "zero_executed": first(t for t, c, y in trace if c == "m" and y == (0, 0)),
-                 "zero_ok_delivered": first(d for t, d, q, a in got if q == "m 0 0" and a == "OK" and t >= begin)}
+                 "revocation_published": ended((stamp_s(m.header), m.source.value != NONE) for _, m in leases),
+                 "arbiter_zero_published": ended((stamp_s(m.header), (m.linear_velocity, m.angular_velocity) != (0.0, 0.0)) for _, m in commands),
+                 "last_nonzero_executed": max((round(t - t0, 4) for t, active in wheels if active and t0 <= t < end), default=0.0),
+                 "zero_executed": ended(wheels)}
+            r["zero_ok_delivered"] = None if r["zero_executed"] is None else next(
+                (round(d - t0, 4) for t, d, q, a in got if q == "m 0 0" and a == "OK" and t >= t0 + r["zero_executed"] - 1e-3), None)
             z = r["zero_executed"]
             if z is not None:
-                r["measured_cessation"] = first(stamp_s(m.header) for _, m in base if stamp_s(m.header) > t0 + z and m.measured_valid
-                                                and max(map(abs, m.measured_cpf)) < 1.0)
+                r["measured_cessation"] = next((round(stamp_s(m.header) - t0, 4) for _, m in base if t0 + z < stamp_s(m.header) < end
+                                                and m.measured_valid and max(map(abs, m.measured_cpf)) < 1.0), None)
             out.setdefault(x["kind"], []).append(r)
             if not x.get("no_zero"):
                 assert z is not None, (x, r)
