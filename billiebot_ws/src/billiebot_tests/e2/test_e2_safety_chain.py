@@ -161,7 +161,7 @@ def test_an_input_that_goes_silent_withdraws_navigation(chain, evidence, group):
             assert s.system_mode == (S.MODE_FAULT_LATCHED if codes else S.MODE_MONITORING)
             others = [x.condition_id for x in s.conditions if x.state not in (1, 3) and x.condition_id not in (cid, "C2")]
             assert not others or name in ("dog", "node:oakd_detector"), others
-            c.trial(name, last, limit)
+            c.trial(name, last, limit, criterion={"SVO-NAV-012": ("zero_executed", 0.67)} if name == "scan" else {})
             r = c.request(NAVIGATION)
             assert not r.accepted and any(x.startswith(f"{cid}: ") for x in r.reasons), list(r.reasons)
             c.up.silent.discard(name)
@@ -173,7 +173,8 @@ def test_an_input_that_goes_silent_withdraws_navigation(chain, evidence, group):
             assert c.status().active_source.value == NONE                   # no automatic pickup
     trace = c.finish()
     c.timing(trace)
-    evidence.set(condition_false_after_limit_s=json.dumps(late, sort_keys=True))
+    evidence.set(condition_false_after_limit_s=json.dumps(late, sort_keys=True), **{                  # without the allowance above
+        "criterion SVO-SAF-015 condition false <= limit + 0.100": "NOT MET" if any(x > SUPERVISOR_CYCLE for v in late.values() for x in v) else "MET"})
 
 
 #: what a producer says -> condition; the withdrawal takes one message and one supervisor cycle
@@ -200,6 +201,23 @@ def test_an_input_that_says_no_withdraws_navigation(chain, half):
         c.trial(f"{name}:{next(iter(change))}", t0, period)
         del c.up.over[name]
         time.sleep(0.3)
+    c.timing(c.finish())
+
+
+def test_a_sensor_driver_that_falls_silent_withdraws_either_source(chain):
+    """C3 with the real producer: the Sensor Nano driver is stopped by SIGKILL while a source drives. Limit 3.0 s, latched."""
+    c = chain()
+    for source in (NAVIGATION, MANUAL):
+        c.drive(source, seconds=0.3)
+        c.kill("sensor_nano_driver")
+        last = time.time()                                                   # its last status is at most 1 s older
+        c.forbid(last + 3.0 + STOP_BOUND + LATENCY)
+        _, s = c.until(lambda s: "FLT-ROLE-SENSOR" in {f.code for f in s.latched_faults}, 4.5, "FLT-ROLE-SENSOR", after=last)
+        assert c.condition("C3", s).state != 1 and "Sensor Nano status" in s.stop_evidence.cause
+        c.trial("sensor-driver", last, 3.0)
+        c.start("sensor_nano_driver")
+        c.clear()
+        c.settle()
     c.timing(c.finish())
 
 
@@ -230,7 +248,9 @@ def test_a_process_that_dies_ends_motion_and_its_restart_starts_none(chain, evid
         t = c.kill(who)
         limit = {"supervisor": 0.30, "arbiter": 0.25, "motor_nano_driver": 0.0}[who]
         c.forbid(t + limit + STOP_BOUND + LATENCY)
-        c.trial(who, t, limit, path=2 * CYCLE + 0.02 if who != "motor_nano_driver" else 0, no_zero=who == "motor_nano_driver")
+        c.trial(who, t, limit, path=2 * CYCLE + 0.02 if who != "motor_nano_driver" else 0, no_zero=who == "motor_nano_driver",
+                criterion={"supervisor": {"SVO-SAF-004": ("arbiter_zero_published", 0.30 + CYCLE), "SVO-SAF-019 motion end": ("measured_cessation", 0.30)},
+                           "arbiter": {"SVO-SAF-004": ("zero_executed", 0.25 + CYCLE), "SVO-SAF-019 motion end": ("measured_cessation", 0.25)}}.get(who, {}))
         time.sleep(1.0)
         if who != "supervisor":
             _, s = c.until(lambda s: s.system_mode == S.MODE_FAULT_LATCHED, 3.0, "latched", after=t)
@@ -387,6 +407,30 @@ def test_a_receiver_that_misses_a_whole_hold_still_drops_older_commands(chain, r
     c.finish(oracle=False)
 
 
+@pytest.mark.parametrize("who", ["supervisor", "arbiter"])
+def test_a_process_that_is_held_up_resumes_no_motion(chain, run_dir, who):
+    """No callback runs for 1.5 s while messages queue up, twice. The receivers' own limits end motion; what waited in the queues
+    counts from the beginning of the gap, and nothing moves until the fault is cleared and motion requested again."""
+    host = HostFaults(run_dir, who)
+    c = chain(env={who: host.env})
+    for k in range(2):
+        c.drive((NAVIGATION, MANUAL)[k], seconds=0.4 + 0.03 * k)
+        t = time.time()
+        host.stall()
+        limit = {"supervisor": 0.30, "arbiter": 0.25}[who]
+        c.forbid(t + limit + STOP_BOUND + LATENCY)
+        c.trial(f"{who}-held-up", t, limit, path=2 * CYCLE + 0.02)
+        time.sleep(1.5)
+        t = host.release()
+        _, s = c.until(lambda s: s.system_mode == S.MODE_FAULT_LATCHED, 2.0, "latched", after=t - 0.6)
+        assert ("FLT-BASE-COMM" if who == "supervisor" else "FLT-ARB-PUBLISHER") in {f.code for f in s.latched_faults}, s.latched_faults
+        time.sleep(0.6)
+        assert not any(c.base().target_cpf)
+        c.clear()
+        c.settle()
+    c.timing(c.finish())
+
+
 # ---------------------------------------------------------------------- publishers (SVO-SAF-002)
 def test_a_second_or_missing_publisher_latches_and_inhibits(chain, evidence):
     """SVO-SAF-002: a rogue publisher of IF-ROS-03 with and without messages and one of IF-ROS-04; discovery delay reported apart."""
@@ -412,7 +456,7 @@ def test_a_second_or_missing_publisher_latches_and_inhibits(chain, evidence):
                 break
             time.sleep(0.02)
         t, s = c.until(lambda s: "FLT-ARB-PUBLISHER" in {f.code for f in s.latched_faults}, 1.0, "publisher latch", after=t0)
-        assert t - t0 <= 1.0 + SUPERVISOR_CYCLE + LATENCY
+        assert t - t0 <= 1.0 + SUPERVISOR_CYCLE                              # SVO-SAF-002, no allowance
         _, b = c.until(lambda b: b.driver_state == b.STATE_INHIBITED, 1.0, "driver inhibited", "/base/status", after=t0)
         c.trial(f"publisher-{name}", t0, 1.0)
         delays[name] = {"latched": round(t - t0, 4), "discovered_by_the_test": None if found is None else round(found - t0, 4)}
@@ -462,7 +506,8 @@ def test_measured_motion_that_contradicts_the_target(chain, evidence, name, faul
     # reversal and overspeed need a few frames to exceed the bound: the wheel model has 80 ms, the controller reacts in 33 ms
     slack = {"stall-left": 0.08, "stall-both": 0.08, "overspeed-right": 0.0, "reversed-left": 0.35}[name]
     assert limit - CYCLE <= zero - onset <= limit + slack + 3 * CYCLE + LATENCY, zero - onset
-    evidence.set(onset_to_zero_s=round(zero - onset, 4), onset_to_latch_s=round(t - onset, 4))
+    evidence.set(onset_to_zero_s=round(zero - onset, 4), onset_to_latch_s=round(t - onset, 4),
+                 **{f"criterion SVO-MOB-014 zero <= {limit + CYCLE:.3f}": "MET" if zero - onset <= limit + CYCLE else "NOT MET"})
 
 
 @pytest.mark.parametrize("case", ["never-authorized", "after-a-stop"])
@@ -492,7 +537,8 @@ def test_wheels_that_turn_without_a_command(chain, evidence, case):
     assert 0.3 - CYCLE <= t - onset <= 0.3 + 4 * CYCLE + LATENCY, t - onset
     if case == "never-authorized":
         assert set(targets(trace)) == {(0, 0)}
-    evidence.set(onset_to_latch_s=round(t - onset, 4))
+    evidence.set(onset_to_latch_s=round(t - onset, 4),
+                 **{"criterion SVO-MOB-014 latch <= 0.333": "MET" if t - onset <= 0.3 + CYCLE else "NOT MET"})
 
 
 # ------------------------------------------------------------------------- stop, latches, serial faults
@@ -504,7 +550,7 @@ def test_software_stop_timing_and_latches_across_a_supervisor_restart(chain, evi
         t = time.time()
         assert c.up.call("stop", caller="e2_any_node", reason=f"trial {k}").accepted
         c.forbid(t + 0.17 + LATENCY)
-        c.trial("software-stop", t, 0.0, path=0.17)
+        c.trial("software-stop", t, 0.0, path=0.17, criterion={"SVO-SAF-008": ("zero_executed", 0.17)})
         time.sleep(0.2)
         assert c.latched() == {"FLT-OP-STOP"}
         if k < 9:
@@ -615,6 +661,25 @@ def test_a_divergent_host_and_a_late_one(chain, run_dir, evidence):
         if n == "peer1" and not f.exists():
             f.write_text((run_dir / "peer2-identity.json").read_text())
     c.running["peer"] = c.running["monitor"].__class__(c.procs.processes[-2], run_dir / "peer2-config" / "effective" / "identity.json")
+    c.finish()
+
+
+def test_a_host_with_another_interface_version_is_refused(chain):
+    """SVO-IF-005 (part): the identity of the Pi names interface version 2.0.0. It is a synthetic message; everything that judges it is not."""
+    from billiebot_common.qos import Q_LATCHED
+    from billiebot_interfaces.msg import RuntimeIdentity
+    c = chain()
+    c.drive(NAVIGATION, seconds=0.4)
+    m = next(m for _, m in c.up.seen["/system/runtime_identity"] if m.host == "pi")
+    m.interface_version.version, m.interface_version.definitions_sha256 = "2.0.0", "0" * 64
+    publisher = c.up.node.create_publisher(RuntimeIdentity, "/system/runtime_identity", Q_LATCHED)
+    t = time.time()
+    publisher.publish(m)
+    c.forbid(t + 0.1 + STOP_BOUND + LATENCY)
+    _, s = c.until(lambda s: "FLT-CFG" in {f.code for f in s.latched_faults}, 3.0, "version conflict", after=t)
+    assert "host pi: interface 2.0.0" in next(f.detail for f in s.latched_faults if f.code == "FLT-CFG")
+    r = c.request(NAVIGATION)
+    assert not r.accepted and any(x.startswith("C7: ") and "interface 2.0.0" in x for x in r.reasons), list(r.reasons)
     c.finish()
 
 

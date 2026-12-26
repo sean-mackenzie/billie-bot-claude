@@ -320,7 +320,7 @@ class Chain:
         label = label or f"{name}{k}"
         env = {**self.env.get(name, {})}
         if name in ("supervisor", "arbiter"):
-            env = {**self.eligible_env, **env}
+            env = {**env, **self.eligible_env}               # its sitecustomize runs the one for host faults as well
         if name.endswith("_driver"):
             sim = self.motor if name.startswith("motor") else self.sensor
             d = start_driver(self.procs, label, name, sim.path, sim.run_dir, {**(inputs or self.inputs), "host_role": HOST, "host_id": HOST}, env=env)
@@ -559,7 +559,15 @@ class Chain:
                 assert z is not None, (x, r)
                 bound = x["limit"] + x.get("path", STOP_BOUND)
                 assert z <= bound + allowance, (x, r, bound)
-        (self.run_dir / "timing.json").write_text(json.dumps(out, indent=1))
+        # The criterion of SW §32.4 without any allowance, where a trial names one: (key, bound). Reported, whatever it says.
+        strict = {}
+        for x, r in zip(self.trials, (r for r in sorted((r for v in out.values() for r in v), key=lambda r: r["trial"]))):
+            for svo, (key, bound) in x.get("criterion", {}).items():
+                value = r.get(key)
+                strict.setdefault(f"{svo} {key} <= {bound:.3f}", []).append([value, value is not None and value <= bound])
+        for text, got in strict.items():
+            self.evidence.set(**{f"criterion {text}": f"{'MET' if all(ok for _, ok in got) else 'NOT MET'} {[v for v, _ in got]}"})
+        (self.run_dir / "timing.json").write_text(json.dumps({**out, "criteria": strict}, indent=1))
         self.evidence.set(timing_s=json.dumps({k: [r["zero_executed"] for r in v] for k, v in out.items()}, sort_keys=True))
         return out
 

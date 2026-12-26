@@ -139,14 +139,16 @@ def test_repository_configuration_is_inhibited_whatever_is_published(motor, evid
     m.station.hold(DRIVE, 1.5)
     ident = m.driver.identity()
     reasons = " ".join(m.status[-1][1].reasons)
-    for text in ("safety.lease_validity", "no accepted motor and encoder signs", "no valid physical qualification record"):
+    for text in ("no accepted motor and encoder signs", "no valid physical qualification record"):
         assert text in reasons
     s = m.status[-1][1]
     assert s.role_verification.value == s.role_verification.VERIFIED and s.motor_power == BaseStatus.MOTOR_POWER_NOT_SENSED
     assert s.firmware_identity_status == BaseStatus.FIRMWARE_IDENTITY_NOT_ESTABLISHED and s.firmware_identity == ""
     assert not s.command_accepted and not s.command_sent and all(math.isnan(x) for x in s.target_wheel_speed)
-    # No wheel-speed limit is established, so no encoder delta can be judged plausible: nothing is measured.
-    assert not s.measured_valid and all(math.isnan(x) for x in s.measured_cpf) and not m.odom and not m.joints
+    assert "not established in the configuration" not in reasons             # both safety owners are active (INC-4)
+    # With the wheel-speed limit established, encoder deltas are judged and published although nothing may drive the wheels.
+    assert s.measured_valid and list(s.measured_cpf) == [0.0, 0.0] and len(m.odom) > 20 and len(m.joints) == pytest.approx(len(m.odom), abs=2)
+    assert all(o.pose.pose.position.x == 0.0 for _, o in m.odom)
     n = m.node[-1][1]
     assert n.node_name == "motor_nano_driver" and n.data_source.value == DataSource.MOCK and n.state == NodeStatus.STATE_DEGRADED
     assert (n.configuration_identity, n.motion_configuration_identity) == (ident["configuration_sha256"], ident["motion_relevant_sha256"])
@@ -199,10 +201,11 @@ def _old(k):
 
 MATRIX = [
     Row("navigation-normal", expect=(18, 77)),
-    Row("navigation-near-dog", envelope=2, expect=(12, 50)),
+    # OD-INC4-02: the nearest pairs (12, 50) and (18, 75) exceed 0.10 m/s and 0.15 m/s; E1 has the independent search.
+    Row("navigation-near-dog", envelope=2, expect=(12, 49)),
     Row("navigation-zero-envelope", envelope=4, expect=(0, 0)),
-    Row("manual-manual", source=MANUAL, envelope=3, expect=(18, 75)),
-    Row("manual-near-dog", source=MANUAL, envelope=2, expect=(12, 50)),
+    Row("manual-manual", source=MANUAL, envelope=3, expect=(17, 74)),
+    Row("manual-near-dog", source=MANUAL, envelope=2, expect=(12, 49)),
     Row("manual-zero-envelope", source=MANUAL, envelope=4, expect=(0, 0)),
     Row("lease-envelope-above-the-configuration", lease={"envelope": (1, (5.0, 9.0, 5.0, 9.0, 9.0))},
         command={"envelope": (1, (5.0, 9.0, 5.0, 9.0, 9.0))}, v=1.0, w=4.0, expect=(18, 77)),
@@ -371,9 +374,9 @@ def test_limits_that_change_under_motion(motor):
                command={"envelope": (1, (0.05, 0.8, 0.25, 0.5, 1.5))})
     m.drive(fast)
     marks = []
-    for row, expect in ((near, 31), (fast, 62), (slow, 15), (fast, 62)):
+    for row, expect in ((near, 30), (fast, 61), (slow, 15), (fast, 61)):
         lease_only = Row(row.name + "-lease-only", v=0.20, w=0.0, envelope=row.envelope, lease=row.lease, send_command=False)
-        previous = marks[-1][3] if marks else 62
+        previous = marks[-1][3] if marks else 61
         t = st.set(lease_only)
         time.sleep(0.15)
         t2 = st.set(row)
@@ -683,7 +686,11 @@ def test_a_reset_of_the_device_stops_all_motor_commands(motor, name, silent_ms, 
     m.station.hold(STANDBY, 0.3)
     m.station.hold(STRAIGHT, 1.5)
     s = m.status[-1][1]
-    assert s.driver_state == want and s.resets_detected == 1 and s.odometry_discontinuity and not s.measured_valid
+    assert s.driver_state == want and s.resets_detected == 1 and s.odometry_discontinuity
+    # The wheels are still measured (uncommanded motion, cessation: INC-4); no sample spans the reset.
+    # After lost replies the order of the counts stays in doubt: then the measurement is reported unavailable.
+    assert s.measured_valid is (silent_ms < 20)
+    assert max(abs(x) for _, b in m.status if b.measured_valid for x in b.measured_cpf) < 70
     assert any("FLT-BASE-RESTART" in r for r in s.reasons)
     trace = m.finish()
     reset = events(m.sim, "RESET")[-1][0]
@@ -773,18 +780,20 @@ def test_reversed_simulated_feedback_is_visible_and_not_repaired(motor, evidence
     evidence.set(samples_showing_wrong_direction=len(wrong), samples_rejected_or_faulted=len(faulted))
 
 
-def test_stalled_wheels_raise_the_no_motion_indication(motor):
-    """`OK` without encoder movement: acknowledged, not moving, and said so within 1.0 s plus one cycle."""
+def test_stalled_wheels_raise_the_no_motion_fault(motor):
+    """`OK` without encoder movement: acknowledged, not moving, said so within 1.0 s plus one cycle, and inhibited (INC-4)."""
     m = motor(config={"wheel": {"breakaway_pwm": 255}})
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
     t0 = m.drive(STRAIGHT, seconds=1.6)
-    s = m.status[-1][1]
-    assert s.command_sent and s.command_acknowledged and s.no_motion_suspected
-    assert list(s.measured_wheel_speed) == [0.0, 0.0] and s.tracking_error[0] == pytest.approx(0.1, abs=0.01)
-    first = next(t for t, x in m.status if x.no_motion_suspected)
+    k = next(i for i, (_, x) in enumerate(m.status) if x.no_motion_events)
+    first, before, s = m.status[k][0], m.status[k - 1][1], m.status[-1][1]
+    assert before.command_sent and before.command_acknowledged and list(before.target_cpf) == [31, 31]
+    assert list(before.measured_wheel_speed) == [0.0, 0.0] and before.tracking_error[0] == pytest.approx(0.1, abs=0.01)
     assert 1.0 <= first - t0 <= 1.0 + 0.2 + CYCLE + LATENCY                  # the ramp to the threshold takes 0.1 s
-    m.finish()
+    assert s.driver_state == BaseStatus.STATE_INHIBITED                      # the running grant does not resume
+    trace = m.finish()
+    assert set(targets(trace, first)) <= {(0, 0)}
 
 
 # --------------------------------------------------------------------- configuration and isolation
