@@ -1,7 +1,8 @@
 """motion_arbiter (SW §23.3): the only publisher of IF-ROS-03 /motion/cmd_authorized. Decisions: arbiter_core.
 
 Its two command inputs are not given to the executor: they are taken once per output cycle together with the time DDS
-recorded at publication, so a sample that waited in the queue is as old as it is. Leases are timed at receipt, as in the
+recorded at publication, so a sample that waited in the queue is as old as it is. An operator's input counts from its own earlier
+stamp, which IF-ROS-03 passes on as `input_stamp`. Leases are timed at receipt, as in the
 motor driver (SW §23.8; the absolute expiry DFR-01 is deferred).
 """
 
@@ -26,6 +27,16 @@ from .node_common import PARAMETERS, envelope_message, parameters, run, snapshot
 
 COMMAND, LEASE = "/motion/cmd_authorized", "/safety/motion_authorization"
 MANUAL, NAVIGATION, CONTEXT = "/motion/cmd_manual", "/motion/cmd_nav", "/motion/nav_command_context"
+
+
+def clocks() -> tuple[float, int]:
+    """(monotonic [s], system time [ns]) of one instant. Read again when the process was interrupted in between, which would
+    look like a step of the system clock."""
+    for _ in range(5):
+        before, wall, after = time.monotonic(), time.time_ns(), time.monotonic()
+        if after - before < 2e-4:
+            break
+    return after, wall
 
 
 class Polled(CallbackGroup):
@@ -70,18 +81,18 @@ class MotionArbiter(Node):
 
     # -------------------------------------------------------------------------------- inputs
     def _lease(self, m: MotionAuthorization) -> None:
-        if self.core is not None and self.core.on_lease(lease_of(m), time.monotonic(), time.time_ns()):
+        if self.core is not None and self.core.on_lease(lease_of(m), *clocks()):
             self._cycle()
 
     def _navigation_context(self, m: NavigationCommandContext) -> None:
-        if self.core is not None:
-            self.core.on_context(m, time.monotonic())
+        if self.core is not None and self.core.on_context(m, time.monotonic()):
+            self._cycle()
 
     def _manual(self, m: ManualCommand, published_ns: int) -> None:
-        self.core.on_manual(m, published_ns, time.monotonic(), time.time_ns())
+        self.core.on_manual(m, published_ns, *clocks())
 
     def _navigation(self, m: Twist, published_ns: int) -> None:
-        self.core.on_navigation(m.linear.x, m.angular.z, published_ns, time.monotonic(), time.time_ns())
+        self.core.on_navigation(m.linear.x, m.angular.z, published_ns, *clocks())
 
     def _take(self) -> None:
         for sub, kind, use in self.inputs:
@@ -99,7 +110,7 @@ class MotionArbiter(Node):
             self._publish(Output(reason=self.reason))
             return
         self._take()
-        self._publish(self.core.cycle(time.monotonic(), time.time_ns()))
+        self._publish(self.core.cycle(*clocks()))
 
     def _publish(self, o: Output) -> None:
         m = MotionCommand()
@@ -112,7 +123,7 @@ class MotionArbiter(Node):
         m.envelope_applied, m.scaled = envelope_message(o.envelope), o.scaled
         m.input_present, m.input_age = o.input is not None, o.input_age
         if o.input is not None:
-            m.input_stamp = Time(nanoseconds=o.input.published_ns).to_msg()
+            m.input_stamp = Time(nanoseconds=o.input.origin_ns).to_msg()
         self.publisher.publish(m)
         fault = self.core is None
         self.node_status.update(NodeStatus.STATE_FAULT if fault else NodeStatus.STATE_READY, [o.reason] if o.reason else [])

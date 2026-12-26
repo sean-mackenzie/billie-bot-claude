@@ -12,20 +12,29 @@ arbiter relies on nothing the driver or the supervisor does with it.
 
 What an input belongs to (OD-INC4-01). No velocity is invented: without an eligible input the output is zero.
   manual       the ManualCommand names the session, epoch and authorization interval it was formed under; all three must be
-               those of the lease in force.
+               those of the lease in force. Its stamp is the instant the operator's input reached the gateway, which runs on this
+               host (SW §11.2): the input is as old as that, however late or often it is published.
   navigation   /motion/cmd_nav is the standard unstamped Twist. What is known of a sample is its publication time, which
                DDS carries (source timestamp, this host's system clock). It is used only when published
                  after this process received the first lease of the interval in force (`_boundary`), and
                  at or after `output_valid_from` of a current NavigationCommandContext that names the lease's mission, epoch
                  and interval: only the producer can know when its pipeline stopped working on older intent.
                Emptying a queue would not show this: a sample published during a hold can still arrive after its release.
-Input age counts from publication, and further on the monotonic clock. When the system clock is set back, samples look
-older than the boundary and are refused until it catches up; a time in the future is refused.
+A held navigation command stays usable only while the context that vouched for it does: the same producing process, still bound to
+this interval, with a boundary not later than the command. That is checked when a context arrives, so that a withdrawal between two
+cycles counts, and again at output. A replaced process is not accepted again; if it goes on speaking, two pipelines may be
+publishing Twists that name no author, and none is used for the life of a context.
+
+Input age counts from its origin (operator input; Twist: publication) and further on the monotonic clock. Both system times that are
+compared come from this host. When its clock is stepped, everything held is dropped; set back, samples look older than the
+boundary and are refused until it catches up. A time that cannot be right (none, in the future, an input stamped after its own
+publication) also ends the held command: the producer's clock is then not known.
 """
 
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -36,6 +45,11 @@ from billiebot_base.driver_config import clamp
 
 NO_ENVELOPE = Envelope(ENV_NONE, 0.0, 0.0, 0.0, 0.0, 0.0)
 FUTURE_NS = 1_000_000                                # tolerated: two reads of one clock
+STEP_NS, SLEW = 2_000_000, 1e-3                      # a larger change of system time against monotonic time is a step
+
+
+def nanoseconds(stamp: Any) -> int:
+    return stamp.sec * 1_000_000_000 + stamp.nanosec
 
 
 @dataclass(frozen=True)
@@ -52,8 +66,9 @@ class ArbiterConfiguration:
 class Input:
     v: float
     w: float
-    published_ns: int                                # system clock
+    origin_ns: int                                   # system clock: operator input at the gateway; Twist: publication
     received: float                                  # monotonic, minus the age known at receipt
+    producer: str = ""                               # process instance of the navigation context that vouched for it
 
 
 @dataclass(frozen=True)
@@ -78,7 +93,10 @@ class Arbiter:
         self._input: Input | None = None
         self._context: tuple[Any, float] | None = None
         self._context_stamp: tuple[str, int] | None = None
-        self._manual_stamp = 0
+        self._replaced: deque[str] = deque(maxlen=16)        # producer instances that another one has followed
+        self._disputed = -math.inf                           # until then two producers are known to speak
+        self._newest = 0                                     # origin of the latest input taken
+        self._offset: tuple[int, float] | None = None        # (system minus monotonic time [ns], when)
         self._last, self._last_t = (0.0, 0.0), 0.0         # command and instant of the last cycle
         self.refused: dict[str, int] = {}
 
@@ -92,43 +110,52 @@ class Arbiter:
 
     def _follow(self, t: float, wall_ns: int) -> Lease | None:
         """Keeps the interval of the lease in force; everything held belongs to the interval it arrived in."""
+        self._check_clock(t, wall_ns)
         lease, _, interruptions, _ = self.gate.held(t)
-        self._clock = max(self._clock, wall_ns)
         interval = None if lease is None else (lease.epoch, lease.interruption, lease.context(), lease.envelope.envelope_id == ENV_ZERO,
                                                interruptions)
         if interval != self._interval:
             self._interval, self._boundary, self._input, self._last = interval, self._clock, None, (0.0, 0.0)
         return lease
 
+    def _check_clock(self, t: float, wall_ns: int) -> None:
+        self._clock = max(self._clock, wall_ns)
+        offset = wall_ns - round(t * 1e9)
+        if self._offset is not None and abs(offset - self._offset[0]) > STEP_NS + SLEW * 1e9 * abs(t - self._offset[1]):
+            self._refuse("the system clock was stepped")
+            self._boundary, self._input, self._context, self._context_stamp = self._clock, None, None, None
+        self._offset = offset, t
+
+    def _wall(self, t: float) -> int | None:
+        return None if self._offset is None else round(t * 1e9) + self._offset[0]
+
     def _refuse(self, why: str) -> None:
         self.refused[why] = self.refused.get(why, 0) + 1
 
-    def _take(self, v: float, w: float, published_ns: int, t: float, wall_ns: int) -> bool:
-        age = (wall_ns - published_ns) * 1e-9
+    def _take(self, v: float, w: float, origin_ns: int, published_ns: int, t: float, wall_ns: int, producer: str = "") -> None:
+        age = max((wall_ns - origin_ns) * 1e-9, 0.0)
         if not (math.isfinite(v) and math.isfinite(w)):
             self._refuse("not finite")
-        elif published_ns > max(wall_ns, 0) + FUTURE_NS:
-            self._refuse("published in the future")
-        elif published_ns <= self._boundary:
-            self._refuse("published before the interval in force")
-        elif self._input is not None and published_ns <= self._input.published_ns:
+        elif origin_ns <= 0 or max(origin_ns, published_ns) > wall_ns + FUTURE_NS or origin_ns > published_ns + FUTURE_NS:
+            self._refuse("no usable time")
+            self._input = None
+        elif origin_ns <= self._boundary:
+            self._refuse("from before the interval in force")
+        elif origin_ns <= self._newest:
             self._refuse("not newer than the last one")
+        elif age >= self.cfg.freshness - 1e-9:
+            self._refuse("too old")
         else:
-            self._input = Input(v, w, published_ns, t - max(age, 0.0))
-            return True
-        return False
+            self._input, self._newest = Input(v, w, origin_ns, t - age, producer), origin_ns
 
     def on_manual(self, m: Any, published_ns: int, t: float, wall_ns: int) -> None:
         lease = self._follow(t, wall_ns)
-        stamp = m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec
         if lease is None or lease.source != SOURCE_MANUAL:
             self._refuse("manual not selected")
         elif (m.session_id, m.lease_epoch, m.interruption) != (lease.session_id, lease.epoch, lease.interruption):
             self._refuse("another session or interval")
-        elif stamp <= self._manual_stamp and self._input is not None:
-            self._refuse("operator input not newer than the last one")
-        elif self._take(m.linear_velocity, m.angular_velocity, published_ns, t, wall_ns):
-            self._manual_stamp = stamp
+        else:
+            self._take(m.linear_velocity, m.angular_velocity, nanoseconds(m.header.stamp), published_ns, t, wall_ns)
 
     def on_navigation(self, v: float, w: float, published_ns: int, t: float, wall_ns: int) -> None:
         lease = self._follow(t, wall_ns)
@@ -139,21 +166,54 @@ class Arbiter:
         elif published_ns < self._valid_from():
             self._refuse("published before the pipeline worked for this interval")
         else:
-            self._take(v, w, published_ns, t, wall_ns)
+            self._take(v, w, published_ns, published_ns, t, wall_ns, self._context[0].instance_id)
 
-    def on_context(self, m: Any, t: float) -> None:
-        stamp = m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec
-        if self._context_stamp is None or self._context_stamp[0] != m.instance_id or stamp > self._context_stamp[1]:
+    def on_context(self, m: Any, t: float) -> bool:
+        """Returns whether it ended the command in use, so that the zero must not wait for the next cycle."""
+        stamp, wall = nanoseconds(m.header.stamp), self._wall(t)
+        instance, last = self._context_stamp or (m.instance_id, -1)
+        if m.instance_id in self._replaced:
+            if stamp > last:                                 # not a late message of a process that has ended
+                self._refuse("a replaced navigation producer still speaks")
+                self._disputed = t + self.cfg.context_age
+        elif stamp <= last:                                  # repeated, reordered, or retained from an earlier process
+            return False
+        elif wall is not None and stamp > wall + FUTURE_NS:
+            self._context = None
+        else:
+            if instance != m.instance_id:
+                self._replaced.append(instance)
             self._context, self._context_stamp = (m, t), (m.instance_id, stamp)
+        return self._revalidate(self.gate.held(t)[0], t)
+
+    def _revalidate(self, lease: Lease | None, t: float) -> bool:
+        """Drops the held navigation command when what vouched for it no longer does. A later context cannot bring it back."""
+        i = self._input
+        if i is None or lease is None or lease.source != SOURCE_NAVIGATION:
+            return False
+        why = self._context_problem(lease, t)
+        if not why and i.producer != self._context[0].instance_id:
+            why = "of another navigation producer"
+        if not why and i.origin_ns < self._valid_from():
+            why = "published before the pipeline worked for this interval"
+        if why:
+            self._input = None
+            self._refuse(why)
+        return bool(why)
 
     def _valid_from(self) -> int:
-        s = self._context[0].output_valid_from
-        return s.sec * 1_000_000_000 + s.nanosec
+        return nanoseconds(self._context[0].output_valid_from)
 
     def _context_problem(self, lease: Lease, t: float) -> str:
-        if self._context is None or t - self._context[1] > self.cfg.context_age:
+        if t < self._disputed:
+            return "two navigation producers"
+        if self._context is None:
             return "no current navigation context"
-        m = self._context[0]
+        m, received = self._context
+        wall = self._wall(t)                                 # the topic retains: a first message may be of any age
+        age = t - received if wall is None else max(t - received, (wall - nanoseconds(m.header.stamp)) * 1e-9)
+        if age > self.cfg.context_age:
+            return "no current navigation context"
         if not m.output_bound or self._valid_from() <= 0:
             return "navigation output not bound to an interval"
         if m.host != self.cfg.host or not m.host:
@@ -170,9 +230,7 @@ class Arbiter:
             return Output(reason=self.gate.held(t)[3])
         own = self.cfg.envelopes.get(lease.envelope.envelope_id)
         envelope = clamp(lease.envelope, own) if own is not None else Envelope(ENV_ZERO, 0.0, 0.0, 0.0, 0.0, 0.0)
-        if lease.source == SOURCE_NAVIGATION and self._input is not None and (why := self._context_problem(lease, t)):
-            self._input = None                       # the context was withdrawn: what it vouched for goes with it
-            self._refuse(why)
+        self._revalidate(lease, t)
         i = self._input
         if i is None or t - i.received >= self.cfg.freshness - 1e-9:
             self._input = self._input if i is None else None
