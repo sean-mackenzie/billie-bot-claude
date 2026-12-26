@@ -39,15 +39,18 @@ The harness (`billiebot_tests.e2_harness`) provides:
   resolver inputs (calibration, firmware record, qualification record, safety timing and envelopes) for the
   positive cases. They carry the direction evidence the driver needs and authorize no operational mode;
 - `drivers.HostFaults` with `e2/host_faults/sitecustomize.py`: a write that the host accepts only in part, and an executor
-  that starts no callback while other threads run. Neither can be produced by a PTY or the simulators. They are
+  that starts no callback while other threads run, and a `BaseStatus` that reaches nobody. None can be produced by a PTY or the simulators. They are
   imposed on an installed driver from outside, through its environment; no production file has a hook for them;
 - `chain`: the complete installed chain (two `host_monitor`, `safety_supervisor`, `motion_arbiter`, both drivers) between
   synthetic upstream producers and the two simulators. Every non-zero `m` must lie in a window in which the test permitted
-  motion and be covered by a lease and a command, and after a protection began no target may exceed its limit;
+  motion and be covered by a lease and a command, and after a protection began no target may exceed its limit. Every start on the wire must
+  follow an acknowledged `m 0 0` of its own (`drivers.check_restarts`);
 - `timing`: the separate instants of a stop (lease, arbiter, wire, `OK`, auto-stop, first and second stationary sample of the
   simulator's encoder replies, the supervisor's own confirmation or that it is unavailable) and of a motion fault (onset, first
   interval, complete evidence, detection, inhibition, zero, latch), each with clock and observer (`timing.json`). `criterion …` properties
-  give the literal comparison with SW §32.4 first; an allowance is shown apart and changes no result. AN-08 values are estimates;
+  give the literal comparison with SW §32.4 first, on unrounded values; an allowance, or that a bound lies within the uncertainty
+  (INCONCLUSIVE), is shown apart and changes no result. Detection and inhibition are the instants the driver logged, not the stamp of its
+  status, which is an encoder time. AN-08 values are estimates;
 - `e2/synthetic_eligibility/sitecustomize.py`: the only way a mode becomes eligible in E2. It replaces the function
   `billiebot_safety.eligibility.evaluate` in the supervisor and arbiter processes of a test, from outside, through their environment. It
   is not installed, refuses to work outside the non-physical contract or for `PHYSICAL`, and asserts that the production function refused

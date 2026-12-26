@@ -102,10 +102,26 @@ sign, and is not detected as opposite. Nine cycles of 1/30 s are 0.300 s, so jit
 
 Every accepted measurement has its own stamp in `BaseStatus`, also after a fault; a status that repeats a measurement repeats its stamp.
 
-After the wheels were turned while RevB was stopped, its first PID frame takes all those counts as speed: reverse, then far above
-the target (`billiebot_sim/test/test_motor_nano_restart.py`); to a small extent also after normal coasting. A zero target immediately
-before prevents it; the driver does not guarantee one (SW §13.4). `FLT-BASE-TRACK` limits the time. Wheels are still measured after a driver fault while the encoder replies
-can be attributed. No feedback means *unavailable*, never zero speed.
+Wheels are still measured after a driver fault while the encoder replies can be attributed. No feedback means *unavailable*, never
+zero speed.
+
+**When the driver decided.** The stamp of `BaseStatus` is the time of an encoder sample. The instants of a detection, of the inhibition,
+of a written zero and of a restart zero are in the node's log, one JSON line each with its monotonic clock. `status_sequence` is the
+number of the driver's cycle: a missing number is a report that nobody received.
+
+**Restart (OD-INC4B-01).** RevB updates the encoder reference of its PID only while a non-zero target is in force. After a stop the first
+frame of a new target takes every count since the last reset for speed: reverse, then far above the target, already after normal
+coasting (`billiebot_sim/test/test_motor_nano_restart.py`). `m 0 0` sets the reference. The driver therefore sends one immediately before the
+first non-zero target after a start, a stop, a hold, a target that rounds to zero, a failed or doubtful transaction, or 0.25 s without
+an acknowledged `m`; also when a zero was sent on stopping, because the wheels may have turned since. One wheel at zero while the other
+moves is no stop and gets no reset.
+
+- The target follows only after the `OK` that this zero alone can have caused, and at most 33 ms (one PID frame) after the driver
+  began to write the zero. The first frame then holds what the wheels turn now, not what they turned since the stop.
+- The zero authorizes nothing. Lease, command, limits and faults are judged again after it and the target is computed anew.
+  If anything ended or is in doubt, no target follows; the driver is `INHIBITED` and begins again with a zero.
+- Cost: one more transaction in the cycle of a start, none in continuous motion.
+- Not covered: a process that the system suspends between the last check and the write. How the installed motors respond is not known.
 
 ## Values
 

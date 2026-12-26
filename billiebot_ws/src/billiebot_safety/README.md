@@ -52,7 +52,10 @@ That does not show what a navigation pipeline computed it *from*. Its producer m
 mission, epoch and interval its output belongs to, and the time from which that holds. **Nothing in the repository publishes it
 yet** (INC-11, INC-12), so navigation commands are refused until something does. A held `Twist` belongs to the process instance and the
 boundary it was taken under. When the context names another instance, or a boundary after that `Twist`, the arbiter drops it in the same
-callback; only a new one moves again. A replaced instance does not come back.
+callback; only a new one moves again. A replaced instance does not come back. A context without a usable `instance_id` (one printable
+word) vouches for nothing: it ends the one in use and is otherwise forgotten, so the next proper context is accepted. After every such end or
+change only a `Twist` published later counts. The arbiter's reader queues ten contexts, so that one that is followed directly by the next is not
+overwritten unseen; the topic's offered QoS is unchanged. More than ten during one hold-up of the process can still hide one.
 
 **Age of an input.** A manual input is as old as its header stamp, the receipt of the operator's input at the gateway; publishing it
 again or late makes it no younger, and that stamp is what `MotionCommand.input_stamp` carries. A `Twist` is as old as its publication.
@@ -68,7 +71,9 @@ cleared by the operator's session, after its cause is gone, and clearing leads t
 condition withdraws authority without a latch and without grace. Nothing resumes by itself.
 
 **Session (C1).** Every operator callback first applies the time limits to the state as it is. A session whose heartbeat has expired while
-motion was authorized is therefore a latched `FLT-SUP-LOSS` before another session can open; the new one inherits nothing.
+motion was authorized is therefore a latched `FLT-SUP-LOSS` before another session can open; the new one inherits nothing. The limit is
+judged at the present time. A message that may have waited in a queue is dated back to when the wait can have begun, which ages that
+message and never moves the present: a heartbeat that waited past the limit does not save its session. An age of exactly 2.0 s is valid.
 
 After a crash DDS keeps the dead process's endpoint for up to 10 s. Until then receivers count two publishers and
 `FLT-ARB-PUBLISHER` cannot be cleared.
@@ -81,14 +86,16 @@ Every valid position protects at once, also the first after an interruption, whi
 clearance. A position stays current for 1.0 s; the nearest current one of the two views (relative, map) counts, so for that time a
 message without a position does not make room for a confirmation.
 
-**Confirmed stop.** Two consecutive encoder measurements of one driver process, both taken after the revocation, valid, at most 0.5 s old
-and below 1 count/frame. A measurement is identified by the driver's instance and the stamp of its status, not by the
-status sequence or its arrival. A gap, a restart, a reset or a rejected sample separates measurements. Without current ones the result
-is *unavailable*; without a confirmation after 3 s, continued motion latches.
+**Confirmed stop.** Two consecutive encoder measurements of one driver process, both taken after the revocation, valid, below 1
+count/frame, and both at most 0.5 s old when the stop is confirmed. A measurement is identified by the driver's instance and the stamp of its
+status. The status sequence identifies none; it shows whether a status is missing, and a missing one may have been the one that
+reported motion. A missing or late status, a gap, a restart, a reset or a rejected sample therefore separates measurements, and two new
+ones are needed. A status that arrives and says that its encoder poll failed does not: the next measurement covers that time as
+well. Without current measurements the result is *unavailable*; without a confirmation after 3 s, continued motion latches.
 
 ## What is not claimed
 
-- One count per frame (about 3 mm/s) is below the limit and counts as standing.
+- Less than one count per frame (about 3 mm/s) counts as standing.
 - A software stop is a zero command. It does not remove motor power, motor power is not sensed, and an `OK` acknowledges parsing only.
   `StopEvidence` keeps revocation, zero issued, zero acknowledged, navigation cancellation (unknown until INC-12) and measured
   cessation apart. Measured cessation is the encoders' statement.
