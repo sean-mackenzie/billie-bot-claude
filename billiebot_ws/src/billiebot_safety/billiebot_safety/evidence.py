@@ -1,0 +1,75 @@
+"""Watchdogs on received evidence (V2-SAF-015). All times are this host's monotonic clock.
+
+A sample refreshes a watchdog only when its key (sequence, or stamp) is greater than the last one: a repeated, reordered
+or latched old message refreshes nothing. After expiry the next sample only sets a new reference and the one after it
+refreshes, so that a producer whose clock was set back can recover, and one frozen message cannot. On a transient-local
+topic (`retained`) the first sample may have been published long ago and is also only a reference.
+
+`latency` is what is known of the age at receipt (same-host stamp, or an age the producer states): it counts from
+the start. An age of exactly the limit is still valid, as in the "max age" column of SW §23.4.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+EPS = 1e-9
+
+
+class Watch:
+    def __init__(self, limit: float, retained: bool = False):
+        self.limit, self.retained = limit, retained
+        self.value: Any = None                       # latest sample that refreshed the watchdog
+        self._key: Any = None
+        self._instance: Any = None
+        self._acquired = -math.inf
+        self._reference = False                      # the latest key is a reference that did not refresh
+
+    def offer(self, value: Any, key: Any, t: float, latency: float = 0.0, instance: Any = None) -> bool:
+        """Returns whether the sample is new evidence."""
+        if not (math.isfinite(latency) and latency >= 0.0):
+            return False
+        first = self._key is None or instance != self._instance
+        after_expiry = not first and not self._reference and not self.fresh(t)
+        if not first and key == self._key or not (first or after_expiry or key > self._key):
+            return False
+        self._key, self._instance = key, instance
+        self._reference = after_expiry or (first and self.retained)
+        if self._reference:
+            return False
+        self.value, self._acquired = value, t - latency
+        return True
+
+    def age(self, t: float) -> float:
+        """math.inf before the first sample."""
+        return t - self._acquired
+
+    def fresh(self, t: float) -> bool:
+        return self.age(t) <= self.limit + EPS
+
+    def current(self, t: float) -> Any:
+        return self.value if self.fresh(t) else None
+
+
+class ReceiptClock:
+    """Receipt times when the process itself was held up.
+
+    `tick` is called periodically. When it finds a gap, what arrives until the next regular tick may have been waiting
+    in a queue since the gap began and is dated to that instant: a backlog is never taken for current evidence."""
+
+    def __init__(self, t: float, period: float, tolerance: float = 0.1):
+        self.period, self.tolerance = period, tolerance
+        self._tick, self._floor = t, None
+
+    def tick(self, t: float) -> bool:
+        """Returns whether a gap was found."""
+        gap = t - self._tick > self.period + self.tolerance
+        self._floor = self._tick if gap else None
+        self._tick = t
+        return gap
+
+    def receipt(self, t: float) -> float:
+        if t - self._tick > self.period + self.tolerance:
+            return self._tick
+        return t if self._floor is None else self._floor
