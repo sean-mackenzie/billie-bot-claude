@@ -29,6 +29,7 @@ from sensor_msgs.msg import JointState
 from billiebot_common.qos import Q_LATCHED, Q_STATE
 from billiebot_interfaces.msg import BaseStatus, DataSource, NodeStatus
 from billiebot_sim.isolation import open_validated
+from billiebot_tests.e2_harness import odometry
 from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, HostFaults, Row, Station, check_restarts, events, overlapping,
                                                 qualified_inputs, replies, repository_inputs, start_driver, unauthorized, wire,
                                                 wrong_baud)
@@ -758,13 +759,21 @@ def test_counter_wrap_torn_reads_and_odometry(motor, evidence):
     assert joints[-1].name == ["left_wheel_joint", "right_wheel_joint"]
     # The jump of 400 makes the simulated firmware loop brake the right wheel, so the path curves a little.
     assert sum(joints[-1].position) / 2 * 0.034 == pytest.approx(odom[-1].pose.pose.position.x, rel=0.05)
-    # AN-05 at the last sample, from the published values: v and w variances for these wheel speeds.
-    vl, vr = (w * 0.034 for w in joints[-1].velocity)
-    dt = CYCLE
-    q = (2 * math.pi * 0.034 / 2000) ** 2 / 6
-    sum_var = sum(0.05 ** 2 * abs(v) * dt + q for v in (vl, vr))
-    v = (vl + vr) / 2
-    assert odom[-1].twist.covariance[0] == pytest.approx(sum_var / (4 * dt ** 2) + (v * 0.020 / math.sqrt(12) / dt) ** 2, rel=0.35)
+    # AN-05 for every interval the driver integrated, from the stamps of its two samples and the counts between them (INC4B2-F05).
+    ns = lambda h: h.stamp.sec * 10**9 + h.stamp.nanosec                                      # noqa: E731
+    used, left = odometry.intervals([odometry.Pose(ns(o.header), tuple(j.position)) for o, j in zip(odom, joints)],
+                                    [odometry.Status(ns(s.header), s.status_sequence, s.measured_valid, s.rejected_samples, s.resets_detected, s.instance_id) for s in st])
+    wrong = [(i, odom[i.index].twist.covariance[0], odometry.variances(i.counts, i.dt)) for i in used
+             if not (odometry.within(odom[i.index].twist.covariance[0], i.counts, i.dt)
+                     and odometry.within(odom[i.index].twist.covariance[35], i.counts, i.dt, 1))]
+    assert not wrong, f"{len(wrong)} of {len(used)}: {wrong[:3]}"
+    assert len(used) >= 60 and len(used) + len(left) == len(odom) - 1
+    # What was left out has its reason in the injected faults; nothing else may be left out.
+    assert left and all("rejected" in why for _, why in left) and len(left) <= 2, left
+    evidence.set(integrated_intervals=len(used), interval_min_max_ms=json.dumps([round(f(i.dt for i in used) * 1e3, 3) for f in (min, max)]),
+                 intervals_left_out=json.dumps(left), missed_polls=sum(i.missed for i in used), last_interval=json.dumps(
+                     {"dt_ms": round(used[-1].dt * 1e3, 3), "counts": used[-1].counts, "published": odom[used[-1].index].twist.covariance[0],
+                      "expected": odometry.variances(used[-1].counts, used[-1].dt)[0]}))
     rejected = max(s.rejected_samples for s in st)
     evidence.set(rejected_samples=rejected, torn_reads=len(events(m.sim, "TORN_READ")))
     assert rejected == 2 and st[-1].odometry_discontinuity and st[-1].driver_state == BaseStatus.STATE_ACTIVE
