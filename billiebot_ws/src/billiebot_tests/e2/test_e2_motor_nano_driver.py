@@ -437,7 +437,7 @@ def test_authority_expiring_during_a_serial_transaction(motor, evidence, validit
     m.until(BaseStatus.STATE_INHIBITED)
     vary, m.station.period = random.Random(4), 0.036                         # a lease goes with every third command
     t = m.station.set(Row("short-leases", lease={"validity": validity}))
-    while time.time() < t + 6.0:
+    while time.time() < t + 15.0:                                            # 6 s gave as few as 19 targets in the 60 ms case; 20 are needed
         time.sleep(3 * m.station.period)
         m.station.period = vary.uniform(0.036, 0.047)
     end = time.time()
