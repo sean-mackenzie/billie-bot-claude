@@ -63,6 +63,9 @@ CONTRADICTIONS = {
     "invalid, the age is negative": (0.050, False, (NAN, NAN), dict(age=-0.01)),
     "invalid, the age has not grown": (0.050, False, (NAN, NAN), dict(age=0.005)),
     "invalid, the age is smaller": (0.050, False, (NAN, NAN), dict(age=0.001)),
+    "invalid, older than its stamp": (0.050, False, (NAN, NAN), dict(age=0.120)),
+    "invalid, older than its stamp and than the limit": (0.050, False, (NAN, NAN), dict(age=0.600)),
+    "invalid, the age is infinite": (0.050, False, (NAN, NAN), dict(age=math.inf)),
     "valid, the age is not a number": (0.083, True, STILL, dict(age=NAN)),
     "valid, much older than its stamp": (0.083, True, STILL, dict(age=0.120)),
 }
@@ -98,6 +101,28 @@ def test_a_missed_poll_is_the_exception(w, polls):
     assert sample(w, t0, 0.050 + (polls + 1) / 30) == core.CESS_CONFIRMED
 
 
+@pytest.mark.parametrize("age, joins", [(0.006, True), (0.030, True), (0.038, True), (0.0475, True), (0.0485, False), (0.060, False)])
+def test_the_age_of_a_missed_poll_fits_its_stamp(w, age, joins):
+    """INC4B3-F02. The stamp is 38 ms old at the receipt. The driver may state less, because the message was under way, and at most the
+    sampling error of 10 ms more."""
+    t0 = stopped(w)
+    sample(w, t0, 0.050)
+    raw(w, t0, 0.050, 0.088, False, (NAN, NAN), age=age)
+    assert (sample(w, t0, 0.116) == core.CESS_CONFIRMED) == joins
+    assert sample(w, t0, 0.149) == core.CESS_CONFIRMED
+
+
+@pytest.mark.parametrize("ages, joins", [((0.038, 0.071), True), ((0.120, 0.121), False), ((0.038, 0.120), False)])
+def test_every_missed_poll_has_to_fit(w, ages, joins):
+    """The second age of the middle case is contradictory as well; in the last case only the second one is."""
+    t0 = stopped(w)
+    sample(w, t0, 0.050)
+    for received, age in zip((0.088, 0.121), ages):
+        raw(w, t0, 0.050, received, False, (NAN, NAN), age=age)
+    assert (sample(w, t0, 0.149) == core.CESS_CONFIRMED) == joins
+    assert sample(w, t0, 0.182) == core.CESS_CONFIRMED
+
+
 def test_missed_polls_over_more_than_the_driver_measures_across_end_the_pair(w):
     t0 = stopped(w)
     sample(w, t0, 0.050)
@@ -117,12 +142,14 @@ def test_a_missed_poll_beside_a_contradiction_excuses_nothing(w, order):
     assert sample(w, t0, 0.183) == core.CESS_CONFIRMED
 
 
-def test_unknown_motion_is_not_reported_as_standing_or_as_turning(w):
+@pytest.mark.parametrize("how", [(0.083, True, (NAN, 0.0), {}), (0.050, False, (NAN, NAN), {"age": 0.120})], ids=["not a number", "impossible age"])
+def test_unknown_motion_is_not_reported_as_standing_or_as_turning(w, how):
     """After the contradiction nothing is known; a valid zero is known. The two are told apart in the status."""
     t0 = stopped(w)
     sample(w, t0, 0.050)
     assert w.s.wheels.moving is False
-    raw(w, t0, 0.083, 0.088, True, (NAN, 0.0))
+    taken, valid, cpf, more = how
+    raw(w, t0, taken, 0.088, valid, cpf, **more)
     assert w.s.wheels.moving is None and w.s.wheels_stand(w.t) is None and w.s.stop.cessation == core.CESS_UNAVAILABLE
     sample(w, t0, 0.116)
     assert w.s.wheels.moving is False and w.s.stop.cessation == core.CESS_PENDING

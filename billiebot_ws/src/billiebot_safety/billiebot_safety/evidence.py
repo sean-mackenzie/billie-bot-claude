@@ -76,11 +76,13 @@ class Wheels:
     A status that brings no new measurement has to be explained, or the pair ends with it (INC4B2-F03):
       * a missed poll hides nothing, because the driver measures across it and its next sample counts everything since the last
         one. It is recognized by all that the driver says of one: not valid, no wheel value, the stamp and the counts of
-        resets and rejections of the last sample, and an age that has grown since the last status;
+        resets and rejections of the last sample, and an age that has grown since the last status and that this stamp can have;
       * a claimed measurement that is not finite or shows motion under a stamp that does not advance, and an invalid status
         with anything else than the above, contradict themselves: what the wheels did is unknown (`moving` None);
       * standing wheels under a repeated or older stamp are no news of motion, but the driver never says so twice of one sample: the
         measurement before it stays known and is no longer the first of a pair.
+    The age a driver states and the age of its stamp here are of one sample (INC4B3-F02). The stated one may be smaller, by the transport of
+    the message, and not larger by more than SAMPLING_ERROR; that holds for a new measurement and for the last one after a missed poll.
     What BaseStatus cannot show is the interval a measurement covers. That it begins at the last accepted sample is the driver's
     contract (SW §13.9: a sample that is only a new reference is not reported as a measurement); a longer one than
     MAX_INTEGRATION_GAP_S is never joined."""
@@ -106,9 +108,10 @@ class Wheels:
         if not usable or not m.instance_id.strip():
             return False
         breaks, before, self._age = (m.resets_detected, m.rejected_samples), self._age, m.measurement_age
+        dated = latency >= -FUTURE and 0.0 <= m.measurement_age <= latency + SAMPLING_ERROR      # false for a NaN
         if not m.measured_valid:
             missed = (stamp_ns == self._stamp and breaks == self._breaks and all(map(math.isnan, m.measured_cpf))
-                      and before + EPS < m.measurement_age < math.inf)
+                      and dated and before + EPS < m.measurement_age)
             if not missed:
                 self._forget()
             return False
@@ -120,7 +123,7 @@ class Wheels:
         self._stamp = stamp_ns
         age = max(m.measurement_age + held, latency)
         broken, self._breaks = breaks != self._breaks, breaks
-        if not math.isfinite(age) or m.measurement_age < 0.0 or latency < -FUTURE or m.measurement_age > latency + SAMPLING_ERROR or age > self.limit + EPS or t - age <= self._at:
+        if not dated or age > self.limit + EPS or t - age <= self._at:
             self._forget()
             return False
         joined = self._first and self.moving is False and not moving and not broken and t - age - self._at <= MAX_INTEGRATION_GAP_S + EPS
