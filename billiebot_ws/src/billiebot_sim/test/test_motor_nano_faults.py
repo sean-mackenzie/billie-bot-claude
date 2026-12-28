@@ -75,6 +75,18 @@ def test_torn_read_downward_across_a_byte_boundary():
     assert cmd(d, "e\r") == b"0 255\r\n"
 
 
+def test_a_reset_can_wait_for_a_request_whose_reply_it_destroys():
+    d = booted_motor(faults=[{"fault": "reset", "trigger": {"at_command": 3}, "params": {"boot_silent_ms": 5, "request": "e"}}])
+    assert cmd(d, "e\r") == b"0 0\r\n" and cmd(d, "m 20 20\r") == b"OK\r\n"              # not triggered yet
+    assert cmd(d, "m 21 21\r") == b"OK\r\n" and d.resets == 1                             # triggered, another command
+    d.fw.enc = [1000, 1000]
+    out = cmd(d, "e\r")
+    assert 0 < len(out) < 11 and b"1000 1000\r\n".startswith(out) and d.resets == 2
+    assert cmd(d, "e\r").endswith(b"\r\n") and d.resets == 2 and d.fw.moving == 0         # once
+    executed = [e for e in d.log.of_kind("COMMAND") if e.detail["cmd"] == "e"][1]
+    assert 0 < d.log.of_kind("RESET")[-1].t_us - executed.t_us <= 1000
+
+
 def test_reset_during_operation_is_silent_then_back_in_reset_state():
     d = booted_motor(faults=[{"fault": "reset", "trigger": {"at_us": 400_000}, "params": {"boot_silent_ms": 1000}}])
     cmd(d, "m 30 30\r", 250)

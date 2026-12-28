@@ -113,9 +113,10 @@ class HostFaults:
         self.env = {"E2_HOST_FAULTS": str(self.control), "PYTHONPATH": f"{code}:{os.environ.get('PYTHONPATH', '')}"}
 
     def cut_next_target(self, k: int) -> None:
-        part = self.control / "order"
-        part.write_text(json.dumps({"bytes": k}))
-        part.rename(self.control / "short_write")
+        self._order("short_write", {"bytes": k})
+
+    def cut_next_zero(self, k: int) -> None:
+        self._order("zero_write", {"bytes": k})
 
     def stall(self) -> None:
         (self.control / "stall").touch()

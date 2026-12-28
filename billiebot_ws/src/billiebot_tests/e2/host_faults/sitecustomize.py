@@ -6,6 +6,7 @@ The faults stand in for what the kernel or the scheduler can do and a PTY or the
 
   short_write    JSON {"bytes": k}: the next complete non-zero `m` line written to a terminal is accepted only up to
                  k bytes; the rest of that line is refused with EAGAIN, as a full output queue does.
+  zero_write     JSON {"bytes": k}: the same for the next complete `m 0 0` line. Given while the wheels are driven, that is the next stop.
   stall          while the file exists the ROS executor starts no callback; every other thread runs on. The first callbacks
                  it starts afterwards are recorded in their order, by timer function or topic.
   lose_statuses  while the file exists every second BaseStatus is given to nobody, as when a reader's queue overflows.
@@ -44,13 +45,13 @@ def _install(control: Path) -> None:
         if refused and data == refused[0]:
             raise BlockingIOError(11, "refused by the E2 host fault")
         refused.clear()
-        order = control / "short_write"
-        if data.startswith(b"m ") and data.endswith(b"\r") and data != b"m 0 0\r" and order.exists():
+        order = control / ("zero_write" if data == b"m 0 0\r" else "short_write")
+        if data.startswith(b"m ") and data.endswith(b"\r") and order.exists():
             k = json.loads(order.read_text())["bytes"]
             order.unlink()
             sent = write(fd, data[:k]) if k else 0
             refused.append(data[sent:])
-            note(write=data[:sent].decode("ascii"), of=data.decode("ascii"), fault="short_write")
+            note(write=data[:sent].decode("ascii"), of=data.decode("ascii"), fault=order.name)
             if not sent:
                 raise BlockingIOError(11, "refused by the E2 host fault")
             return sent

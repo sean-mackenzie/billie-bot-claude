@@ -13,6 +13,7 @@ import pytest
 from billiebot_common.runtime_identity.collector import NON_PHYSICAL_ENV
 from billiebot_tests.e2_harness import environment
 from billiebot_tests.e2_harness.processes import ProcessGroup
+from billiebot_tests.e2_harness.resets import after_reset
 
 ROUTE_HEADER = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
 LO6 = "00000000000000000000000000000001 80 00000000000000000000000000000000 00 " \
@@ -120,3 +121,26 @@ def test_the_authority_oracle_ends_a_command_with_a_hold():
     bad, _ = unauthorized([(0.20, "m", (31, 31))], sent, 0.05)
     assert [b[:2] for b in bad] == [(0.2, (31, 31))]
     assert unauthorized([(0.20, "m", (31, 31))], sent + [command(0.19)], 0.05) == ([], 0.0)
+
+
+def test_the_record_of_a_reset_keeps_the_sequence_apart():
+    """A trace written down by hand. What came before the poll that can show the reset and what came after it are never mixed."""
+    command = lambda t, cmd, a="", b="": (t, "COMMAND", {"cmd": cmd, "argv1": a, "argv2": b})      # noqa: E731
+    reply = lambda t, request, text, kind="REPLY": (t, kind, {"request": request, "text": text + "\r\n"})    # noqa: E731
+    rows = [(0, "RESET", {"reason": "port_open_dtr"}), command(70, "m", "31", "31"), command(99, "e"), reply(99, "e", "900 900"),
+            (100, "RESET", {"reason": "fault"}), (105, "APPLICATION_START", {}), command(140, "m", "31", "31"), reply(140, "m 31 31", "OK"),
+            command(142, "e"), reply(142, "e", "20 20"), command(145, "m", "0", "0"), reply(145, "m 0 0", "OK", "REPLY_SUPPRESSED"),
+            command(178, "e"), reply(178, "e", "35 35"), command(211, "e"), reply(211, "e", "35 35"),
+            (646, "AUTO_STOP", {"moving_before": 0}), command(700, "m", "5", "0")]
+
+    class Stopped:
+        def summary(self):
+            return {"wall_start_epoch_s": 1000.0}
+
+        def events(self):
+            return [{"t_us": t * 1000, "kind": kind, "detail": d} for t, kind, d in rows]
+    r = after_reset(Stopped(), [(1000.05, "before"), (1000.1435, "FAULT_RESET")])
+    assert (r["application_start"], r["last_target_before"], r["poll"]) == (5.0, -30.0, 42.0)
+    assert r["targets_before_poll"] == [(40.0, (31, 31))] and r["zeros_before_poll"] == [] and r["zeros_after_poll"] == [45.0]
+    assert r["targets_after_poll"] == [(600.0, (5, 0))] and r["zero_replies_sent"] == [] and r["zero_replies_lost"] == [45.0]
+    assert r["auto_stop_of_a_target"] is None and r["last_measured_motion"] == 78.0 and r["driver"] == [(43.5, "FAULT_RESET")]

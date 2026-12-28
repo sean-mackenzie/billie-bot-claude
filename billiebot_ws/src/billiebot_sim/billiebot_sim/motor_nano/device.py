@@ -16,7 +16,9 @@ Faults (SW §31.4), selected and scheduled by faults.FaultSchedule:
   torn_encoder_count      the `e` reply shows a torn 32-bit read of one wheel (wheel left|right, step +-1,
                           split_bytes 1..3 low bytes read before the interrupt; optional preset count as a
                           recorded TEST_PRESET to place the count at a byte boundary)
-  reset                   reset during operation (one-shot unless a clear is given); boot_silent_ms override
+  reset                   reset during operation (one-shot unless a clear is given); boot_silent_ms override; request: once
+                          triggered, only when the next command of this text has been executed, for example `e`: what is
+                          still in the UART 1 ms later is lost, of `1000 1000` and CR LF the second half
   wrong_role              the port is a Sensor Nano: it resets, then streams Sensor Nano records at 115200 baud
                           and ignores input; a client at 57600 receives noise. A persistent device
                           substitution: another device is on the port, and nothing in either firmware turns
@@ -52,7 +54,7 @@ class MotorNanoDevice(SimDevice):
         "late_reply": {"delay_ms"},
         "corrupted_reply": {"mode", "index", "bit"},
         "torn_encoder_count": {"wheel", "preset", "step", "split_bytes"},
-        "reset": {"boot_silent_ms"},
+        "reset": {"boot_silent_ms", "request"},
         "wrong_role": set(),
         "reversed_feedback_sign": {"wheel"},
         "wheel_stall": {"wheel"},
@@ -78,6 +80,7 @@ class MotorNanoDevice(SimDevice):
         self.fw.encoder_report_hook = self._torn_read
         self.wheels = [SyntheticWheel(**wheel_opts), SyntheticWheel(**wheel_opts)]
         self.impostor: SensorNanoFirmware | None = None
+        self._reset_due = False                                      # the request a reset waits for has been executed
         self.power_on()
 
     # ----------------------------------------------------------------------------- outputs
@@ -105,8 +108,9 @@ class MotorNanoDevice(SimDevice):
 
     # ---------------------------------------------------------------------- device hooks
     def _fault_hooks(self) -> None:
-        spec = self.faults.apply("reset")  # the specification applied now, with its own parameters
-        if spec is not None:
+        spec = self.faults.active("reset")
+        if spec is not None and ("request" not in spec.params or self._reset_due):
+            spec, self._reset_due = self.faults.apply("reset"), False  # the specification applied now, with its own parameters
             saved = self.boot_silent_us
             if "boot_silent_ms" in spec.params:
                 self.boot_silent_us = int(spec.params["boot_silent_ms"]) * 1000
@@ -172,6 +176,8 @@ class MotorNanoDevice(SimDevice):
         for line in lines:
             self.faults.update(t_us, **self._counters())
             number, request = self.fw.answering.popleft()            # RevB prints one line per command, in order
+            waiting = self.faults.active("reset")
+            self._reset_due = self._reset_due or (waiting is not None and waiting.params.get("request") == request)
             spec = self.faults.active("no_reply")
             if spec is not None and spec.params.get("request", request) == request and self.faults.apply("no_reply"):
                 self.log.add("REPLY_SUPPRESSED", text=line.decode("latin-1"), command=number, request=request)

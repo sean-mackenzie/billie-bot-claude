@@ -65,7 +65,7 @@ def revb_parse(line: bytes) -> tuple[bytes, int, int]:
 
 class FakeMotorPort:
     """latency: request-to-reply time. `rules` maps the 1-based number of a request (counted over all lines)
-    or a predicate to one of: "drop", ("delay", s), ("reply", bytes), ("extra", bytes), ("raise", None), and for the
+    or a predicate to one of: "drop", "reset" (the controller resets when it has executed the line; the reply is lost), ("delay", s), ("reply", bytes), ("extra", bytes), ("raise", None), and for the
     write itself: ("short", n) the host accepts n bytes; ("lose", n) it reports all, the device receives n;
     ("vanish", n) n bytes leave and the write fails. `lines` holds the raw characters of each executed line,
     `executed` what RevB makes of them."""
@@ -95,6 +95,11 @@ class FakeMotorPort:
             for i in (0, 1):
                 self.counts[i] += self.signs[i] * self.target[i] * dt / 0.033
         self.t_motion = now
+
+    def restart(self) -> None:
+        """The controller resets: counts, target, line buffer and unsent replies are gone. It takes no time."""
+        self._integrate(self.clock.t)
+        self.counts, self.target, self._rx, self.pending = [0.0, 0.0], (0, 0), b"", []
 
     def _answer(self, line: bytes) -> bytes:
         now = self.clock.t
@@ -145,6 +150,9 @@ class FakeMotorPort:
         for when, action in self.rules:
             if self._matches(when, line):
                 if action == "drop":
+                    return
+                if action == "reset":
+                    self.restart()
                     return
                 if action[0] == "delay":
                     at += action[1]

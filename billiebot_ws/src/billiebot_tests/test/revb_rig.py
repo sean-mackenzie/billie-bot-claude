@@ -48,9 +48,9 @@ class ModelPort:
         while True:
             self.follow()
             data = self.device.read()
-            if data or self.clock.t >= end - 1e-9:
+            if data or self.clock.t >= end:
                 return data
-            self.clock.t = min(self.clock.t + STEP, end)
+            self.clock.t = min(self.clock.t + STEP, end) if end - self.clock.t > 1.5 * STEP else end     # never a rounding error short of it
 
     def close(self) -> None:
         pass

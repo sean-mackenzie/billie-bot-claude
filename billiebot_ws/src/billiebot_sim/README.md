@@ -63,7 +63,8 @@ clears that a fault supports; anything else is refused when the scenario loads, 
 `count` clears faults applied per event (replies, frames, records); a state fault clears only by
 `duration_us`. `wrong_role` is a persistent device substitution (another device answers on the
 port) and has no clear. Fault time is the simulation clock, also for records stamped ahead of it.
-A reset fault's boot duration is the one of the specification applied at that reset. Random choices (which byte to corrupt)
+A reset fault's boot duration is the one of the specification applied at that reset; with `params: {request: "e"}` it waits, once
+triggered, for the next command of that text, and cuts off the reply to it, which takes longer than the 1 ms in between if the counts have three digits. Random choices (which byte to corrupt)
 use the scenario seed only, so a scenario replays identically. `no_reply` can be limited to one command text
 (`params: {request: "m 0 0"}`). Every Motor Nano reply event names the command that caused it (`command`, `request`): the
 simulator's record, which is not on the wire. With `trace_frames` a served Motor Nano writes every PID frame (time, targets, outputs,
