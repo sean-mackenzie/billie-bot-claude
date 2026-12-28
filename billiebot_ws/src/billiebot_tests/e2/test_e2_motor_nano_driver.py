@@ -15,6 +15,7 @@ import fcntl
 import json
 import math
 import os
+import random
 import signal
 import time
 from collections import Counter
@@ -425,17 +426,21 @@ def test_time_from_loss_of_authority_to_zero_on_the_wire(motor, evidence):
 
 @pytest.mark.parametrize("validity", [0.045, 0.060], ids=["ends-in-the-restart", "ends-after-the-target"])
 def test_authority_expiring_during_a_serial_transaction(motor, evidence, validity):
-    """Every reply takes 12 ms and each lease lasts 45 or 60 ms of the 108 ms between leases: authority ends again and
+    """Every reply takes 12 ms and each lease lasts 45 or 60 ms of the 108 to 141 ms between leases: authority ends again and
     again while the driver waits on the port. finish() checks every non-zero target against the leases. A start needs three
     replies (`e`, the zero of OD-INC4B-01, the target), so that 45 ms often end while the driver waits for the `OK` of that zero:
-    what follows it is another zero, not the target. How often depends on the phase of the leases. 60 ms leave time for one target.
-    Not 100 ms: that is three driver cycles, and a run whose leases always began just after the driver's look at them
-    would see no motion at all. So each lease meets another phase of the cycle."""
+    what follows it is another zero, not the target. 60 ms leave time for one target. Which one a lease meets depends on its phase in
+    the driver's cycle. The interval varies at random (fixed seed) over one whole cycle: with a constant one the cycle, which a start
+    makes longer, can fall into step with the leases, and all of them meet the same phase."""
     m = motor(faults=[{"fault": "late_reply", "trigger": {"at_command": 8}, "params": {"delay_ms": 12}}])
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
-    m.station.period = 0.036
-    t, end = m.station.hold(Row("short-leases", lease={"validity": validity}), 4.0)
+    vary, m.station.period = random.Random(4), 0.036                         # a lease goes with every third command
+    t = m.station.set(Row("short-leases", lease={"validity": validity}))
+    while time.time() < t + 6.0:
+        time.sleep(3 * m.station.period)
+        m.station.period = vary.uniform(0.036, 0.047)
+    end = time.time()
     trace = m.finish()
     got = targets(trace, t, end)
     ms = [(x, a) for x, c, a in trace if c == "m" and t <= x < end]
