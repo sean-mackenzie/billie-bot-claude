@@ -72,6 +72,38 @@ leave five unusable replies of one type, which is `FAULT_COMM`; after that fault
 the process is restarted. Limits: a device that answered one line twice, or a corrupted line that forms another
 valid one, could not be recognized; the protocol has neither numbers nor checksums.
 
+**Reset of the Motor Nano (OD-INC4B4-01).** A reset is recognized by the encoder counts. If it destroyed the reply to an `e`, the driver first
+sees a lost reply, and the authorized target of that cycle reaches the restarted controller, which would run it until its auto-stop
+(INC4B4-F01). On entry to `FAULT_RESET` the driver is inhibited and then, in the same cycle and before any other byte, attempts one `m 0 0`.
+
+- One attempt. It is not repeated after a failure, in later cycles, for further resets or at shutdown, and a reset that is recognized in
+  `FAULT_COMM` gets none, because that fault has had its own. Then only `e`; a new process is the only way out.
+- Only with a verified role and a safe line. A part of the zero that the host accepted cannot move a wheel. If it is longer than the letter, the
+  CR before the next `e` executes it: the same single zero. If the accepted length is unknown nothing more is written (OD-INC3B-01);
+  the state stays `FAULT_RESET` and a second reason says so.
+- Nothing from before the recognition confirms it (OD-INC3B2-01):
+
+| Outcome | `zero_command` | Node log (`reset zero …`) |
+|---|---|---|
+| Role not verified, line not safe | `NOT_ISSUED` | `suppressed` |
+| Refused, or accepted in part | `NOT_ISSUED` | `not written`, `incomplete`; then `CR after the incomplete …` if one follows |
+| Written in full, no reply or one that may be another's | `ISSUED` | `written, not acknowledged` |
+| An `OK` that only a zero can have caused, for example a late one | `EXECUTED` | – |
+| Its own `OK` | `ACKNOWLEDGED` | `acknowledged` |
+
+  Below `EXECUTED` the reason "the zero command is not acknowledged" stays. No row says that the wheels stand: that is `measured_cpf`.
+- What was commanded before the reset is no longer compared with what is measured after it, so wheels that the reset or the zero stopped are not
+  reported as `FLT-BASE-NOMOTION`. A fault that is active stays active. Wheels that turn after the zero are `FLT-BASE-UNCMD`; if the zero
+  could not be written, only from the time at which a target from before must have ended by the auto-stop (0.53 s after the recognition).
+- The status that reports the reset follows the attempt: at most one write and one reply deadline (40 ms) later, usually 1 to 3 ms. A cycle of the
+  supervisor in between sees the status of the missed poll and also latches `FLT-BASE-COMM` ("no valid wheel measurement").
+
+SW §13.4 (Revision 2.2) says `e` only for `FAULT_RESET`. **Proposed reconciliation, for its next controlled revision** (the design is unchanged here):
+
+> | `FAULT_RESET` | Device reset detected (counts returned to near zero, or silence then recovery) | One attempt of `m 0 0` on entry, in the detecting cycle, if the role is verified and no fragment that may move a wheel or of unknown length can be in the device's line buffer; then `e` only. No further attempt. After a write of unknown length nothing. | Process restart only; odometry discontinuity flagged |
+
+A reset that is recognized while the driver is already in `FAULT_COMM` changes neither the state nor the commands issued in it.
+
 **Contract with the supervisor (`billiebot_safety`).** A lease with motion authority is honoured only in an epoch in which
 this driver has already received a lease *without* it (source `NONE` or validity 0). The supervisor starts
 each epoch that way and leaves it only on an operator request, so a driver that restarts, or sees a new

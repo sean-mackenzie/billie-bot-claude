@@ -18,7 +18,7 @@ may be late or lost but never overtakes an earlier one:
   * Nothing else shortens the list: not time, a quiet line, an emptied input buffer or a repeated request. After a
     lost reply it is the reply to a LATER request of the other shape that proves the lost one gone. Two open `e`
     would stay ambiguous for ever, so no `e` is sent while an earlier one is open; the `m` of the cycle resolves it,
-    and in INHIBITED an `m 0 0` does. In a fault no `m` may be sent: there the doubt stays.
+    and in INHIBITED an `m 0 0` does. In a fault no `m` may be sent for that purpose: there the doubt stays.
   * After a time-out or an ambiguous reply the line is watched until it has been quiet for one more deadline before
     the next request. That lets late replies arrive while they can still be told apart; it proves nothing. A first
     zero does not wait for it.
@@ -68,6 +68,21 @@ the firmware's line buffer can hold at most:
     in this process, not even at shutdown. No zero is sent and none is reported: `zero_unconfirmed` stays
     true. What ends the last executed target is the firmware's auto-stop, which the host cannot confirm.
     SW §13.4 asks for a zero attempt and `e` polling in FAULT_COMM; RevB cannot give both that and V2-MOB-009.
+
+Reset of the Motor Nano (OD-INC4B4-01, an owner-approved exception to "`e` only" of the SW §13.4 table; INC4B4-F01). A reset that
+destroys the reply to an `e` looks like a lost reply, so the target of that cycle, still authorized, can reach the restarted
+controller, which then runs it until its auto-stop. The cycle that recognizes the reset therefore enters FAULT_RESET and
+then, before anything else is sent, attempts one `m 0 0` (`_stop_after_reset`):
+  * one attempt per process, whatever becomes of it. Later cycles, further resets and the shutdown send none, and a reset that is
+    recognized in FAULT_COMM gets none: that fault has had its own. Afterwards `e` only, until the process is restarted;
+  * only with a verified role and a line on which nothing unknown or moving is left. If the host accepts a part of the zero that
+    is longer than a letter, the CR that must precede the next `e` executes that part, as the same single `m 0 0`. If the
+    number of accepted bytes is unknown nothing more is written; FAULT_RESET and its reason remain;
+  * no zero and no `OK` from before the recognition counts for it. Not written, incomplete, written, executed and acknowledged are
+    told apart in the log, and as far as BaseStatus can say it there. None of them says that the wheels stand.
+What was in force before is not compared with what is measured afterwards (`_forget_motion`): targets, running times and the mean
+tracking error end there, a fault that is active stays. If the attempt fails, what the controller runs is unknown until a target sent
+before the recognition must have ended by the auto-stop; motion after that is again motion without a command.
 
 Motion consistency (P-SAF-04, P-MOB-18; #73). Each accepted encoder interval is compared, per wheel, with every target
 that was in force during it:
@@ -250,6 +265,7 @@ class MotorDriver:
         self._last_accepted: float | None = None
         self._errors: deque[tuple[float, float, float]] = deque()
         self._span: list[tuple[tuple[int, int], bool] | None] = [None]   # in force since the last accepted sample
+        self._outlived = math.inf                # after a reset: from when on no target of before it can still be in force
         m = config.monitor
         self._faults = {} if m is None else {code: (_Sustained(hold), _Sustained(hold)) for code, hold in (
             (FLT_NO_MOTION, m.no_motion_time), (FLT_TRACK, m.tracking_time), (FLT_UNCOMMANDED, m.uncommanded_time))}
@@ -315,6 +331,8 @@ class MotorDriver:
         self._quiet_needed = False
         self._in_force = None
         self._zero_pending = self._zero_pending or self.state == ACTIVE
+        if self.state == FAULT_RESET:                                # the first fault stays the state
+            self.fault_reasons.append(f"{FLT_COMM}: {why}; the port is not reopened")
         if self.state not in FAULTS:
             self.state, self.fault_reasons = FAULT_COMM, [f"{FLT_COMM}: {why}; the port is not reopened"]
             if self.role != ROLE_VERIFIED:
@@ -406,10 +424,13 @@ class MotorDriver:
         if self._unsafe():
             return Reply(False)
         if b" " in self._line and request != mp.CR:                  # past the letter: only a CR ends it
-            failures = dict(self._fail)
-            self._transact(mp.CR, mp.OK, timeout)                    # executes as `m 0 0`, with its own reply
+            failures, fragment = dict(self._fail), self._line
+            r = self._transact(mp.CR, mp.OK, timeout)                # executes as `m 0 0`, with its own reply
             self._fail = failures                                    # neither a success nor a failure of its class
-            if self._line:
+            if self.state == FAULT_RESET:                            # the reset zero: its one attempt, completed
+                self._note(f"CR after the incomplete `{fragment.decode('ascii')}` "
+                           + ("not written" if not r.written else "answered" if r.ok else "written, no certain reply"))
+            if self._line != b"":                                     # refused, or its length is unknown
                 return self._failed(expect)
         before = self._line
         self._line = None                                            # not known while, or if, the write fails
@@ -665,18 +686,39 @@ class MotorDriver:
     def _framing_lost(self) -> None:
         """No zero attempt and no polling: either would execute the fragment first."""
         held = "an unknown part of a command" if self._line is None else f"`{self._line.decode('ascii')}`"
+        if self.state == FAULT_RESET:                                # the first fault stays the state
+            self._note("transmission ended")
+            self.fault_reasons.append(f"{FLT_COMM}: incomplete write: {held} may be in the Motor Nano's line buffer; nothing more is sent")
+            return
         self._note(STATE_NAMES[FAULT_COMM])
         self.state, self._zero_pending, self._previous = FAULT_COMM, True, (0.0, 0.0)
         self.fault_reasons = [f"{FLT_COMM}: incomplete motor command: {held} may be in the Motor Nano's line buffer and "
                               "any further line would execute it; nothing more is sent, no zero command was issued"]
 
     def _fault(self, state: int, why: str) -> None:
-        attempt_zero = state == FAULT_COMM
+        """FAULT_COMM or FAULT_RESET: one attempt of a zero; afterwards `e` only."""
         self._note(STATE_NAMES[state])
         self.state, self.fault_reasons, self._previous = state, [why], (0.0, 0.0)
-        if attempt_zero:                                             # one attempt; afterwards `e` only
-            self._zero_pending = True
+        self._zero_pending = True
+        if state == FAULT_RESET:
+            self._stop_after_reset()
+        else:
             self._send_zero()
+
+    def _stop_after_reset(self) -> None:
+        """OD-INC4B4-01. Nothing that was sent or answered before this counts for this zero."""
+        self._zero_tried, self._zero_level, self._sent, self._acked = False, ZERO_NOT_ISSUED, None, False
+        if self.role != ROLE_VERIFIED or self._unsafe():
+            self._note("reset zero suppressed: role not verified or line not safe")
+            return
+        self._send_zero()
+        if self._sent:
+            how = "acknowledged" if self._acked else "executed, reply not its own for certain" if self._zero_level == ZERO_EXECUTED else \
+                "written, not acknowledged"
+        else:
+            how = "not written" if self._line == b"" else "incomplete: " + (
+                "accepted length unknown" if self._line is None else f"`{self._line.decode('ascii')}` accepted")
+        self._note(f"reset zero {how}")
 
     # ------------------------------------------------------------------------------- encoders
     def _poll_encoders(self, faulted: bool = False) -> None:
@@ -686,7 +728,7 @@ class MotorDriver:
         r = self._transact(mp.encoder_request(), mp.COUNTS, self.settings.reply_timeout_s)
         if r.counts is None:
             self._gap = True
-            if self._unsafe() and not faulted:
+            if self._unsafe() and self.state != FAULT_COMM:
                 self._framing_lost()
             if not faulted:
                 self._check_failures()
@@ -697,6 +739,7 @@ class MotorDriver:
         if not r.ambiguous:
             self._gap = False
         if s.kind == enc.RESET:
+            self._forget_motion()
             if not faulted:
                 self._fault(FAULT_RESET, f"{FLT_RESTART}: Motor Nano reset detected ({s.reason})")
             else:
@@ -707,6 +750,8 @@ class MotorDriver:
             if not faulted:
                 self._odom = self.odometry.integrate(s)
             self._measured = (s.delta[0] * self.cfg.tf / s.dt, s.delta[1] * self.cfg.tf / s.dt)
+            if self._in_force is None and s.t >= self._outlived:     # ended by the auto-stop; the interval up to here is still unknown
+                self._in_force = ((0, 0), False)
             self._monitor(s.dt)
         elif s.kind != enc.AMBIGUOUS:                                # measuring begins again; an ambiguous reply is a missed one
             self._span = [self._in_force]
@@ -719,6 +764,15 @@ class MotorDriver:
                                     f"rejected ({s.reason})")
             return
         self._check_failures()
+
+    def _forget_motion(self) -> None:
+        """At a reset: whether a target of before it runs in the restarted controller is not known, unless the last one was zero."""
+        zero = self._in_force is not None and self._in_force[0] == (0, 0)
+        self._outlived = self.clock() + (0.0 if zero else self.cfg.auto_stop + self.cfg.tf)
+        self._in_force, self._span = None, [None]
+        self._errors.clear()
+        for w in (w for wheels in self._faults.values() for w in wheels):
+            w.update(0.0, None)                                      # evidence begins again; an active fault stays
 
     def _monitor(self, dt: float) -> None:
         """One accepted interval of dt seconds against every target in force during it (module docstring)."""
