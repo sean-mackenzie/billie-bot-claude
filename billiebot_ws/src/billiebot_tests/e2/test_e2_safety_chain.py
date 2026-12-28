@@ -722,9 +722,9 @@ def test_a_stop_is_not_confirmed_while_statuses_are_missing(chain, run_dir, evid
     evidence.set(confirmed_after_the_loss_ended_s=json.dumps(waited), statuses_lost=sum(x.get("fault") == "lose_statuses" for x in host.log()))
 
 
-@pytest.mark.parametrize("case", ["not a number", "motion under a repeated stamp", "invalid with a new stamp"])
+@pytest.mark.parametrize("case", ["not a number", "motion under a repeated stamp", "invalid with a new stamp", "older than its stamp"])
 def test_a_stop_is_not_confirmed_while_statuses_contradict_themselves(chain, run_dir, evidence, case):
-    """INC4B2-F03. All statuses arrive, and every second one is changed on its way out of the driver process so that it contradicts
+    """INC4B2-F03, INC4B3-F02. All statuses arrive, and every second one is changed on its way out of the driver process so that it contradicts
     itself; the others report standing wheels. The wheels of the simulator do stand. Consistent again, two of them confirm."""
     host = HostFaults(run_dir, "motor-host")
     c = chain(env={"motor_nano_driver": host.env})
@@ -926,6 +926,50 @@ def test_a_twist_from_before_the_return_of_its_context_moves_nothing(chain, evid
     assert waited >= 5, f"the stimulus occurred in {waited} of 10 trials"
     evidence.set(twist_and_return_after_the_loss_s=json.dumps(gaps), motion_after_a_fresh_twist_s=json.dumps(delays),
                  context_returned_while_the_twist_waited=f"{waited}/10")
+
+
+def test_a_context_that_expires_and_returns_between_two_outputs_takes_the_held_twist_with_it(chain, evidence):
+    """INC4B3-F01. The producer of the context is silent until its last one is 3.0 s old, while Twists and the lease go on. A few
+    milliseconds later the same producer states the same binding again; no Twist follows. The last context is sent 10 ms after an output, so
+    that the limit, 90 cycles later, falls between two outputs too. The stamps of the outputs show in which trials none lay between
+    the end and the return and the Twist was in use just before. After the return every output is zero, and a fresh Twist moves."""
+    c = chain()
+    up, rows, delays = c.up, [], []
+    commands, still = up.seen["/motion/cmd_authorized"], lambda m: (m.linear_velocity, m.angular_velocity) == (0.0, 0.0)
+    c.drive(NAVIGATION, (0.10, 0.0), 0.3, "bound")
+    for k in range(6):
+        with up._lock:
+            up.silent.add("context")
+        n = len(commands)
+        while len(commands) == n:
+            time.sleep(0.0005)
+        time.sleep(0.010)
+        end = up.emit("context") + 3.0
+        time.sleep(end - 0.040 - time.time())
+        with up._lock:
+            twist = up.emit("navigation")
+            up.speed["navigation"] = None
+        time.sleep(max(end + 0.006 - time.time(), 0.0))
+        back = up.emit("context")
+        c.forbid(back + 2 * CYCLE + 0.02 + LATENCY)
+        time.sleep(0.4)
+        outputs = [(stamp_s(m.header), m) for _, m in commands]
+        before, after = [x for x in outputs if x[0] <= end][-1], [x for x in outputs if x[0] > back]
+        first = next(x for x, m in after if still(m))
+        rows.append({"twist": round(twist - end, 4), "last_output": round(before[0] - end, 4), "returned": round(back - end, 4), "zero": round(first - end, 4),
+                     "between": sum(end < x <= back for x, _ in outputs), "held": before[1].input_present and not still(before[1])})
+        assert first <= back + CYCLE + LATENCY and len(after) >= 8 and all(still(m) for x, m in after if x >= first), rows[-1]
+        assert not any(m.input_present for x, m in after if x >= first), rows[-1]
+        assert c.status().system_mode == S.MODE_MISSION and not any(c.base().target_cpf)
+        up.speed["navigation"] = (0.10, 0.0)                                 # the binding is in force: a fresh Twist moves
+        c.windows.append({"start": time.time(), "end": math.inf, "name": f"fresh-{k}", "source": NAVIGATION})
+        c.until(lambda b: any(b.target_cpf), 1.0, "motion by a fresh Twist", "/base/status", after=c.windows[-1]["start"])
+        delays.append(round(time.time() - c.windows[-1]["start"], 3))
+        up.silent.discard("context")
+    c.finish()
+    met = sum(r["held"] and not r["between"] and r["returned"] > 0.0 for r in rows)
+    evidence.set(context_expiry_trials=json.dumps(rows), motion_after_a_fresh_twist_s=json.dumps(delays), expired_and_returned_between_two_outputs=f"{met}/6")
+    assert met >= 3, f"the stimulus occurred in {met} of 6 trials: {rows}"
 
 
 def test_every_start_begins_with_the_controller_at_rest(chain, run_dir, evidence):

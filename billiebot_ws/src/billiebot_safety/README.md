@@ -54,7 +54,8 @@ yet** (INC-11, INC-12), so navigation commands are refused until something does.
 boundary it was taken under. When the context names another instance, or a boundary after that `Twist`, the arbiter drops it in the same
 callback; only a new one moves again. A replaced instance does not come back. A context without a usable `instance_id` (one printable
 word) vouches for nothing: it ends the one in use and is otherwise forgotten, so the next proper context is accepted. After every such end or
-change only a `Twist` published later counts. The arbiter's reader queues ten contexts, so that one that is followed directly by the next is not
+change only a `Twist` published later counts, for the one in use as well as for one that arrives: a context that expired and returned between two
+outputs takes the held `Twist` with it, and the zero goes out with the return. The arbiter's reader queues ten contexts, so that one that is followed directly by the next is not
 overwritten unseen; the topic's offered QoS is unchanged. More than ten during one hold-up of the process can still hide one.
 
 **Age of an input.** A manual input is as old as its header stamp, the receipt of the operator's input at the gateway; publishing it
@@ -91,7 +92,8 @@ count/frame, and both at most 0.5 s old when the stop is confirmed. A measuremen
 status. The status sequence identifies none; it shows whether a status is missing, and a missing one may have been the one that
 reported motion. A missing or late status, a gap, a restart, a reset or a rejected sample therefore separates measurements, and two new
 ones are needed. A status that arrives and says that its encoder poll failed does not: the next measurement covers that time as
-well. Without current measurements the result is *unavailable*; without a confirmation after 3 s, continued motion latches.
+well. It counts as that only if the age it states is one its stamp can have: at most 10 ms, the sampling error, more than the age of the stamp at
+receipt. A smaller one is the transport of the message. Without current measurements the result is *unavailable*; without a confirmation after 3 s, continued motion latches.
 
 ## What is not claimed
 

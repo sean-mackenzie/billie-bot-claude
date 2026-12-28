@@ -122,7 +122,7 @@ def _install(control: Path) -> None:
 
 
 def contradiction(m, case):
-    """What no correct driver says (INC4B2-F03). The message is otherwise the one it was about to publish."""
+    """What no correct driver says (INC4B2-F03, INC4B3-F02). The message is otherwise the one it was about to publish."""
     if case == "not a number":                   # claims a measurement and has none
         m.measured_valid, m.measured_cpf = True, [float("nan"), 0.0]
     elif case == "motion under a repeated stamp":
@@ -130,6 +130,10 @@ def contradiction(m, case):
         m.measured_valid, m.measured_cpf, m.header.stamp = True, [20.0, 20.0], before
     elif case == "invalid with a new stamp":     # has a new sample and does not say what it showed
         m.measured_valid, m.measured_cpf, m.measured_wheel_speed = False, [float("nan")] * 2, [float("nan")] * 2
+    elif case == "older than its stamp":         # looks like a missed poll, but for an age its stamp cannot have (INC4B3-F02)
+        before = contradiction.stamp or m.header.stamp
+        m.measured_valid, m.measured_cpf, m.measured_wheel_speed, m.header.stamp = False, [float("nan")] * 2, [float("nan")] * 2, before
+        m.measurement_age = time.time() - (before.sec + before.nanosec * 1e-9) + 0.080
     else:
         raise SystemExit(f"unknown contradiction {case!r}")
 
