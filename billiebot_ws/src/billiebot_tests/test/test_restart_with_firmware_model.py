@@ -18,9 +18,12 @@ def push(speed, seconds, wheel="both", at=6.0):
 
 def start(rig, speed, cycles=12):
     """Drives from rest. Per PID frame from the first one under a target: (outputs, counts of that frame, input the PID took)."""
+    n, t = len(rig.port.device.fw.frame_trace), rig.clock.t
+    return frames(rig, rig.drive(*speed, cycles=cycles), n, t)
+
+
+def frames(rig, report, n, t):
     trace = rig.port.device.fw.frame_trace
-    n, t = len(trace), rig.clock.t
-    report = rig.drive(*speed, cycles=cycles)
     first = next(i for i in range(n, len(trace)) if any(trace[i]["target"]))
     rows = [(b["output"], [y - x for x, y in zip(a["enc"], b["enc"])], b["prev_input"]) for a, b in zip(trace[first - 1:], trace[first:])]
     return report, rows, [x for _, x in rig.port.commands(t)]
@@ -88,6 +91,40 @@ def test_a_start_while_the_wheels_still_coast(coast, answer_ms, phase):
     report, rows, wire = start(rig, (0.2, 0.0))
     check(rows, wire, moved)
     assert report.state == core.ACTIVE and report.measured_cpf[0] > 20
+
+
+@pytest.mark.parametrize("speed", [(0.2, 0.0), (-0.2, 0.0), (0.0, 0.8)], ids=["ahead", "back", "pivot"])
+@pytest.mark.parametrize("before", ["coasting", "at rest", "pushed slowly", "pushed back slowly"])
+def test_a_zero_target_that_becomes_a_start_in_the_same_cycle(before, speed):
+    """INC4B2-F01: the driver has held a zero target for a while; the command arrives after it has computed the zero of this cycle and
+    directly before its last look at its authority. The first frame must not take what the wheels did since for speed."""
+    faults = {"pushed slowly": [push(SLOW, 5, at=6.0)], "pushed back slowly": [push(-SLOW, 5, at=6.0)]}
+    rig = ModelRig(faults.get(before, ()))
+    rig.ready()
+    rig.sup.standby()
+    if before in ("coasting", "at rest"):
+        rig.drive(0.2, cycles=30)
+    rig.drive(0.0, cycles={"coasting": 3, "at rest": 30}.get(before, 9 * 30))
+    assert rig.driver.state == core.ACTIVE and (before == "coasting" or at_rest(rig) == [0, 0])
+    moved, n, t = at_rest(rig), len(rig.port.device.fw.frame_trace), rig.clock.t
+    plan, evaluate, state = rig.driver._plan, rig.gate.evaluate, []
+
+    def planned(d):
+        out = plan(d)
+        state.append(out[0].counts)
+        return out
+
+    def look(now):
+        if len(state) == 1:
+            rig.sup.command(*speed)
+        return evaluate(now)
+    rig.driver._plan, rig.gate.evaluate = planned, look
+    rig.drive(0.0)
+    del rig.driver._plan, rig.gate.evaluate
+    assert state[0] == (0, 0)
+    report, rows, wire = frames(rig, rig.drive(*speed, cycles=11), n, t)
+    check(rows, wire, moved)
+    assert report.state == core.ACTIVE and not any(report.events.values())
 
 
 def test_a_fast_push_latches_and_moves_nothing_until_it_is_authorized_again():

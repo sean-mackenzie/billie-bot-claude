@@ -46,7 +46,11 @@ non-zero target is therefore preceded, in the same cycle, by an `m 0 0` of its o
     moment before it was written. The first frame then holds at most the counts of that time, the target's own way to the
     device and one frame, which is what the wheels turn now and not what they turned since the stop;
   * it authorizes nothing. The decision and the target are made anew after it. If authority ended meanwhile, or the
-    zero is doubtful or too old, no target follows: the driver is INHIBITED and starts over with a zero.
+    zero is doubtful or too old, no target follows: the driver is INHIBITED and starts over with a zero;
+  * whether it is needed is decided by the target that is written and by no earlier one (INC4B2-F01). A command that arrives while a
+    target is computed voids that target; `_target` returns one only if the decision after its computation still asks for
+    it, and nothing is recomputed between the look at `_starts` and the write. A zero that a newer command turns
+    into a start therefore gets its `m 0 0` in the same cycle.
 Its `OK` does not end a run of failed targets, or a device that answers zeros only would never be a communication fault.
 What no check can exclude is a process suspended between the last check and the write.
 
@@ -110,6 +114,7 @@ CONSISTENCY = {
                      "the operator is required"}
 ZERO_NOT_ISSUED, ZERO_ISSUED, ZERO_EXECUTED, ZERO_ACKNOWLEDGED = range(4)                        # BaseStatus ZERO_*
 ZERO_REQUEST = mp.motor_request(0, 0, 0)
+REPLANS = 3               # targets computed for one write; if the intent has changed after each, none is written
 MAX_OPEN = 32             # the failure limit keeps `_unanswered` far shorter; only polling a silent device in a fault gets here
 
 
@@ -539,31 +544,45 @@ class MotorDriver:
                 return
             self.state, self._previous = ACTIVE, (0.0, 0.0)
         self._settle_line(preempt=lambda: not self._decide().permitted)
-        d = self._decide()
-        plan = self._plan(d) if d.permitted else None
-        reference = math.inf                                         # when the PID reference stops being usable
-        if plan is not None and any(plan[0].counts) and not self._regulating():
+        plan = self._target()
+        reference = -math.inf                                        # until when the PID reference is usable for a start
+        if plan is not None and self._starts(plan[0]):
             reference = self.clock() + self.cfg.tf
             if not self._restart():
                 if self.state not in FAULTS:
                     self._enter_inhibited()
                 return
             self._note("restart zero executed")
-            d = self._decide()                                       # what was planned before the transaction is void
-            plan = self._plan(d) if d.permitted else None
-        last = self._decide()                                        # the instant of transmission
-        if last.permitted and plan is not None and (last.v, last.w, last.envelope, last.issued) != (d.v, d.w, d.envelope, d.issued):
-            plan = self._plan(last)
-        if not last.permitted or last.interruptions != self._interruptions or plan is None:
+            plan = self._target()                                    # what was planned before the transaction is void
+        if plan is None:
             self._enter_inhibited()
             self._send_zero()
             return
         target, following, self._scaled = plan
-        if any(target.counts) and self.clock() > reference:
+        if self._starts(target) and self.clock() > reference:
             self._note("restart zero too old")
             self._enter_inhibited()
             return
         self._send(target, following)
+
+    def _target(self) -> tuple[dd.WheelTarget, tuple[float, float], bool] | None:
+        """`_plan` of the decision in force when this returns, the instant of transmission. None: no authority, authority that was
+        interrupted since the cycle began, or an intent that does not settle."""
+        d = self._decide()
+        for _ in range(REPLANS):
+            if not d.permitted or d.interruptions != self._interruptions:
+                return None
+            plan, planned = self._plan(d), d
+            d = self._decide()
+            if (d.permitted, d.interruptions, d.v, d.w, d.envelope, d.issued) == (
+                    True, planned.interruptions, planned.v, planned.w, planned.envelope, planned.issued):
+                return plan
+        self._note("the command kept changing while its target was computed")
+        return None
+
+    def _starts(self, target: dd.WheelTarget) -> bool:
+        """The target would start the PID frames, or restart them, with whatever encoder reference is left."""
+        return any(target.counts) and not self._regulating()
 
     def _regulating(self) -> bool:
         """The PID frames run now, so that their encoder reference is current."""
