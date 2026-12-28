@@ -31,6 +31,8 @@ Between the end of a binding and its return, whatever ended it, a Twist belongs 
 The return is therefore a boundary of its own (`_nav_floor`, INC4B2-F04): only a Twist published after the arbiter saw the binding come
 into force counts, whichever process states it and however early its `output_valid_from`. The same holds for the first binding of an
 interval and for one that returns because two producers stopped disputing it. Renewals of a binding in force move no boundary.
+The boundary applies to the command that is held as well as to one that arrives (INC4B3-F01): a binding can end by age and return between
+two cycles, so that none of them saw it end, and the held command was formed under the one that ended.
 What stays open: the reader keeps ten contexts, so an invalid one that more than ten others overtook is never seen; and the origin
 of a Twist is known only by its publication time, so that a second pipeline on the topic is recognized by its context alone. No queue
 depth can show who published a Twist.
@@ -233,6 +235,8 @@ class Arbiter:
             why = "of another navigation producer"
         if not why and i.origin_ns < self._valid_from():
             why = "published before the pipeline worked for this interval"
+        if not why and i.origin_ns <= self._nav_floor:
+            why = "published before the navigation binding came into force"
         if why:
             self._input = None
             self._refuse(why)

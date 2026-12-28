@@ -172,6 +172,64 @@ def test_a_context_that_grew_too_old_and_is_renewed():
     assert still(b) and resumes(b)
 
 
+def expiring():
+    """A Twist accepted at T, 7.5 ms before the only context reaches its limit of 3.0 s. The lease goes on."""
+    b = Pair()
+    b.standby()
+    b.lease()
+    b.context()
+    b.old = b.wall
+    for k in range(1, 91):
+        b.pass_time(0.03325)
+        if k % 3 == 0:
+            b.lease()
+        b.send(0.1)
+        o = b.out()
+    assert not zero(o)
+    b.T = b.wall
+    return b
+
+
+FIRST = {"nobody": lambda b: None, "a lease": lambda b: b.lease(), "a new Twist": lambda b: b.send(0.1), "a repeated context": lambda b: b.context(stamp=b.stamp),
+         "a cycle": lambda b: still(b)}
+
+
+@pytest.mark.parametrize("first", FIRST)
+def test_a_held_twist_does_not_outlive_the_binding_whoever_sees_its_end(first):
+    """INC4B3-F01. Whatever the arbiter handles between the end and the return, the held Twist is gone with the return, and the arbiter
+    says so at once, so that the node sends the zero without waiting for its next cycle."""
+    b = expiring()
+    to(b, 9)
+    FIRST[first](b)
+    to(b, 12.5)
+    ended = b.context(valid_from=b.old)
+    assert ended == (first != "a cycle")                     # that one has dropped the Twist and sent the zero itself
+    assert still(b)
+    to(b, 33)
+    assert still(b) and resumes(b)
+
+
+@pytest.mark.parametrize("ms, stays", [(7.4, True), (7.6, False)])
+def test_the_held_twist_ends_with_the_age_limit_and_not_with_a_renewal(ms, stays):
+    b = expiring()
+    to(b, ms)
+    assert b.context(valid_from=b.old) != stays
+    to(b, 33)
+    assert moves(b) if stays else still(b)
+
+
+def test_a_twist_taken_after_the_return_is_not_retired_by_renewals():
+    b = expiring()
+    to(b, 12.5)
+    b.context(valid_from=b.old)
+    to(b, 20)
+    b.lease()
+    b.send(0.1)
+    for ms in (30, 60, 90):
+        to(b, ms)
+        assert not b.context(valid_from=b.old) and moves(b)
+
+
 def test_a_dispute_that_ends_by_time_is_a_return_too():
     """Two producers spoke; the dispute ends 3.0 s after the last word of the replaced one, without any message."""
     b = bound()

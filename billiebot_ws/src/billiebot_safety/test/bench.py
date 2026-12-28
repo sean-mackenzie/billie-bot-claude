@@ -56,7 +56,7 @@ class Bench:
         self.stamp = max(self.stamp + 1, self.wall)      # a producer's own stamps increase
         put(m.header.stamp, self.stamp if stamp is None else stamp)
         put(m.output_valid_from, self.wall if valid_from is None else valid_from)
-        self.a.on_context(m, self.t)
+        return self.a.on_context(m, self.t)
 
     def send(self, v=0.1, w=0.0, delay=0.0, held=0.0, stamp=None, **kw):
         """One command published `delay` seconds ago; a manual one is stamped `held` seconds before that, when the operator's
