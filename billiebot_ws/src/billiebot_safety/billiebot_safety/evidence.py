@@ -71,14 +71,27 @@ class Wheels:
     Stationary measurements belong together only if the wheels were measured all the time between them: same process, no
     Motor Nano reset, no rejected sample, not further apart than the driver measures in one interval, and no status missing or
     out of order in between (INC4B-F03): a missing one may have been the one that reported motion. The sequence shows only that
-    nothing was hidden; what was measured is still told by the stamp. A status that was received and says that its encoder poll
-    failed hides nothing: the driver measures across it, and the next sample counts everything since the last one."""
+    nothing was hidden; what was measured is still told by the stamp.
+
+    A status that brings no new measurement has to be explained, or the pair ends with it (INC4B2-F03):
+      * a missed poll hides nothing, because the driver measures across it and its next sample counts everything since the last
+        one. It is recognized by all that the driver says of one: not valid, no wheel value, the stamp and the counts of
+        resets and rejections of the last sample, and an age that has grown since the last status;
+      * a claimed measurement that is not finite or shows motion under a stamp that does not advance, and an invalid status
+        with anything else than the above, contradict themselves: what the wheels did is unknown (`moving` None);
+      * standing wheels under a repeated or older stamp are no news of motion, but the driver never says so twice of one sample: the
+        measurement before it stays known and is no longer the first of a pair.
+    What BaseStatus cannot show is the interval a measurement covers. That it begins at the last accepted sample is the driver's
+    contract (SW §13.9: a sample that is only a new reference is not reported as a measurement); a longer one than
+    MAX_INTEGRATION_GAP_S is never joined."""
 
     def __init__(self, limit: float):
         self.limit = limit
         self.moving: bool | None = None              # of the latest measurement
         self._instance, self._stamp, self._breaks, self._sequence = "", 0, None, 0
         self._at = self._previous = -math.inf        # its date; date of the stationary one directly before it
+        self._first = False                          # it may be the first of a pair
+        self._age = math.inf                         # stated in the last status
 
     def offer(self, m: Any, stamp_ns: int, moving: bool | None, t: float, latency: float, held: float = 0.0, usable: bool = True) -> bool:
         """Every status of the driver, in the order received; usable: it refreshed the status watchdog. latency: age of the stamp
@@ -90,17 +103,29 @@ class Wheels:
         self._sequence = max(self._sequence, m.status_sequence)
         if not follows or not usable or not m.instance_id.strip():
             self._forget()
-        if not usable or not m.instance_id.strip() or moving is None or stamp_ns <= self._stamp:
+        if not usable or not m.instance_id.strip():
+            return False
+        breaks, before, self._age = (m.resets_detected, m.rejected_samples), self._age, m.measurement_age
+        if not m.measured_valid:
+            missed = (stamp_ns == self._stamp and breaks == self._breaks and all(map(math.isnan, m.measured_cpf))
+                      and before + EPS < m.measurement_age < math.inf)
+            if not missed:
+                self._forget()
+            return False
+        if moving is None or stamp_ns <= self._stamp:
+            self._first, self._previous = False, -math.inf
+            if moving is not False:
+                self._forget()
             return False
         self._stamp = stamp_ns
-        breaks, age = (m.resets_detected, m.rejected_samples), max(m.measurement_age + held, latency)
+        age = max(m.measurement_age + held, latency)
         broken, self._breaks = breaks != self._breaks, breaks
-        if not math.isfinite(age) or m.measurement_age < 0.0 or latency < -FUTURE or age > self.limit + EPS or t - age <= self._at:
+        if not math.isfinite(age) or m.measurement_age < 0.0 or latency < -FUTURE or m.measurement_age > latency + SAMPLING_ERROR or age > self.limit + EPS or t - age <= self._at:
             self._forget()
             return False
-        joined = self.moving is False and not moving and not broken and t - age - self._at <= MAX_INTEGRATION_GAP_S + EPS
+        joined = self._first and self.moving is False and not moving and not broken and t - age - self._at <= MAX_INTEGRATION_GAP_S + EPS
         self._previous = self._at if joined else -math.inf
-        self.moving, self._at = moving, t - age
+        self.moving, self._at, self._first = moving, t - age, True
         return True
 
     def _forget(self) -> None:
