@@ -17,10 +17,11 @@ import time
 import pytest
 
 from billiebot_interfaces.msg import BaseStatus, MotionChainStatus, MotionCommand, SafetyStatus
-from billiebot_tests.e2_harness.chain import (CYCLE, FRONT, GATEWAY, LATENCY, MANUAL, MAP, NAVIGATION, NONE, POWER, STOP_BOUND, SUPERVISOR_CYCLE,
-                                              Chain, stamp_s)
+from billiebot_tests.e2_harness.chain import (CYCLE, FRONT, GATEWAY, LATENCY, MANUAL, MAP, NAVIGATION, NONE, POWER, REPLY, STOP_BOUND,
+                                              SUPERVISOR_CYCLE, Chain, stamp_s)
 from billiebot_tests.e2_harness import timing
 from billiebot_tests.e2_harness.drivers import HostFaults, events, qualified_inputs, replies, repository_inputs, restarts
+from billiebot_tests.e2_harness.resets import after_reset
 
 S, C = SafetyStatus, MotionChainStatus
 
@@ -1280,9 +1281,20 @@ def test_software_stop_timing_and_latches_across_a_supervisor_restart(chain, evi
     c.timing(c.finish())
 
 
+def only_the_reset(c, *others):
+    """The latched faults are the reset and `others`. If a cycle of the supervisor falls between the status of the poll whose reply the reset
+    destroyed and the next one, it has also latched that there was no valid measurement: true, and before the reset was known."""
+    at = lambda f: f.time.sec + f.time.nanosec * 1e-9                                              # noqa: E731
+    found = {f.code: f for f in c.status().latched_faults}
+    missed = found.pop("FLT-BASE-COMM", None)
+    return set(found) == {"FLT-BASE-RESTART", *others} and (missed is None or (
+        missed.detail == "C4: no valid wheel measurement" and at(missed) <= at(found["FLT-BASE-RESTART"])))
+
+
 @pytest.mark.parametrize("boot_ms", [5, 1000])
 def test_a_reset_of_the_motor_nano_under_a_running_authorization(chain, evidence, boot_ms):
-    """Interval from the reset to the poll that reveals it and to the first zero or silence, and the targets in between."""
+    """Interval from the reset to the poll that reveals it and to the first zero or silence, and the targets in between. A short boot shows as
+    a reset, which gets one zero (OD-INC4B4-01); a normal one is a communication fault first, whose zero the bootloader discards."""
     c = chain(motor_faults=[{"fault": "reset", "trigger": {"at_moving_frame": 30}, "params": {"boot_silent_ms": boot_ms}}])
     c.drive(NAVIGATION, seconds=0.0)
     want = {"FLT-BASE-RESTART", "FLT-BASE-COMM"}
@@ -1298,7 +1310,55 @@ def test_a_reset_of_the_motor_nano_under_a_running_authorization(chain, evidence
     nonzero = [a for a in after if a[1] == "m" and a[2] != (0, 0)]
     reveal = next(a[0] for a in after if a[1] == "e")
     assert len(nonzero) <= 1 and all(n[0] <= 4 * CYCLE + LATENCY for n in nonzero)
+    assert [a[2] for a in after if a[1] == "m" and a[0] >= reveal] == ([(0, 0)] if boot_ms == 5 else [])
+    assert only_the_reset(c) if boot_ms == 5 else c.latched() == want         # and no missing motion of wheels that were stopped
     evidence.set(reset_to_revealing_poll_s=reveal, reset_to_latch_s=round(t - reset, 4), targets_after_reset=len(nonzero))
+
+
+@pytest.mark.parametrize("case", ["acknowledged", "reply-lost", "refused", "pushed"])
+def test_a_target_in_the_restarted_controller_under_a_running_mission(chain, run_dir, evidence, case):
+    """INC4B4-F01 through the installed supervisor and arbiter. The reset destroys the reply to an `e`; the target of that cycle always reaches
+    the restarted controller before the driver can know. One zero ends it (OD-INC4B4-01), or, when the host refuses that write, the
+    controller's auto-stop. The supervisor latches the reset and, unless the wheels are turned by hand, nothing else."""
+    host = HostFaults(run_dir, "motor-host")
+    at = 90 if case == "refused" else 30
+    faults = [{"fault": "reset", "trigger": {"at_moving_frame": at}, "params": {"boot_silent_ms": 5, "request": "e"}}]
+    if case == "reply-lost":
+        faults.append({"fault": "no_reply", "trigger": {"at_moving_frame": at}, "params": {"request": "m 0 0"}})
+    if case == "pushed":
+        faults.append({"fault": "external_motion", "trigger": {"at_moving_frame": at}, "params": {"wheel": "both", "counts_per_s": 400}})
+    c = chain(motor_faults=faults, env={"motor_nano_driver": host.env})
+    c.drive(NAVIGATION, seconds=0.0)
+    if case == "refused":
+        host.cut_next_zero(0)
+    t, _ = c.until(lambda s: "FLT-BASE-RESTART" in {f.code for f in s.latched_faults}, 8.0, "reset latched")
+    c.windows[-1]["end"] = t + LATENCY
+    time.sleep(2.8)                                                          # the old false FLT-BASE-NOMOTION came 1.8 s after the reset
+    s, b, codes = c.status(), c.base(), c.latched()
+    assert only_the_reset(c, *(["FLT-BASE-UNCMD"] if case == "pushed" else [])), c.describe()
+    refused = c.up.call("clear", caller=GATEWAY, session_id=c.up.session, fault_codes=sorted(codes))
+    assert not refused.accepted and not c.request(NAVIGATION).accepted and not c.request(MANUAL).accepted
+    e = s.stop_evidence
+    want = {"refused": e.ZERO_NOT_ISSUED, "reply-lost": e.ZERO_ISSUED}.get(case, e.ZERO_ACKNOWLEDGED)
+    assert e.authorization_revoked and e.zero_command == want == b.zero_command
+    assert (e.measured_cessation == e.CESSATION_CONFIRMED) == (case != "pushed")
+    assert b.driver_state == BaseStatus.STATE_FAULT_RESET and not b.no_motion_events and not b.tracking_events
+    c.finish()
+    r = after_reset(c.motor, [(x, d["decision"]) for x, d in c.decisions("motor_nano_driver")])
+    wall = [x for x, y in events(c.motor, "RESET") if y["detail"]["reason"] == "fault"][-1]
+    r["supervisor"] = [(round((x - wall) * 1e3, 1), d["decision"][:90]) for x, d in c.decisions("supervisor") if x > wall]
+    r["cessation_after_revocation_s"] = e.cessation_delay
+    (run_dir / "reset.json").write_text(json.dumps(r, indent=1))
+    evidence.set(**{f"reset_{k}_ms": str(v) for k, v in r.items() if k not in ("driver", "supervisor")})
+    assert [x for _, x in r["targets_before_poll"]] == [(31, 31)] and not r["targets_after_poll"], r      # the stimulus, and its end
+    if case == "refused":
+        assert not r["zeros_after_poll"] and 500 < r["auto_stop_of_a_target"] - r["targets_before_poll"][0][0] <= 520
+    else:
+        assert len(r["zeros_after_poll"]) == 1 and r["zeros_after_poll"][0] - r["poll"] < (REPLY + LATENCY) * 1e3
+        assert r["zeros_after_poll"][0] - r["targets_before_poll"][0][0] < 250 and r["auto_stop_of_a_target"] is None
+    entered = next(x for x, what in r["driver"] if what == "FAULT_RESET")
+    wrote = [x["write"] for x in host.log() if "write" in x and (x["t"] - wall) * 1e3 > entered - 0.5]
+    assert wrote[0] == ("" if case == "refused" else "m 0 0\r") and set(wrote[1:]) == {"e\r"}
 
 
 @pytest.mark.parametrize("case", ["slow-replies", "partial-write"])

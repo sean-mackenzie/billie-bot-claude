@@ -725,6 +725,7 @@ def test_device_loss_is_terminal(state):
 
 # ------------------------------------------------------------------------------------ resets
 def test_a_device_reset_faults_and_stops_all_motor_commands():
+    """All but one: the reset zero (OD-INC4B4-01; test_reset_stop.py)."""
     rig = Rig()
     rig.active(0.2, cycles=60)
     m = len(rig.port.sent(b"m"))
@@ -732,9 +733,10 @@ def test_a_device_reset_faults_and_stops_all_motor_commands():
     report = rig.drive(0.2)
     assert report.state == core.FAULT_RESET and "FLT-BASE-RESTART" in report.reasons[0]
     assert report.odometry is None and report.odometry_discontinuity and report.resets_detected == 1
+    assert rig.port.sent(b"m")[m:] == [ZERO] and rig.port.sent()[-2:] == [b"e", ZERO]
     for _ in range(30):
         report = rig.drive(0.2)
-    assert len(rig.port.sent(b"m")) == m and report.state == core.FAULT_RESET and report.odometry is None
+    assert len(rig.port.sent(b"m")) == m + 1 and report.state == core.FAULT_RESET and report.odometry is None
 
 
 def test_an_impossible_delta_is_rejected_flagged_and_recovered():

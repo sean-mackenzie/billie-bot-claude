@@ -34,6 +34,7 @@ from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDB
                                                 qualified_inputs, replies, repository_inputs, start_driver, unauthorized, wire,
                                                 wrong_baud)
 from billiebot_tests.e2_harness.processes import wait_for
+from billiebot_tests.e2_harness.resets import after_reset, clock_offset, driver_decisions
 from billiebot_tests.e2_harness.ros import DomainLease
 from billiebot_tests.e2_harness.simulators import start_simulator
 
@@ -689,7 +690,8 @@ def test_a_reset_of_the_device_stops_all_motor_commands(motor, name, silent_ms, 
     """A reset shorter than the reply tolerance shows as counts near zero (FAULT_RESET). With a normal silent
     boot the communication fault comes first, and the reset is recognized when the device answers again.
     The two short boots hit an `e` and an `m`. If the reply to `e` is lost, one authorized target can follow before the
-    next `e` shows the reset: until then nothing distinguishes it from a lost reply."""
+    next `e` shows the reset: until then nothing distinguishes it from a lost reply. After that `e` the driver sends one zero and no other
+    motor command (OD-INC4B4-01); after a communication fault, which has had its own zero, none."""
     m = motor(name=name, faults=[{"fault": "reset", "trigger": {"at_command": at}, "params": {"boot_silent_ms": silent_ms}}])
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
@@ -709,10 +711,83 @@ def test_a_reset_of_the_device_stops_all_motor_commands(motor, name, silent_ms, 
     reset = events(m.sim, "RESET")[-1][0]
     shown = next(tt for tt, c, _ in trace if c == "e" and tt > reset)         # the first reply that can show the reset
     blind = [x for x in targets(trace, reset, shown) if x != (0, 0)]
-    assert len(blind) <= 1 and all(x == (0, 0) for x in targets(trace, shown)) and not targets(trace, t)
+    assert len(blind) <= 1 and targets(trace, shown) == ([(0, 0)] if silent_ms < 20 else [])
     assert silent_ms >= 20 or shown - reset <= CYCLE + 2 * REPLY + LATENCY
     assert not [o for tt, o in m.odom if tt > t]                             # nothing integrated across the reset
     assert max(o.twist.twist.linear.x for _, o in m.odom) < 0.25
+
+
+def reset_at(request, frame=30):
+    """5 ms of silence, right after the controller has executed the next `request`."""
+    return {"fault": "reset", "trigger": {"at_moving_frame": frame}, "params": {"boot_silent_ms": 5, "request": request}}
+
+
+@pytest.mark.parametrize("case", ["acknowledged", "reply-lost", "refused", "partly-written", "after-a-target", "inhibited", "pushed"])
+def test_the_one_zero_after_a_reset(motor, run_dir, evidence, case):
+    """OD-INC4B4-01, INC4B4-F01. Except in `after-a-target` and `inhibited` the reset destroys the reply to an `e`, so that an authorized
+    target always reaches the restarted controller before the driver can know: the test fails if it did not. Judged separately: the bytes
+    the host wrote, the commands the controller executed, and what the driver reports."""
+    host = HostFaults(run_dir, "motor-host")
+    late = case in ("refused", "partly-written")                             # time to give the order, after the zero of the start
+    request = {"after-a-target": "m 31 31", "inhibited": "m 0 0"}.get(case, "e")
+    faults = [reset_at(request, 75 if late else 30)]
+    if case == "reply-lost":
+        faults.append({"fault": "no_reply", "trigger": {"at_moving_frame": 30}, "params": {"request": "m 0 0"}})
+    if case == "pushed":                                                     # by hand, from just before the reset on
+        faults.append({"fault": "external_motion", "trigger": {"at_moving_frame": 30}, "params": {"wheel": "both", "counts_per_s": 400}})
+    m = motor(name=case, faults=faults, env=host.env)
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT, seconds=1.3 if case == "inhibited" else 0.0)
+    if late:
+        host.cut_next_zero(0 if case == "refused" else 4)
+    if case == "inhibited":
+        m.station.set(STANDBY)
+    offset = clock_offset()
+    t, _ = m.until(BaseStatus.STATE_FAULT_RESET, 10.0)
+    before = [s.driver_state for tt, s in m.status if tt < t][-1]
+    m.station.hold(STRAIGHT, 0.5)                                            # the authorization goes on, then a new one
+    m.station.hold(STANDBY, 0.3)
+    m.station.hold(STRAIGHT, 2.0)                                            # the old false FLT-BASE-NOMOTION came 1.8 s after the reset
+    rows = [s for tt, s in m.status if tt >= t]
+    m.finish()
+    assert abs(clock_offset() - offset) < 0.005
+    r = after_reset(m.sim, driver_decisions(m.driver.process.output(), offset))
+    (run_dir / "reset.json").write_text(json.dumps(r, indent=1))
+    evidence.set(**{f"reset_{k}_ms": str(v) for k, v in r.items() if k != "driver"})
+    entered = next(tt for tt, what in r["driver"] if what == "FAULT_RESET")
+
+    # the stimulus
+    retained = case not in ("after-a-target", "inhibited")
+    assert [x for _, x in r["targets_before_poll"]] == ([(31, 31)] if retained else []), r
+    assert before == (BaseStatus.STATE_INHIBITED if case == "inhibited" else BaseStatus.STATE_ACTIVE)
+    # the controller
+    zeros = r["zeros_after_poll"]
+    assert not r["targets_after_poll"] and len(zeros) == (case != "refused"), r
+    if case == "refused":                                                    # only the independent auto-stop ends the target
+        assert 500 < r["auto_stop_of_a_target"] - r["targets_before_poll"][0][0] <= 520
+    else:
+        assert r["auto_stop_of_a_target"] is None and zeros[0] - r["poll"] < (CYCLE + 3 * REPLY + LATENCY if case == "partly-written" else REPLY + LATENCY) * 1e3
+        assert not retained or zeros[0] - r["targets_before_poll"][0][0] < 250                     # long before the auto-stop would
+        assert case == "partly-written" or zeros[0] >= entered - 2           # inhibited first; the simulator's clock has steps of 1 ms
+    assert bool(r["zero_replies_lost"]) == (case == "reply-lost") and (case == "pushed" or r["last_measured_motion"] < 1800)
+    # the bytes, as the host accepted them, from the poll that shows the reset to the end of the process
+    wall = [t_reset for t_reset, e in events(m.sim, "RESET") if e["detail"]["reason"] == "fault"][-1]
+    wrote = [(e["t"], e["write"]) for e in host.log() if "write" in e and (e["t"] - wall) * 1e3 > entered - 0.5]
+    first = {"refused": [""], "partly-written": ["m 0 ", "\r"]}.get(case, ["m 0 0\r"])
+    assert [w for _, w in wrote][:len(first)] == first and {w for _, w in wrote[len(first):]} == {"e\r"}, wrote[:6]
+    # the report
+    want = {"refused": BaseStatus.ZERO_NOT_ISSUED, "partly-written": BaseStatus.ZERO_NOT_ISSUED,
+            "reply-lost": BaseStatus.ZERO_ISSUED}.get(case, BaseStatus.ZERO_ACKNOWLEDGED)
+    open_ = "the zero command is not acknowledged"
+    for s in rows:
+        assert s.driver_state == BaseStatus.STATE_FAULT_RESET and s.resets_detected == 1 and s.odometry_discontinuity
+        assert "FLT-BASE-RESTART" in s.reasons[0] and s.zero_command == want and (open_ in s.reasons) == (want != BaseStatus.ZERO_ACKNOWLEDGED)
+        assert not s.no_motion_events and not s.tracking_events and not any(s.no_motion) and not any(s.tracking_fault)
+        assert not s.command_accepted and list(s.target_cpf) == [0, 0]
+    assert not rows[0].measured_valid and rows[0].command_acknowledged == (want == BaseStatus.ZERO_ACKNOWLEDGED)
+    assert bool(rows[-1].uncommanded_events) == (case == "pushed") and rows[-1].measured_valid
+    assert not [o for tt, o in m.odom if tt > t]
 
 
 def test_a_sensor_nano_on_the_motor_port_gets_no_command(motor):
