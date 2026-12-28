@@ -26,8 +26,14 @@ cycles counts, and again at output. A replaced process is not accepted again; if
 publishing Twists that name no author, and none is used for the life of a context.
 A context that does not name its producing process vouches for nothing (INC4B-F01): no later one could be told to come from the
 same process or from another. It ends the context in use, whoever sent it, and is otherwise forgotten, so that the next
-proper context is accepted. Whenever a context ends the binding, or another process takes over, a Twist published before that
-moment is refused also when the binding returns (`_nav_floor`): it may still have been on its way.
+proper context is accepted.
+Between the end of a binding and its return, whatever ended it, a Twist belongs to nothing, and it can be delivered after the return.
+The return is therefore a boundary of its own (`_nav_floor`, INC4B2-F04): only a Twist published after the arbiter saw the binding come
+into force counts, whichever process states it and however early its `output_valid_from`. The same holds for the first binding of an
+interval and for one that returns because two producers stopped disputing it. Renewals of a binding in force move no boundary.
+What stays open: the reader keeps ten contexts, so an invalid one that more than ten others overtook is never seen; and the origin
+of a Twist is known only by its publication time, so that a second pipeline on the topic is recognized by its context alone. No queue
+depth can show who published a Twist.
 
 Input age counts from its origin (operator input; Twist: publication) and further on the monotonic clock. Both system times that are
 compared come from this host. When its clock is stepped, everything held is dropped; set back, samples look older than the
@@ -104,7 +110,8 @@ class Arbiter:
         self._context_stamp: tuple[str, int] | None = None
         self._replaced: deque[str] = deque(maxlen=16)        # producer instances that another one has followed
         self._disputed = -math.inf                           # until then two producers are known to speak
-        self._nav_floor = 0                                  # system time of the latest end or change of the navigation binding
+        self._bound = False                                  # navigation context and lease agree, as last seen
+        self._nav_floor = 0                                  # system time when they last came to, or the producer changed
         self._newest = 0                                     # origin of the latest input taken
         self._offset: tuple[int, float] | None = None        # (system minus monotonic time [ns], when)
         self._last, self._last_t = (0.0, 0.0), 0.0         # command and instant of the last cycle
@@ -126,14 +133,23 @@ class Arbiter:
                                                interruptions)
         if interval != self._interval:
             self._interval, self._boundary, self._input, self._last = interval, self._clock, None, (0.0, 0.0)
+            self._bound = False
+        self._bind(lease, t)
         return lease
+
+    def _bind(self, lease: Lease | None, t: float) -> None:
+        """Notes whether the navigation binding holds at t. When it comes into force, everything published until now is refused."""
+        holds = lease is not None and lease.source == SOURCE_NAVIGATION and not self._context_problem(lease, t)
+        if holds and not self._bound:
+            self._nav_floor = max(self._nav_floor, self._clock, self._wall(t) or 0)
+        self._bound = holds
 
     def _check_clock(self, t: float, wall_ns: int) -> None:
         self._clock = max(self._clock, wall_ns)
         offset = wall_ns - round(t * 1e9)
         if self._offset is not None and abs(offset - self._offset[0]) > STEP_NS + SLEW * 1e9 * abs(t - self._offset[1]):
             self._refuse("the system clock was stepped")
-            self._boundary, self._input, self._context, self._context_stamp = self._clock, None, None, None
+            self._boundary, self._input, self._context, self._context_stamp, self._bound = self._clock, None, None, None, False
         self._offset = offset, t
 
     def _wall(self, t: float) -> int | None:
@@ -173,14 +189,17 @@ class Arbiter:
             self._refuse("navigation not selected")
         elif (why := self._context_problem(lease, t)):
             self._refuse(why)
-        elif published_ns < max(self._valid_from(), self._nav_floor):
+        elif published_ns < self._valid_from():
             self._refuse("published before the pipeline worked for this interval")
+        elif published_ns <= self._nav_floor:
+            self._refuse("published before the navigation binding came into force")
         else:
             self._take(v, w, published_ns, published_ns, t, wall_ns, self._context[0].instance_id)
 
     def on_context(self, m: Any, t: float) -> bool:
         """Returns whether it ended the command in use, so that the zero must not wait for the next cycle."""
         stamp, wall = nanoseconds(m.header.stamp), self._wall(t)
+        self._bind(self.gate.held(t)[0], t)                  # the one in use may have ended by its age
         instance, last = self._context_stamp or (m.instance_id, -1)
         replaced = False
         if not names_a_process(m.instance_id):
@@ -200,8 +219,8 @@ class Arbiter:
                 self._replaced.append(instance)
             self._context, self._context_stamp = (m, t), (m.instance_id, stamp)
         lease = self.gate.held(t)[0]
-        if wall is not None and (replaced or lease is None or self._context_problem(lease, t)):
-            self._nav_floor = max(self._nav_floor, wall)
+        self._bound = self._bound and not replaced
+        self._bind(lease, t)
         return self._revalidate(lease, t)
 
     def _revalidate(self, lease: Lease | None, t: float) -> bool:

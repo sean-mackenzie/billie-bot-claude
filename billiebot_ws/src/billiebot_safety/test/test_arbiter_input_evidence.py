@@ -132,6 +132,7 @@ def test_a_retained_context_is_as_old_as_its_stamp(age, valid):
     b.out()
     b.pass_time(0.01)
     b.context(valid_from=1, stamp=b.wall - round(age * 1e9))
+    b.pass_time(0.001)                                                                 # at the instant of the binding itself: refused (INC4B2-F04)
     b.send(0.1)
     o, d = next_cycle(b)
     assert moves(o, d) == valid
@@ -269,6 +270,7 @@ def test_a_clock_step_makes_no_old_input_new(source, step):
     if step > 0:                                                                       # set back: refused until it catches up
         if source == NAV:
             b.context(valid_from=1)
+        b.pass_time(0.001)
         b.send(0.1)
         assert moves(*next_cycle(b))
 
