@@ -3,6 +3,9 @@
 A decision reaches the wire in the callback that made it: the lease first, then the status, then the latch record. In between
 the lease is renewed, and the status repeated, at the renewal rate (0.10 s). The conditions are evaluated twice as often, so that
 an input which passes its age limit is found well within the one cycle that V2-SAF-015 allows.
+
+A lease that grants goes out only directly after such an evaluation: writing the latch record can hold this process up for longer than
+its evidence may age, and the callback that runs first afterwards must not renew or widen anything on its own (INC4B2-F02).
 """
 
 from __future__ import annotations
@@ -162,8 +165,10 @@ class SafetySupervisor(Node):
         return result
 
     def _after(self, renew: bool = False) -> None:
-        s, now = self.core, time.monotonic()
-        key = (s.mode, s.source, s.mission, s.interruption, s.envelope, s.hold.active, tuple(sorted(s.state.latches)))
+        s = self.core
+        if not renew and s.authorized and self._key() != self._last:
+            self._evaluate()
+        now, key = time.monotonic(), self._key()
         changed = key != self._last
         self._last = key
         if changed or renew:
@@ -174,6 +179,10 @@ class SafetySupervisor(Node):
         s.log.clear()
         if not s.save():
             self.get_logger().error(s.store_problem, throttle_duration_sec=5.0)
+
+    def _key(self) -> tuple:
+        s = self.core
+        return s.mode, s.source, s.mission, s.interruption, s.envelope, s.hold.active, tuple(sorted(s.state.latches))
 
     def _evaluate(self) -> None:
         now = time.monotonic()
@@ -266,6 +275,8 @@ class SafetySupervisor(Node):
                         a.accepted = True                    # nothing is authorized; a stop is never refused
                     return a
                 self._decide(lambda _, t, held: handler(q, a, t), None)
+                if kind is srv.RequestMotion and a.accepted and not self.core.authorized:
+                    a.accepted, a.epoch, a.reasons = False, 0, [self.core.stop.cause]        # it ended before its first lease
                 return a
             self.create_service(kind, name, call)
         serve(srv.OpenSession, "/operator/open_session", self._open)
@@ -283,7 +294,7 @@ class SafetySupervisor(Node):
         a.accepted, a.reasons = self.core.close_session(q.caller, q.session_id, q.reason, t)
 
     def _request(self, q, a, t) -> None:
-        a.accepted, a.reasons = self.core.request_motion(q.caller, q.source.value, q.session_id, q.mission_id, t)
+        a.accepted, a.reasons = self.core.request_motion(q.caller, q.source.value, q.session_id, q.mission_id, t, time.monotonic)
         a.epoch = self.core.epoch if a.accepted else 0
 
     def _release(self, q, a, t) -> None:

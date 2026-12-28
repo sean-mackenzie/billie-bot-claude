@@ -1,6 +1,7 @@
 """Test double of everything the supervisor listens to: a controlled clock and one method per producer. Values are written
 out here (SW §23.4, §26.7); they are not read from the package. `eligible` stands in for the qualification record only."""
 
+import inspect
 from types import SimpleNamespace
 
 from billiebot_base.authorization import ENV_MANUAL, ENV_NEAR_DOG, ENV_NORMAL, Envelope
@@ -198,7 +199,12 @@ class World:
 
     def request(self, source=NAV, mission=None, **kw):
         kw = {"caller": MM if source == NAV else GW, "sid": self.sid, **kw}
-        return self.s.request_motion(kw["caller"], source, kw["sid"], ("mission-1" if source == NAV else "") if mission is None else mission, self.t)
+        return self.s.request_motion(kw["caller"], source, kw["sid"], ("mission-1" if source == NAV else "") if mission is None else mission, *self.now())
+
+    def now(self):
+        """The time arguments of request_motion: also its clock, in the revisions that ask for one (INC4B2-F02)."""
+        asks = "clock" in inspect.signature(core.Supervisor.request_motion).parameters
+        return (self.t, lambda: self.t) if asks else (self.t,)
 
     def moving(self, source=NAV):
         self.ready()

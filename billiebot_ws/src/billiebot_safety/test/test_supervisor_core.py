@@ -68,7 +68,7 @@ def test_every_epoch_begins_without_authority_and_nothing_starts_by_itself(w):
 
 
 def test_a_request_during_starting_is_refused(w):
-    assert "STARTING" in "".join(w.s.request_motion(MM, NAV, "s", "m", w.t)[1])
+    assert "STARTING" in "".join(w.s.request_motion(MM, NAV, "s", "m", *w.now())[1])
 
 
 def test_a_new_grant_needs_three_standby_messages_after_the_last_one(w):

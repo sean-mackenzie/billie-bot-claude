@@ -2,7 +2,8 @@
 
 Every method takes the instant `t` of the decision: the present, monotonic, never a receipt time. An input also takes `held`, the
 time it may have waited before this process looked at it (evidence.ReceiptClock); it ages the evidence and nothing else, so that a
-backlog can neither look current nor move a deadline (INC4B-F02). Messages are read by
+backlog can neither look current nor move a deadline (INC4B-F02). `request_motion` alone writes to the disk before it decides, and
+is therefore given the clock as well: what held before the write is judged again after it (INC4B2-F02). Messages are read by
 attribute. `step` is called at the lease renewal rate; `lease` gives the content of the next IF-ROS-04 message.
 
     STARTING --> MONITORING --> MANUAL | MISSION          only by an accepted request
@@ -536,10 +537,13 @@ class Supervisor:
         else:
             self.envelope = base
 
-    def step(self, t: float) -> None:
+    def _expiry(self) -> None:
         exp = self.cfg.override_expires
         if exp is not None and self.wall() >= exp:
             self._expired = True                             # for good: setting the clock back restores nothing
+
+    def step(self, t: float) -> None:
+        self._expiry()
         if self.mode == STARTING and t - self._start >= START_S and self._standby >= STANDBY:
             self.mode = MONITORING
             self.log.append((t, "start-up complete, motion inhibited"))
@@ -630,12 +634,38 @@ class Supervisor:
         self.log.append((t, "session closed"))
         return True, []
 
-    def request_motion(self, caller: str, source: int, sid: str, mission: str, t: float) -> tuple[bool, list[str]]:
+    def request_motion(self, caller: str, source: int, sid: str, mission: str, t: float, clock: Callable[[], float]) -> tuple[bool, list[str]]:
+        """A successor must know of the authority before the first lease exists, so the record is written first. That can take
+        longer than the evidence may age. Nothing is granted on what was true before the write: every condition of the request is
+        judged again at the time after it, and only that judgement grants. A refusal then leaves no trace but the record, which
+        says `authority` until the caller's next `save`; a successor that finds it so latches FLT-SUP-RESTART."""
         self.supervise(t)
         if source not in (SOURCE_MANUAL, SOURCE_NAVIGATION):
             return False, ["unknown motion source"]
-        nav = source == SOURCE_NAVIGATION
         self._view = source
+        if not (why := self._request_problems(caller, source, sid, mission, t)):
+            self.state.authority = self.unsaved = True
+            began, saved, t = t, self.save(), clock()
+            why = self._request_problems(caller, source, sid, mission, t) if saved else [self.store_problem]
+            if why:
+                self.state.authority, self.unsaved = False, True
+                if saved:
+                    why.append(f"found after the latch record was written, which took {t - began:.3f} s; request again")
+        if why:
+            self.log.append((t, f"request for source {source} refused: {'; '.join(why)}"))
+            return False, why
+        self.mode, self.source, self.mission = (MISSION if source == SOURCE_NAVIGATION else MANUAL), source, mission
+        self._grants += 1
+        self._granted_publisher = self.graph.value[0][0]
+        self.stop = Stop()
+        self._select(t)
+        self.log.append((t, f"authorized: {MODE_NAMES[self.mode]}"))
+        return True, []
+
+    def _request_problems(self, caller: str, source: int, sid: str, mission: str, t: float) -> list[str]:
+        """Everything that stands against a new authorization at this instant; it changes no authority and latches nothing."""
+        self._expiry()
+        nav = source == SOURCE_NAVIGATION
         why = []
         expected = MISSION_MANAGER if nav else GATEWAY
         if caller != expected:
@@ -654,21 +684,7 @@ class Supervisor:
         m = self.missions.value
         if nav and mission and m is not None and m.mission_id != mission:
             why.append(f"C9: the mission manager reports mission {m.mission_id!r}")
-        if not why:
-            self.state.authority = self.unsaved = True        # known to a successor before the first lease exists
-            if not self.save():
-                self.state.authority = False
-                why.append(self.store_problem)
-        if why:
-            self.log.append((t, f"request for source {source} refused: {'; '.join(why)}"))
-            return False, why
-        self.mode, self.source, self.mission = (MISSION if nav else MANUAL), source, mission
-        self._grants += 1
-        self._granted_publisher = self.graph.value[0][0]
-        self.stop = Stop()
-        self._select(t)
-        self.log.append((t, f"authorized: {MODE_NAMES[self.mode]}"))
-        return True, []
+        return why
 
     def release_motion(self, source: int, sid: str, mission: str, reason: str, t: float) -> tuple[bool, list[str]]:
         self.supervise(t)

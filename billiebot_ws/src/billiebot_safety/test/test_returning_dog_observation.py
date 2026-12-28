@@ -237,7 +237,7 @@ def test_a_hold_set_by_one_returning_observation_survives_the_end_of_its_authori
     w.silent.discard("dog")
     w.positions = []
     w.run(1.5)
-    ok, why = w.s.request_motion(MM, NAV, w.sid, "mission-1", w.t)
+    ok, why = w.s.request_motion(MM, NAV, w.sid, "mission-1", *w.now())
     assert not ok and why == ["proximity hold active"]
 
 
