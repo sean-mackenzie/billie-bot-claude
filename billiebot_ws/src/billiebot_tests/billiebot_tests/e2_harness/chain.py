@@ -288,15 +288,17 @@ FRONT = 0.281                                                # [m] foremost foot
 class Chain:
     def __init__(self, procs, run_dir: Path, domain: int, evidence, *, inputs: dict[str, str] | None = None, eligible: dict | None = None,
                  motor_faults=(), motor_config: dict | None = None, sensor_faults=(), env: dict[str, dict[str, str]] | None = None,
-                 peer_inputs: dict[str, str] | None = None, wait: bool = True, absent=()):
+                 peer_inputs: dict[str, str] | None = None, wait: bool = True, absent=(), durable: bool = False):
         self.procs, self.run_dir, self.domain, self.evidence, self.env = procs, Path(run_dir), domain, evidence, env or {}
         self.inputs = inputs or qualified_inputs(self.run_dir / "inputs", accept=POWER)
         self.peer_inputs = peer_inputs or self.inputs
         # The supervisor writes its latch record through to the disk before each grant and does nothing else meanwhile. On a shared CI
         # disk that took up to 0.34 s, longer than the 0.2 s its inputs may age, and it withdrew what it had just granted. These tests
-        # measure the chain, not that disk: the record is kept in memory, where a new process finds it as well.
+        # measure the chain, not that disk: the record is kept in memory, where a new process finds it as well. `durable`: on the disk of the
+        # run directory, for the tests of the storage itself.
         memory = Path("/dev/shm")
-        self.state_dir = Path(tempfile.mkdtemp(prefix="billiebot-e2-state-", dir=memory if os.access(memory, os.W_OK) else None))
+        self.state_dir = Path(tempfile.mkdtemp(prefix="billiebot-e2-state-", dir=self.run_dir if durable else memory if os.access(memory, os.W_OK) else None))
+        self.altered: set[tuple[str, int]] = set()           # statuses a host fault changed: (instance, sequence)
         self.clock = [time.time() - time.monotonic()]
         self.provider = self.run_dir / "eligibility.json"
         spec = {"manual": True, "mission": True, "map_ids": [MAP], "limits": None} if eligible is None else eligible
@@ -553,7 +555,8 @@ class Chain:
             assert not over, f"targets above the protective limit {c}: {over[:5]} of {len(over)}"
         # A measurement is identified by the stamp: the producer never gives two of them the same one (INC4-F05).
         for i in {m.instance_id for _, m in seen["/base/status"]}:
-            stamps = [stamp_s(m.header) for _, m in seen["/base/status"] if m.instance_id == i and m.measured_valid]
+            stamps = [stamp_s(m.header) for _, m in seen["/base/status"] if m.instance_id == i and m.measured_valid
+                      and (i, m.status_sequence) not in self.altered]
             assert all(a < b for a, b in zip(stamps, stamps[1:])), "two measurements of the driver with one stamp"
         for w in self.windows:
             assert w.get("silent") or any(w["start"] <= t <= w["end"] for t, _ in moving), f"nothing moved in window {w}"

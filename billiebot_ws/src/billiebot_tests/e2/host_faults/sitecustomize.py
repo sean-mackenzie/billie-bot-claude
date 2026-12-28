@@ -9,11 +9,22 @@ The faults stand in for what the kernel or the scheduler can do and a PTY or the
   stall          while the file exists the ROS executor starts no callback; every other thread runs on. The first callbacks
                  it starts afterwards are recorded in their order, by timer function or topic.
   lose_statuses  while the file exists every second BaseStatus is given to nobody, as when a reader's queue overflows.
+  contradict     JSON {"case": name}: while it exists every second BaseStatus contradicts itself (`contradiction`).
+  disk           JSON {"delay_s": s, "fail": "" | "file" | "directory"}: while it exists the flush of a file waits s seconds first, and
+                 the flush of a file or of a directory fails, as on slow or failing storage. A rename before the failing flush of the
+                 directory has happened: whether it will survive is what such an error leaves open.
+  late_command   while the file exists the motor driver's serial thread, having computed a zero target, goes on only when the next
+                 command that asks for motion has reached its gate (or after 0.1 s), as when the operating system suspends it
+                 there. Needs the file `watch_targets` when the process starts; with that alone the thread is only observed.
+                 Recorded for every cycle in which a command reached the gate between the first target and the driver's next look.
 
 Every terminal write and each fault applied is recorded in host-<pid>.jsonl with its wall time."""
 
+import contextlib
 import json
 import os
+import stat
+import threading
 import time
 from pathlib import Path
 
@@ -76,13 +87,94 @@ def _install(control: Path) -> None:
     publish, count = Publisher.publish, [0]
 
     def lossy(self, msg):
+        if type(msg).__name__ == "BaseStatus" and (order := control / "contradict").exists():
+            count[0] += 1
+            if count[0] % 2:
+                with contextlib.suppress(FileNotFoundError, ValueError):         # it has just been withdrawn
+                    case = json.loads(order.read_text())["case"]
+                    contradiction(msg, case)
+                    note(fault="contradict", case=case, sequence=msg.status_sequence, instance=msg.instance_id)
         if type(msg).__name__ == "BaseStatus" and (control / "lose_statuses").exists():
             count[0] += 1
             if count[0] % 2:
                 note(fault="lose_statuses", sequence=msg.status_sequence, instance=msg.instance_id)
                 return None
+        if type(msg).__name__ == "BaseStatus":
+            contradiction.stamp = msg.header.stamp
         return publish(self, msg)
     Publisher.publish = lossy
+
+    flush = os.fsync
+
+    def disk(fd):
+        with contextlib.suppress(FileNotFoundError, ValueError):
+            order = json.loads((control / "disk").read_text())
+            kind = "directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file"
+            if kind == "file" and order.get("delay_s"):
+                time.sleep(order["delay_s"])
+            note(fault="disk", of=kind, delay_s=order.get("delay_s", 0.0) if kind == "file" else 0.0, failed=order.get("fail") == kind)
+            if order.get("fail") == kind:
+                raise OSError(5, "refused by the E2 host fault")
+        return flush(fd)
+    os.fsync = disk
+    if (control / "watch_targets").exists():
+        watch_targets(control, note)
+
+
+def contradiction(m, case):
+    """What no correct driver says (INC4B2-F03). The message is otherwise the one it was about to publish."""
+    if case == "not a number":                   # claims a measurement and has none
+        m.measured_valid, m.measured_cpf = True, [float("nan"), 0.0]
+    elif case == "motion under a repeated stamp":
+        before = contradiction.stamp or m.header.stamp
+        m.measured_valid, m.measured_cpf, m.header.stamp = True, [20.0, 20.0], before
+    elif case == "invalid with a new stamp":     # has a new sample and does not say what it showed
+        m.measured_valid, m.measured_cpf, m.measured_wheel_speed = False, [float("nan")] * 2, [float("nan")] * 2
+    else:
+        raise SystemExit(f"unknown contradiction {case!r}")
+
+
+contradiction.stamp = None
+
+
+def watch_targets(control, note):
+    """INC4B2-F01. Between the driver's computation of a target and its next look at the gate."""
+    from billiebot_base.authorization import AuthorizationGate
+    from billiebot_base.motor_driver_core import MotorDriver
+    plan, begin, evaluate, receive = MotorDriver._plan, MotorDriver._begin_cycle, AuthorizationGate.evaluate, AuthorizationGate.on_command
+    state, arrived = {"first": None, "commands": 0}, threading.Event()
+
+    def begun(self):
+        state["first"] = None
+        return begin(self)
+
+    def planned(self, d):
+        out = plan(self, d)
+        if state["first"] is None:
+            forced = False
+            arrived.clear()
+            state["first"], state["commands"], state["at"] = out[0].counts, state["received"], time.time()
+            if out[0].counts == (0, 0) and (control / "late_command").exists():
+                forced = arrived.wait(0.1)
+            state["forced"] = forced
+        return out
+
+    def looked(self, now):
+        first = state["first"]
+        if first is not None and threading.current_thread().name == "motor_serial":
+            state["first"] = ()
+            if first != () and state["received"] != state["commands"]:
+                note(update_after_target=list(first), v=state["v"], w=state["w"], forced=state["forced"], planned_at=state["at"])
+        return evaluate(self, now)
+
+    def received(self, command, now):
+        receive(self, command, now)
+        state["received"], state["v"], state["w"] = state["received"] + 1, command.v, command.w
+        if command.v or command.w:
+            arrived.set()
+    state["received"] = 0
+    MotorDriver._plan, MotorDriver._begin_cycle = planned, begun
+    AuthorizationGate.evaluate, AuthorizationGate.on_command = looked, received
 
 
 if os.environ.get("E2_HOST_FAULTS"):

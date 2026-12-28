@@ -462,13 +462,14 @@ claims:
       wrote only in part and that could move a wheel, nothing more is written, so nothing executes it. Late replies
       to targets do not lead to a further target. Every start is preceded by an acknowledged m 0 0 of its own for
       RevB's PID reference (OD-INC4B-01), which grants nothing: authority that ends during it lets no target follow.
+      That includes a start by a command that arrives after the driver has computed a zero in the same cycle.
     outstanding: >-
       By OD-INC3B-01 (approved, https://github.com/sean-mackenzie/billie-bot-claude/pull/120#issuecomment-8081700131)
       the driver makes neither the zero attempt nor the encoder polls of SW §13.4 FAULT_COMM after such a write; the text of
       SW §13.4 is reconciled in its next revision, also for the zero before a start (OD-INC4B-01). Residual limits of the transport: bytes that are lost after the host has
       written a complete line cannot be known to the driver; the next request can then execute the merged line.
     tests:
-      - {tier: E2, module: e2.test_e2_safety_chain, cases: [test_manual_and_navigation_controls, test_every_start_begins_with_the_controller_at_rest, test_proximity_hold_and_restriction_for_both_sources, "test_production_eligibility_refuses_every_mode[repository]", "test_production_eligibility_refuses_every_mode[synthetic-inputs]"]}
+      - {tier: E2, module: e2.test_e2_safety_chain, cases: [test_manual_and_navigation_controls, test_every_start_begins_with_the_controller_at_rest, test_a_command_that_arrives_after_the_zero_of_its_cycle_starts_with_the_handshake, test_proximity_hold_and_restriction_for_both_sources, "test_production_eligibility_refuses_every_mode[repository]", "test_production_eligibility_refuses_every_mode[synthetic-inputs]"]}
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_lease_and_source_matrix, test_lease_ordering_epochs_and_publishers,
                  test_authority_expiring_during_a_serial_transaction, test_a_hold_and_its_release_move_nothing,
@@ -477,6 +478,7 @@ claims:
                  "test_late_replies_to_targets_do_not_confirm_the_zero[85]", "test_late_replies_to_targets_do_not_confirm_the_zero[150]"]}
       - {tier: E1, module: billiebot_base.test.test_authorization, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_restart_resynchronization, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_base.test.test_late_command_update, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_tests.test.test_restart_with_firmware_model, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_a_cut_target_is_never_executed_after_authority_ended,
@@ -565,6 +567,7 @@ claims:
       - {tier: E1, module: billiebot_base.test.test_encoder, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_velocity_covariance_against_an_05, test_quantization_floor_at_standstill_and_growth,
                  test_pose_covariance_against_numerical_propagation]}
+      - {tier: E1, module: billiebot_tests.test.test_odometry_intervals, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
          cases: [test_published_topics]}
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
@@ -982,17 +985,20 @@ claims:
       While one source drives, the other publishes opposite or over-limit commands with a valid context;
       none of them reaches IF-ROS-03 or the wire. A command of a replaced navigation process, and an operator input
       that was received too long ago, end as well although their messages are fresh. A navigation context that names no
-      producing process moves nothing, and ends the command in use. Upstream producers and mode eligibility are synthetic;
+      producing process moves nothing, and ends the command in use. When a context becomes valid again, also that of the same
+      process, a Twist published before that moves nothing. Upstream producers and mode eligibility are synthetic;
       supervisor, arbiter, drivers and identities are the installed processes.
     tests:
       - {tier: E2, module: e2.test_e2_safety_chain,
          cases: [test_manual_and_navigation_controls,
                  test_a_replaced_navigation_pipeline_takes_its_command_with_it,
                  test_a_navigation_context_without_a_producer_identity_moves_nothing,
+                 test_a_twist_from_before_the_return_of_its_context_moves_nothing,
                  test_an_operator_input_ages_from_its_receipt_at_the_gateway]}
       - {tier: E1, module: billiebot_safety.test.test_arbiter_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_the_unselected_source_never_reaches_the_output]}
       - {tier: E1, module: billiebot_safety.test.test_arbiter_input_evidence, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_safety.test.test_restored_navigation_binding, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_safety.test.test_arbiter_node_queue, supporting: true, configuration: "NOT_APPLICABLE: queue of the node's reader, no configured value"}
 
   - svo: SVO-SAF-006
@@ -1082,14 +1088,17 @@ claims:
     outstanding_environments: []
     statement: >-
       After each start of the supervisor the lease source is NONE until a request with a session is
-      accepted; a grant in force before a crash is not resumed.
+      accepted; a grant in force before a crash is not resumed. A request is judged again after the latch record is
+      written; on slow or failing storage it is refused and no lease is published.
     outstanding: >-
       The complete restart matrix of fault classes (#90).
     tests:
       - {tier: E2, module: e2.test_e2_safety_chain,
          cases: [test_manual_and_navigation_controls,
                  "test_a_process_that_dies_ends_motion_and_its_restart_starts_none[supervisor]",
-                 test_software_stop_timing_and_latches_across_a_supervisor_restart]}
+                 test_software_stop_timing_and_latches_across_a_supervisor_restart,
+                 test_a_grant_is_judged_after_the_latch_record_is_written]}
+      - {tier: E1, module: billiebot_safety.test.test_slow_latch_record, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_every_epoch_begins_without_authority_and_nothing_starts_by_itself]}
 
@@ -1103,7 +1112,7 @@ claims:
       the source and the published status. An OK is reported as acknowledgement, measured wheel motion
       separately, and missing feedback as unavailable. A stop is confirmed only by two adjoining measurements after it, both at most
       0.5 s old then; one stationary sample and then no feedback is unavailable, and so is a stop while statuses are missing
-      (duplicates, reordering and stale repeats: E1 only).
+      or contradict themselves (duplicates, reordering and stale repeats: E1 only).
     tests:
       - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
          cases: [test_the_six_motion_status_items_and_no_power_feedback]}
@@ -1111,7 +1120,11 @@ claims:
          cases: [test_manual_and_navigation_controls,
                  test_one_stationary_sample_before_the_feedback_ends_confirms_no_stop,
                  test_a_stop_is_not_confirmed_while_statuses_are_missing,
+                 "test_a_stop_is_not_confirmed_while_statuses_contradict_themselves[not a number]",
+                 "test_a_stop_is_not_confirmed_while_statuses_contradict_themselves[motion under a repeated stamp]",
+                 "test_a_stop_is_not_confirmed_while_statuses_contradict_themselves[invalid with a new stamp]",
                  "test_authority_lost_while_the_port_is_busy[partial-write]"]}
+      - {tier: E1, module: billiebot_safety.test.test_inconsistent_encoder_evidence, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_safety.test.test_stop_confirmation, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-SAF-012

@@ -722,6 +722,211 @@ def test_a_stop_is_not_confirmed_while_statuses_are_missing(chain, run_dir, evid
     evidence.set(confirmed_after_the_loss_ended_s=json.dumps(waited), statuses_lost=sum(x.get("fault") == "lose_statuses" for x in host.log()))
 
 
+@pytest.mark.parametrize("case", ["not a number", "motion under a repeated stamp", "invalid with a new stamp"])
+def test_a_stop_is_not_confirmed_while_statuses_contradict_themselves(chain, run_dir, evidence, case):
+    """INC4B2-F03. All statuses arrive, and every second one is changed on its way out of the driver process so that it contradicts
+    itself; the others report standing wheels. The wheels of the simulator do stand. Consistent again, two of them confirm."""
+    host = HostFaults(run_dir, "motor-host")
+    c = chain(env={"motor_nano_driver": host.env})
+    waited = []
+    for k in range(2):
+        source = (NAVIGATION, MANUAL)[k % 2]
+        c.drive(source, (0.10, 0.0), 0.4, f"contradiction-{k}")
+        t = c.release(source)                                                # then, while they coast: during motion C4 ends the authorization
+        host.contradict(case)
+        time.sleep(1.6)
+        c.altered = {(x["instance"], x["sequence"]) for x in host.log() if x.get("fault") == "contradict"}
+        rows = [m for x, m in c.up.seen["/base/status"] if x > t + 1.0]
+        assert len(rows) >= 10 and all(b.status_sequence == a.status_sequence + 1 for a, b in zip(rows, rows[1:])), "a status is missing"
+        changed = [(m.instance_id, m.status_sequence) in c.altered for m in rows]
+        assert all(a != b for a, b in zip(changed, changed[1:])), "the stimulus did not occur"
+        assert all(not m.measured_valid or max(map(abs, m.measured_cpf)) < 1.0 for m, x in zip(rows, changed) if not x), "the wheels do not stand"
+        late = [s.stop_evidence.measured_cessation for x, s in c.up.seen["/safety/status"] if x > t + 0.1]
+        assert late and S().stop_evidence.CESSATION_CONFIRMED not in late, late
+        whole = time.time()
+        host.contradict(None)
+        at, s = c.until(lambda s: s.stop_evidence.measured_cessation == s.stop_evidence.CESSATION_CONFIRMED, 1.0, "confirmed", after=t)
+        assert at > whole
+        waited.append(round(at - whole, 4))
+        c.settle()
+    c.altered = {(x["instance"], x["sequence"]) for x in host.log() if x.get("fault") == "contradict"}
+    c.finish()
+    evidence.set(confirmed_after_the_contradictions_ended_s=json.dumps(waited), statuses_changed=len(c.altered))
+
+
+def test_a_command_that_arrives_after_the_zero_of_its_cycle_starts_with_the_handshake(chain, run_dir, evidence):
+    """INC4B2-F01 on the installed driver. It is active at a zero target. In the forced starts its serial thread goes on, after the zero of
+    the cycle is computed, only when the first command with motion is there; that ordering is recorded in the process. In the others the
+    command comes at any phase, and the record says whether it met the same gap. finish() judges the wire: every start after its own
+    acknowledged `m 0 0`. The frames of the simulated controller show that it does not take the displacement for speed."""
+    host = HostFaults(run_dir, "motor-host", watch_targets=True)
+    c = chain(env={"motor_nano_driver": host.env}, motor_config={"trace_frames": True})
+    began = []
+    for source, sign in ((MANUAL, 1), (NAVIGATION, -1)):
+        key = "navigation" if source == NAVIGATION else "manual"
+        c.settle()
+        c.grant(source, (0.0, 0.0), f"zero, then motion: {key}")
+        c.until(lambda b: b.driver_state == BaseStatus.STATE_ACTIVE and not any(b.target_cpf), 2.0, "active at zero", "/base/status", after=c.windows[-1]["start"])
+        for k in range(12):
+            forced = k % 2 == 0
+            if forced:
+                host.late_command(True)
+                time.sleep(0.15)
+            else:
+                time.sleep(0.01 + 0.0037 * k)
+            t = time.time()
+            c.up.speed[key] = (0.12 * sign, 0.0)
+            c.until(lambda b: any(b.target_cpf), 1.5, "motion", "/base/status", after=t)
+            began.append({"t": t, "forced": forced})
+            if forced:
+                host.late_command(False)
+            time.sleep(0.35)
+            t = time.time()
+            c.up.speed[key] = (0.0, 0.0)
+            c.until(lambda b: not any(b.target_cpf) and b.driver_state == BaseStatus.STATE_ACTIVE, 1.5, "zero target", "/base/status", after=t + 0.15)
+            time.sleep((0.02, 0.6, 0.2)[k % 3])                              # still coasting, at rest, in between
+        c.release(source)
+    assert not c.latched()
+    c.finish()
+    met = [x for x in host.log() if x.get("update_after_target") == [0, 0] and (x["v"], x["w"]) != (0.0, 0.0)]
+    starts = restarts(c.motor)
+    w0 = c.motor.summary()["wall_start_epoch_s"]
+    frames = [json.loads(x) for x in (c.motor.run_dir / "frames.jsonl").read_text().splitlines()]
+    for s in starts:
+        n = next(i for i, f in enumerate(frames) if w0 + f["t_us"] * 1e-6 >= s["t"] and any(f["target"]))
+        turned = [abs(frames[j]["enc"][i] - frames[j - 1]["enc"][i]) for i in (0, 1) for j in (n - 1, n)]
+        assert max(map(abs, frames[n]["prev_input"])) <= sum(turned) + 1, (s, frames[n])
+    first = [next(s["t"] for s in starts if s["t"] >= b["t"]) for b in began]
+    hit = [any(b["t"] <= x["t"] <= s for x in met) for b, s in zip(began, first)]
+    assert len(starts) >= len(began) == 24 and all(h for h, b in zip(hit, began) if b["forced"]), "the stimulus did not occur"
+    evidence.set(starts_with_a_late_command_forced=sum(h for h, b in zip(hit, began) if b["forced"]),
+                 starts_with_a_late_command_by_chance=f"{sum(h for h, b in zip(hit, began) if not b['forced'])}/12",
+                 command_to_target_s=json.dumps([round(s - b["t"], 4) for s, b in zip(first, began)]))
+
+
+def test_a_grant_is_judged_after_the_latch_record_is_written(chain, run_dir, evidence):
+    """INC4B2-F02 on the installed supervisor, whose record lies on a disk here. The flush of the record is slowed down by a stated time
+    or fails (e2/host_faults). What decides is the age of the evidence when the write has ended, not when the request came. Controls: the
+    same storage undisturbed, 0.05 s within the limit, and 0.34 s for a source whose evidence outlasts it."""
+    host = HostFaults(run_dir, "supervisor")
+    c = chain(env={"supervisor": host.env}, durable=True)
+    up, log, refused = c.up, [], []
+
+    def ask(name, source, age=None, delay=0.0, fail=""):
+        """One request; the last heartbeat is `age` old then (None: they go on). Returns the answer."""
+        c.settle(source=source)
+        up.speed["navigation" if source == NAVIGATION else "manual"] = (0.10, 0.0)
+        time.sleep(0.3)
+        last = None
+        if age is not None:
+            up.silent.add("heartbeat")
+            time.sleep(0.02)
+            last = up.emit("heartbeat")
+            time.sleep(max(0.0, last + age - 0.02 - time.time()))
+        if delay or fail:
+            host.disk(delay, fail)
+        if last is not None:
+            time.sleep(max(0.0, last + age - time.time()))
+        t = time.time()
+        r = c.request(source)
+        done = time.time()
+        up.silent.discard("heartbeat")
+        up.emit("heartbeat")
+        if delay or fail:
+            host.disk()
+        log.append({"case": name, "source": source, "heartbeat_age_s": None if last is None else round(t - last, 4), "delay_s": delay, "fail": fail,
+                    "t": t, "answer_after_s": round(done - t, 4), "accepted": r.accepted, "epoch": r.epoch, "reasons": list(r.reasons)})
+        return t, done, r
+
+    def grants(name, source, **kw):
+        t, _, r = ask(name, source, **kw)
+        assert r.accepted and r.epoch, (name, list(r.reasons), c.describe())
+        c.windows.append({"start": t, "end": math.inf, "name": name, "source": source})
+        c.until(lambda b: any(b.target_cpf), 1.0, "motion", "/base/status", after=t)
+        time.sleep(0.3)
+        assert c.status().active_source.value == source
+        c.release(source)
+
+    def refuses(name, source, *why, **kw):
+        t, done, r = ask(name, source, **kw)
+        text = "; ".join(r.reasons)
+        assert not r.accepted and r.epoch == 0 and all(x in text for x in why), (name, text)
+        time.sleep(0.8)                                                      # everything is in order again, and commands arrive
+        assert c.status().active_source.value == NONE and not any(c.base().target_cpf) and not c.latched(), (name, c.describe())
+        refused.append((name, t, time.time()))
+        return text
+
+    late = "request again"
+    for source in (MANUAL, NAVIGATION):
+        grants("undisturbed", source)
+        grants("0.05 s, within the limit", source, age=1.80, delay=0.05)
+        refuses("heartbeat, 0.12 s", source, "C1", late, age=1.90, delay=0.12)
+        refuses("heartbeat, 0.34 s", source, "C1", late, age=1.75, delay=0.34)
+        refuses("the flush of the file fails", source, "latch record not written", fail="file")
+        refuses("the flush of the directory fails", source, "latch record not written", fail="directory")
+        grants("undisturbed again", source)
+    text = refuses("localization, 0.34 s", NAVIGATION, "C10", late, delay=0.34)
+    assert "C1:" not in text
+    grants("0.34 s, no evidence expires", MANUAL, delay=0.34)
+    c.finish()
+    leases = [(stamp_s(m.header), m.source.value, m.validity_duration) for _, m in up.seen["/safety/motion_authorization"]]
+    for name, a, b in refused:                                               # not one lease, however short
+        assert not [x for x in leases if a <= x[0] <= b and (x[1] != NONE or x[2] > 0.0)], name
+        assert [x for x in leases if a <= x[0] <= b], name
+    done = [x for x in host.log() if x.get("fault") == "disk"]
+    assert sum(x["failed"] for x in done) >= 4 and {0.05, 0.12, 0.34} <= {x["delay_s"] for x in done}, "the stimulus did not occur"
+    (c.run_dir / "requests.json").write_text(json.dumps({"requests": log, "refused": refused, "leases": leases, "flushes": done}, indent=1))
+    evidence.set(requests=json.dumps([{k: x[k] for k in ("case", "source", "heartbeat_age_s", "answer_after_s", "accepted")} for x in log]))
+
+
+def test_a_twist_from_before_the_return_of_its_context_moves_nothing(chain, evidence):
+    """INC4B2-F04. The context loses its producer and the arbiter commands zero. Then one Twist is published, and a few milliseconds later the
+    context returns: of the same producer, mission and interval, with its old boundary. The arbiter takes a context when it arrives, and Twists
+    with each output, which is periodic and also follows a context at once, so that a Twist published directly after a cycle is still in its queue when the context is back. The stamps
+    of its commands show in which trials no output lay between the two. The Twist is refused, and a fresh one moves."""
+    c = chain()
+    up, delays, gaps, waited = c.up, [], [], 0
+    commands = up.seen["/motion/cmd_authorized"]
+    c.drive(NAVIGATION, (0.10, 0.0), 0.4, "bound")
+    for k in range(10):
+        time.sleep(0.2 + 0.013 * k)
+        with up._lock:
+            up.speed["navigation"] = None
+            up.silent.add("context")
+        time.sleep(0.02)
+        bound = up.bound[2]
+        up.over["context"] = {"output_valid_from.sec": bound // 10**9, "output_valid_from.nanosec": bound % 10**9}
+        t0 = up.emit("context", instance_id="")
+        c.forbid(t0 + 2 * CYCLE + 0.02 + LATENCY)
+        c.until(lambda m: (m.linear_velocity, m.angular_velocity) == (0.0, 0.0), 0.5, "zero", "/motion/cmd_authorized", after=t0)
+        n = len(commands)
+        while len(commands) == n:                                            # directly after a cycle
+            time.sleep(0.0005)
+        with up._lock:
+            up.speed["navigation"] = (0.10, 0.0)
+            twist = up.emit("navigation")
+            up.speed["navigation"] = None
+        time.sleep(0.002 + 0.001 * (k % 5))
+        back = up.emit("context")
+        time.sleep(0.4)
+        gaps.append([round(x - t0, 4) for x in (twist, back)])
+        cycles = [stamp_s(m.header) for _, m in commands]
+        waited += not any(twist < x < back for x in cycles)
+        got = [m for _, m in commands if stamp_s(m.header) > t0 + LATENCY]
+        assert len(got) >= 8 and all((m.linear_velocity, m.angular_velocity) == (0.0, 0.0) for m in got), (k, gaps[-1])
+        assert c.status().system_mode == S.MODE_MISSION and not any(c.base().target_cpf)
+        up.speed["navigation"] = (0.10, 0.0)                                 # the binding is in force: a fresh Twist moves
+        c.windows.append({"start": time.time(), "end": math.inf, "name": f"fresh-{k}", "source": NAVIGATION})
+        c.until(lambda b: any(b.target_cpf), 1.0, "motion by a fresh Twist", "/base/status", after=c.windows[-1]["start"])
+        delays.append(round(time.time() - c.windows[-1]["start"], 3))
+        up.silent.discard("context")
+        up.over.pop("context", None)
+    c.finish()
+    assert waited >= 5, f"the stimulus occurred in {waited} of 10 trials"
+    evidence.set(twist_and_return_after_the_loss_s=json.dumps(gaps), motion_after_a_fresh_twist_s=json.dumps(delays),
+                 context_returned_while_the_twist_waited=f"{waited}/10")
+
+
 def test_every_start_begins_with_the_controller_at_rest(chain, run_dir, evidence):
     """OD-INC4B-01 on the installed driver: `m 0 0`, its `OK` and the first target on the wire, the PID frames RevB computes from
     them and what the wheels do. Before the starts: nothing; a slow push from outside that is no fault (2 counts/frame, in the wheels'
