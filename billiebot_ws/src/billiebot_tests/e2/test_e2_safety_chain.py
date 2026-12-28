@@ -35,7 +35,7 @@ def chain(procs, run_dir, domain, evidence):
         return c
     yield make
     for c in made:
-        c.up.close()
+        c.close()
 
 
 def targets(trace, start=0.0, end=math.inf):

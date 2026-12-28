@@ -44,7 +44,8 @@ The harness (`billiebot_tests.e2_harness`) provides:
 - `chain`: the complete installed chain (two `host_monitor`, `safety_supervisor`, `motion_arbiter`, both drivers) between
   synthetic upstream producers and the two simulators. Every non-zero `m` must lie in a window in which the test permitted
   motion and be covered by a lease and a command, and after a protection began no target may exceed its limit. Every start on the wire must
-  follow an acknowledged `m 0 0` of its own (`drivers.check_restarts`);
+  follow an acknowledged `m 0 0` of its own (`drivers.check_restarts`). The supervisor's latch record is on a memory file system during a
+  test, so that a slow shared disk does not end authority; what a slow disk does to the supervisor is therefore not tested here;
 - `timing`: the separate instants of a stop (lease, arbiter, wire, `OK`, auto-stop, first and second stationary sample of the
   simulator's encoder replies, the supervisor's own confirmation or that it is unavailable) and of a motion fault (onset, first
   interval, complete evidence, detection, inhibition, zero, latch), each with clock and observer (`timing.json`). `criterion …` properties

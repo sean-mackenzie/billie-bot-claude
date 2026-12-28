@@ -22,6 +22,8 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -290,7 +292,11 @@ class Chain:
         self.procs, self.run_dir, self.domain, self.evidence, self.env = procs, Path(run_dir), domain, evidence, env or {}
         self.inputs = inputs or qualified_inputs(self.run_dir / "inputs", accept=POWER)
         self.peer_inputs = peer_inputs or self.inputs
-        self.state_dir = self.run_dir / "state"
+        # The supervisor writes its latch record through to the disk before each grant and does nothing else meanwhile. On a shared CI
+        # disk that took up to 0.34 s, longer than the 0.2 s its inputs may age, and it withdrew what it had just granted. These tests
+        # measure the chain, not that disk: the record is kept in memory, where a new process finds it as well.
+        memory = Path("/dev/shm")
+        self.state_dir = Path(tempfile.mkdtemp(prefix="billiebot-e2-state-", dir=memory if os.access(memory, os.W_OK) else None))
         self.clock = [time.time() - time.monotonic()]
         self.provider = self.run_dir / "eligibility.json"
         spec = {"manual": True, "mission": True, "map_ids": [MAP], "limits": None} if eligible is None else eligible
@@ -528,6 +534,8 @@ class Chain:
             "leases": leases, "commands": commands, "base": base, "upstream": self.up.sent, "upstream_times": self.up.times,
             **{key: [ln for p in self.procs.processes if p.name.startswith(name) for ln in p.output().splitlines() if '"decision"' in ln]
                for key, name in (("decisions", "supervisor"), ("driver_decisions", "motor_nano_driver"))}}))
+        waits = [r["written"] - r["monotonic"] for _, r in self.decisions("supervisor") if "written" in r]
+        self.evidence.set(longest_wait_for_the_latch_record_s=round(max(waits, default=0.0), 4))
         self.evidence.set(configuration_identity=";".join(f"{h}={ids[n]['configuration_sha256']}" for h, n in ((HOST, "supervisor"), (PEER, "peer"))))
         for name, host in (("monitor1", HOST), ("peer1", PEER)):
             f = self.run_dir / f"{name}-identity.json"
@@ -554,6 +562,13 @@ class Chain:
             assert not bad, f"motor commands without a lease and a command before them: {bad[:5]}"
             self.evidence.set(largest_excess_over_cover_s=round(worst, 4))
         return trace
+
+    def close(self) -> None:
+        """Whatever the outcome: the record goes to the evidence of the run."""
+        self.up.close()
+        if self.state_dir.is_dir():
+            shutil.copytree(self.state_dir, self.run_dir / "state", dirs_exist_ok=True)
+            shutil.rmtree(self.state_dir)
 
     def decisions(self, name: str) -> list[tuple[float, dict[str, Any]]]:
         """(system time, record) of every decision the processes of this name logged. They state their monotonic clock, which is one
