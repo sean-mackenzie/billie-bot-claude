@@ -462,11 +462,14 @@ claims:
       wrote only in part and that could move a wheel, nothing more is written, so nothing executes it. Late replies
       to targets do not lead to a further target. Every start is preceded by an acknowledged m 0 0 of its own for
       RevB's PID reference (OD-INC4B-01), which grants nothing: authority that ends during it lets no target follow.
-      That includes a start by a command that arrives after the driver has computed a zero in the same cycle.
+      That includes a start by a command that arrives after the driver has computed a zero in the same cycle. A target that
+      reached a controller restarted by an asynchronous reset is ended by one m 0 0 in the cycle that recognizes the reset; no
+      other motor command follows, whatever becomes of that zero (OD-INC4B4-01).
     outstanding: >-
       By OD-INC3B-01 (approved, https://github.com/sean-mackenzie/billie-bot-claude/pull/120#issuecomment-8081700131)
       the driver makes neither the zero attempt nor the encoder polls of SW §13.4 FAULT_COMM after such a write; the text of
-      SW §13.4 is reconciled in its next revision, also for the zero before a start (OD-INC4B-01). Residual limits of the transport: bytes that are lost after the host has
+      SW §13.4 is reconciled in its next revision, also for the zero before a start (OD-INC4B-01) and the one zero in FAULT_RESET (OD-INC4B4-01).
+      Before the recognition a reset looks like a lost reply, and an authorized target can follow it. Residual limits of the transport: bytes that are lost after the host has
       written a complete line cannot be known to the driver; the next request can then execute the merged line.
     tests:
       - {tier: E2, module: e2.test_e2_safety_chain, cases: [test_manual_and_navigation_controls, test_every_start_begins_with_the_controller_at_rest, test_a_command_that_arrives_after_the_zero_of_its_cycle_starts_with_the_handshake, test_proximity_hold_and_restriction_for_both_sources, "test_production_eligibility_refuses_every_mode[repository]", "test_production_eligibility_refuses_every_mode[synthetic-inputs]"]}
@@ -475,7 +478,16 @@ claims:
                  test_authority_expiring_during_a_serial_transaction, test_a_hold_and_its_release_move_nothing,
                  "test_a_target_the_host_wrote_only_in_part[0]", "test_a_target_the_host_wrote_only_in_part[2]",
                  "test_a_target_the_host_wrote_only_in_part[4]", "test_a_target_the_host_wrote_only_in_part[7]",
-                 "test_late_replies_to_targets_do_not_confirm_the_zero[85]", "test_late_replies_to_targets_do_not_confirm_the_zero[150]"]}
+                 "test_late_replies_to_targets_do_not_confirm_the_zero[85]", "test_late_replies_to_targets_do_not_confirm_the_zero[150]",
+                 "test_the_one_zero_after_a_reset[acknowledged]", "test_the_one_zero_after_a_reset[reply-lost]",
+                 "test_the_one_zero_after_a_reset[refused]", "test_the_one_zero_after_a_reset[partly-written]",
+                 "test_the_one_zero_after_a_reset[after-a-target]", "test_the_one_zero_after_a_reset[inhibited]",
+                 "test_the_one_zero_after_a_reset[pushed]"]}
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: ["test_a_target_in_the_restarted_controller_under_a_running_mission[acknowledged]", "test_a_target_in_the_restarted_controller_under_a_running_mission[reply-lost]",
+                 "test_a_target_in_the_restarted_controller_under_a_running_mission[refused]", "test_a_target_in_the_restarted_controller_under_a_running_mission[pushed]"]}
+      - {tier: E1, module: billiebot_base.test.test_reset_stop, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_tests.test.test_reset_stop_with_firmware_model, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_authorization, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_restart_resynchronization, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_late_command_update, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
@@ -601,6 +613,7 @@ claims:
                  "test_measured_motion_that_contradicts_the_target[one-count-backwards]",
                  "test_wheels_that_turn_without_a_command[after-a-stop]",
                  "test_wheels_that_turn_without_a_command[never-authorized]"]}
+      - {tier: E1, module: billiebot_base.test.test_reset_stop, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motion_consistency, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motion_evidence, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
@@ -930,6 +943,10 @@ claims:
                  "test_a_reset_of_the_device_stops_all_motor_commands[long-boot-1000]",
                  "test_a_reset_of_the_device_stops_all_motor_commands[short-boot-5]",
                  "test_a_reset_of_the_device_stops_all_motor_commands[short-boot-5-next-command]",
+                 "test_the_one_zero_after_a_reset[acknowledged]", "test_the_one_zero_after_a_reset[reply-lost]",
+                 "test_the_one_zero_after_a_reset[refused]", "test_the_one_zero_after_a_reset[partly-written]",
+                 "test_the_one_zero_after_a_reset[after-a-target]", "test_the_one_zero_after_a_reset[inhibited]",
+                 "test_the_one_zero_after_a_reset[pushed]",
                  test_counter_wrap_torn_reads_and_odometry,
                  test_reversed_simulated_feedback_is_visible_and_not_repaired]}
       - {tier: E2, module: e2.test_e2_sensor_nano_driver,
@@ -1149,7 +1166,8 @@ claims:
     tests:
       - {tier: E2, module: e2.test_e2_safety_chain,
          cases: ["test_wheels_that_turn_without_a_command[after-a-stop]",
-                 "test_wheels_that_turn_without_a_command[never-authorized]"]}
+                 "test_wheels_that_turn_without_a_command[never-authorized]",
+                 "test_a_target_in_the_restarted_controller_under_a_running_mission[pushed]"]}
       - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_fault_texts_state_their_ambiguity_and_the_needed_action,
                  test_continued_motion_latches_after_three_seconds_with_the_required_text]}
