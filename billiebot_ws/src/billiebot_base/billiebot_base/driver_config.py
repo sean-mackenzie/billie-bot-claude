@@ -18,7 +18,7 @@ motor and encoder signs in effect; a valid PQR recording the direction and encod
 both wheels (which the record schema ties to VO-06 evidence and a harness identity); and that record
 matching the running firmware, the motion-relevant configuration and the accepted calibration record. It
 is not the operational-mode approval: which mode is authorized is the supervisor's decision, carried by
-the lease, and the full refusal matrix is INC-5.
+the lease (billiebot_safety).
 
 Sign consistency. The RevB PID compares its target with its own encoder count: both are in the firmware's
 frame. In steady state the raw count of a wheel therefore moves in the direction of the argument sent, and

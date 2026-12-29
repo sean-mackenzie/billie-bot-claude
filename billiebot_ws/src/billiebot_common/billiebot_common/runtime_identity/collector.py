@@ -391,8 +391,8 @@ def collect(effective_dir: Path, *, host: str, data_source: str, configuration_i
         "elements": {k: el[k] for k in ELEMENTS},
         "qualification": status["qualification"],
         "build": None if not st else {k: st.get(k) for k in ("stamped_at", "git_version", "detached", "shallow")},
-        "scope": ("identity publication only: no cross-host comparison (supervisor, INC-4), no qualification "
-                  "enforcement (INC-5) and no persistence (record store, INC-7)"),
+        "scope": ("identity publication only: no cross-host comparison and no qualification enforcement (both the "
+                  "supervisor's) and no persistence (record store, INC-7)"),
     }
 
 

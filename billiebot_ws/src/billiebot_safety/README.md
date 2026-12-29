@@ -1,8 +1,8 @@
 # billiebot_safety
 
-Safety supervisor and motion arbiter (SW §23; issues #88, #89, #73). Two processes, either of which can be restarted
-alone. **With the repository configuration no motion can be authorized**: there is no physical qualification record and no
-accepted power calibration, and nothing here can create one.
+Safety supervisor and motion arbiter (SW §23; issues #88, #89, #73, #90), battery monitor and shutdown coordinator (SW §15; issues #44,
+#43). Four processes, each of which can be restarted alone. **With the repository configuration no motion can be authorized**: there is no physical qualification record and no
+accepted power calibration and no battery policy, and nothing here can create one.
 
 | Module | Content | ROS |
 |---|---|---|
@@ -11,14 +11,21 @@ accepted power calibration, and nothing here can create one.
 | `hold.py` | Distance to the CAD footprint, proximity hold | no |
 | `evidence.py` | Watchdogs: progress, age, receipt after a stall | no |
 | `compatibility.py` | Interface and configuration identities of nodes and hosts (C7) | no |
-| `latches.py` | Local record of latched faults | no |
+| `faults.py` | Every code of SW §23.6 with class, reason, required action and rule of recovery | no |
+| `latches.py` | Local record of latched faults, with a witness of its revision | no |
+| `battery_core.py` | Conversion (AN-06), validity, filter and policy state | no |
+| `power_history.py` | Local record of the battery's warning and critical latch | no |
+| `shutdown_core.py` | Order, bounds and result of a software shutdown | no |
+| `spaced.py` | A failed record write is not repeated at once | no |
 | `eligibility.py` | Which modes the qualification record permits (C6) | no |
 | `settings.py` | Values from the verified snapshot | no |
-| `supervisor_node.py`, `arbiter_node.py` | The nodes | yes |
+| `supervisor_node.py`, `arbiter_node.py`, `battery_node.py`, `shutdown_node.py` | The nodes | yes |
 
 ```bash
 ros2 launch billiebot_safety safety_supervisor.launch.py data_source:=MOCK host_id:=jetson peer_host_id:=pi state_dir:=<directory>
 ros2 launch billiebot_safety motion_arbiter.launch.py    data_source:=MOCK host_id:=jetson
+ros2 launch billiebot_safety battery_monitor.launch.py   data_source:=MOCK host_id:=jetson state_dir:=<directory>
+ros2 launch billiebot_safety shutdown_coordinator.launch.py data_source:=MOCK host_id:=jetson
 ```
 
 No argument has a default. `PHYSICAL` is refused under the non-physical execution contract.
@@ -63,13 +70,39 @@ again or late makes it no younger, and that stamp is what `MotionCommand.input_s
 From then on age is counted on the monotonic clock. A stamp that is zero, in the future or after the publication is refused and ends
 what was held; so does a step of the system clock. The system times that are compared come from one host.
 
+## Battery
+
+`battery_monitor` is the only publisher of `/battery_state` (IF-ROS-15) and `/power/status` (IF-ROS-16) and takes counts from the Sensor Nano driver
+alone. A status states two identities (OD-INC5-01): its own (instance, sequence, time) and that of its measurement (producer, stream, record, time of the
+measurement). Repeating a status makes no measurement younger. `/battery_state` is withheld until the first valid measurement and carries a
+voltage only while the state is `VALID`.
+
+| | |
+|---|---|
+| Validity | `UNKNOWN`, `VALID`, `STALE` (1.0 s), `INVALID`, `UNAVAILABLE`, with reasons. A new stream or driver ends what came before |
+| Policy | `NO_DATA`, `NORMAL`, `WARNING`, `CRITICAL`, `SHUTDOWN_REQUESTED`: median of 5 s; at or below the threshold for 10 s, 5 s, and 1 s unfiltered for a deep excursion. A gap is no evidence |
+| Latches | Warning and critical outlast a rebound, a gap and a restart (`power_history.json`). Only a new power-cycle or battery-service boundary ends them, and **no function establishes one**: on a robot they stay |
+| Thresholds | `config/power_policy.yaml` states none. They need #68, #69, the cell data and the characterized hosts; the resolver checks the derivation AN-07. Until then the policy is unresolved and C5 is false |
+| Diagnostic only | Nominal or overridden constants give a voltage and no policy state. Frozen values and odd steps are reported; their limits are unset |
+
+An invalid or silent battery alone is class B (`CND-PWR-INVALID`): authority ends without grace and without a latch. A lost device or role is class A, also when the
+battery went first; both causes are kept. A critical battery is class A.
+
+**Shutdown.** The battery policy or the operator's session requests it; the supervisor latches first. `shutdown_coordinator` then waits for the end of
+motion, has the records flushed, writes the marker, tells the operator that the battery bus remains energized, and stops the Pi before the Jetson. Each step has a
+bound, and anything refused, late or absent makes the result incomplete, never clean. It asks services and has no effect of its own; **their production
+owners do not exist yet** (INC-6, INC-7, INC-10), so nothing is shut down. The bounds are provisional.
+
 ## Faults and recovery
 
 Class A faults latch in `safety_latches.json` in `state_dir` with code, time, reason and values, and survive a restart. A
-missing, damaged or unwritable record inhibits (`FLT-CFG`); on a first start the operator clears that latch. A
+missing, damaged, rolled-back or unwritable record inhibits (`FLT-CFG`); on a first start the operator clears that latch. A second file holds the latest
+revision, so that an older record put back is recognized; both files put back together are not. A
 grant is on record before the first lease exists, so a supervisor that died while authorizing latches `FLT-SUP-RESTART`. A latch is
 cleared by the operator's session, after its cause is gone, and clearing leads to `MONITORING` only. A lost class B
-condition withdraws authority without a latch and without grace. Nothing resumes by itself.
+condition withdraws authority without a latch and without grace. Nothing resumes by itself. A class C function is reported as degraded and moves no
+authority. With a revocation the supervisor asks the mission manager to cancel; neither the revocation nor the zero waits for the answer, which is reported as confirmed,
+refused or not confirmed. A stop is accepted from any caller, with any code, also by a supervisor without a valid configuration or with a disk that does not write.
 
 **Session (C1).** Every operator callback first applies the time limits to the state as it is. A session whose heartbeat has expired while
 motion was authorized is therefore a latched `FLT-SUP-LOSS` before another session can open; the new one inherits nothing. The limit is
@@ -105,8 +138,8 @@ and after a stop that was confirmed (OD-INC4B6-01, OD-INC4B6-02). Its detail quo
   cessation apart. Measured cessation is the encoders' statement.
 - The publisher count is polled every 0.1 s and depends on discovery. It can miss a short conflict and authenticates nobody.
 - Callers of services are checked by name, a contract between nodes of one trusted graph.
-- Battery conversion and policy (INC-5), complete PQR matching and the other fault codes (#90, #91), readiness (INC-7), the
+- Battery thresholds, the owners of the shutdown steps, readiness (INC-7), the
   console (INC-10), localization and Nav2 (INC-11) and the mission manager (INC-12) do not exist here. A condition whose producer is absent is
   not satisfied.
 
-Tests: `test/` (E1) and `billiebot_tests/e2/test_e2_safety_chain.py` (E2, all installed processes against the simulators).
+Tests: `test/` (E1) and `billiebot_tests/e2/test_e2_{safety_chain,battery_chain,faults,qualification}.py` (E2, all installed processes against the simulators).

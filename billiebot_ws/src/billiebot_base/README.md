@@ -204,10 +204,16 @@ modules, provisional as SW §26.7 marks them.
   published.
 - Host signs map direction only. The firmware loop closes on its own counts, so a motor sign that differs from
   the encoder sign of the same wheel describes a loop with positive feedback: such a record blocks motion.
-- The Sensor Nano driver publishes raw counts. Voltage, plausible rates and frozen values are for the battery
-  monitor (INC-5). A Sensor Nano whose IMU failed at power-up sends only `B`, `P` and `S`, which is one type
+- The Sensor Nano driver publishes raw counts. Voltage, plausible rates and frozen values are for
+  `battery_monitor` (`billiebot_safety`). A Sensor Nano whose IMU failed at power-up sends only `B`, `P` and `S`, which is one type
   short of role verification (SW §14.3): it is reported as `FLT-ROLE-SENSOR`, without battery data.
 - Faults are latched, kept across restarts and cleared by the supervisor (`billiebot_safety`), not here.
+
+## Diagnostics of withdrawals
+
+The motor driver logs a bounded record, as one JSON line, for each withdrawal of authority, each zero with its cause and acknowledgement, and each start: which input arrived last, epoch,
+sequence and age of lease and command, and what is needed to move again (`lease`, `command`, `new command`, `authorization`, `process`). A thread of its own writes them; a full queue loses
+records and counts them, never time. A lease and a command that arrive together may be processed in either order: the command alone waits, and the record says so.
 
 Tests: `test/` (E1, no device) and `billiebot_tests/e2/test_e2_{motor,sensor}_nano_driver.py` (E2, installed nodes
 against the simulators).
