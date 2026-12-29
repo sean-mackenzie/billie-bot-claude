@@ -1,7 +1,8 @@
 """The complete installed authorization chain between synthetic upstream producers and two device simulators (INC-4).
 
   Upstream (this module)  operator_gateway, mission_manager, localization, Nav2, perception, power: their contracts only
-  installed processes     host_monitor of two hosts, safety_supervisor, motion_arbiter, sensor_nano_driver, motor_nano_driver
+  installed processes     host_monitor of two hosts, safety_supervisor, motion_arbiter, sensor_nano_driver, motor_nano_driver;
+                          with `battery=True` battery_monitor, and then no power publisher in this module (#44)
   simulators              Motor Nano (RevB) and Sensor Nano on PTYs
 
 Nothing here publishes IF-ROS-03, -04, -05, -12, -17 or -26 of the two hosts. What is synthetic: the upstream producers, the
@@ -23,6 +24,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import tempfile
 import threading
 import time
@@ -33,7 +35,8 @@ import yaml
 
 from billiebot_common.qos import NOMINAL_RATE_HZ, Q_CMD_UNTIMED, Q_LATCHED, Q_SENSOR, Q_STATE, q_cmd
 
-from . import timing
+from . import battery, timing
+from .battery import POWER
 from .drivers import (MANUAL, NAVIGATION, NONE, ROOT, Driver, check_restarts, events, overlapping, qualified_inputs, replies, start_driver, unauthorized,
                       wire)
 from .processes import wait_for
@@ -46,7 +49,6 @@ DETECTOR, PI_NODE = "oakd_detector", "thermal_camera"
 MAP = "e2-map"
 CYCLE, SUPERVISOR_CYCLE, REPLY = 1 / 30, 0.1, 0.020
 LATENCY = 0.050                                      # allowance for ROS delivery and container scheduling, as for the driver tests
-POWER = {"power.battery_divider_ratio": (6.0, "ratio", "CAL-BATT-01"), "power.adc_reference_voltage": (5.0, "V", "CAL-BATT-01")}
 STOP_BOUND = SUPERVISOR_CYCLE + 2 * CYCLE + REPLY    # one cycle of each process and one open transaction
 
 
@@ -61,7 +63,7 @@ class Upstream:
                "location": 0.5, "costmaps": 0.5, "context": 0.5, "manual": 0.1, "navigation": 0.05,
                **{f"node:{n}": 1.0 for n in (*SERVERS, DETECTOR, PI_NODE)}}
 
-    def __init__(self, domain: int):
+    def __init__(self, domain: int, power: bool = True):
         import rclpy
         from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist
         from nav_msgs.msg import Odometry
@@ -96,28 +98,37 @@ class Upstream:
             "manual": n.create_publisher(msg.ManualCommand, "/motion/cmd_manual", cmd("/motion/cmd_manual")),
             "navigation": n.create_publisher(Twist, "/motion/cmd_nav", Q_CMD_UNTIMED),
             **{f"node:{x}": n.create_publisher(msg.NodeStatus, "/system/node_status", Q_LATCHED) for x in (*SERVERS, DETECTOR, PI_NODE)}}
+        if not power:                                        # battery_monitor is the one publisher of IF-ROS-16
+            n.destroy_publisher(self.pubs.pop("power"))
         # The observer keeps everything: a deep queue, no deadline.
         deep = lambda durable: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, depth=1000,   # noqa: E731
                                           durability=DurabilityPolicy.TRANSIENT_LOCAL if durable else DurabilityPolicy.VOLATILE)
         self.seen: dict[str, list[tuple[float, Any]]] = {}
         for kind, topic, durable in ((msg.MotionAuthorization, "/safety/motion_authorization", False), (msg.MotionCommand, "/motion/cmd_authorized", False),
                                      (msg.BaseStatus, "/base/status", False), (msg.SafetyStatus, "/safety/status", True),
-                                     (msg.NodeStatus, "/system/node_status", True), (Odometry, "/odom", False), (msg.RuntimeIdentity, "/system/runtime_identity", True)):
+                                     (msg.NodeStatus, "/system/node_status", True), (msg.PowerStatus, "/power/status", True),
+                                     (msg.BatteryRaw, "/sensor_nano/battery_raw", False), (msg.SensorNanoStatus, "/sensor_nano/status", True),
+                                     (msg.ShutdownStatus, "/safety/shutdown_status", True), (Odometry, "/odom", False), (msg.RuntimeIdentity, "/system/runtime_identity", True)):
             got = self.seen.setdefault(topic, [])
             n.create_subscription(kind, topic, lambda m, got=got: got.append((time.time(), m)), deep(durable))
         s = {"open": (srv.OpenSession, "/operator/open_session"), "close": (srv.CloseSession, "/operator/close_session"),
              "request": (srv.RequestMotion, "/safety/request_motion"), "release": (srv.ReleaseMotion, "/safety/release_motion"),
              "stop": (srv.RequestStop, "/safety/stop"), "clear": (srv.ClearFault, "/safety/clear_fault"),
-             "confirm": (srv.ConfirmAreaClear, "/safety/confirm_area_clear")}
+             "confirm": (srv.ConfirmAreaClear, "/safety/confirm_area_clear"), "shutdown": (srv.RequestShutdown, "/safety/request_shutdown")}
         self.services = {k: (t, n.create_client(t, name)) for k, (t, name) in s.items()}
         self.session, self.beat = "", 0
         self.mission = ("mission-1", False)                 # identifier, active
         self.speed: dict[str, tuple[float, float] | None] = {"manual": None, "navigation": None}
         self.positions: float | None = None                 # distance of the dog ahead of the footprint [m]
         self.identities = ("", "")                          # configuration, motion
-        self.silent: set[str] = set()
+        self.silent: set[str] = set() if power else {"power"}
+        # How this mission manager answers a cancellation request of the supervisor: (result, delay [s]); None: not at all.
+        self.cancel: tuple[int, float] | None = (msg.MissionStatusV2.CANCEL_CONFIRMED, 0.0)
+        self.asked: tuple[int, int] = (0, 0)                 # epoch and number of the latest request
+        self._answer_at = math.inf
+        self.power_n = 0
         self.over: dict[str, dict[str, Any]] = {}
-        self.held = {"manual": 0.004}                        # [s] from the operator's input at the gateway to its publication
+        self.held = {"manual": 0.004, "power": 0.05}                        # [s] from the operator's input at the gateway to its publication
         self.times: dict[str, list[float]] = {}
         self.sent: list[dict[str, Any]] = []                 # motion commands
         self.bound = (0, 0, 0)                               # epoch, interruption, first seen [ns]
@@ -155,6 +166,10 @@ class Upstream:
         if s is not None and (s.epoch, s.interruption) != self.bound[:2]:
             self.bound = (s.epoch, s.interruption, self.node.get_clock().now().nanoseconds)
             self._due["context"] = 0.0
+        if s is not None and s.stop_evidence.cancellation_request and (s.epoch, s.stop_evidence.cancellation_request) != self.asked:
+            self.asked = (s.epoch, s.stop_evidence.cancellation_request)
+            self._answer_at = math.inf if self.cancel is None else time.monotonic() + self.cancel[1]
+            self._due["mission"] = min(self._due["mission"], self._answer_at)
 
     # -- one message of a producer
     def emit(self, name: str, **fields) -> float:
@@ -186,12 +201,21 @@ class Upstream:
         return self.msg.OperatorHeartbeat(session_id=self.session, heartbeat_sequence=self.beat, round_trip_time=0.01)
 
     def _power(self):
-        m = self.msg.PowerStatus(validity=1, calibration_basis=1, calibrated=True, policy_established=True, policy_state=1, filtered_voltage=11.8,
-                                 voltage_uncertainty=0.1, measurement_age=0.05)
+        """A new measurement, 0.05 s old, with every status."""
+        self.power_n += 1
+        m = self.msg.PowerStatus(validity=1, calibration_basis=1, calibrated=True, policy_established=True, history_established=True, policy_state=1,
+                                 filtered_voltage=11.8, voltage_uncertainty=0.1, measurement_age=0.05, instance_id="e2-power", status_sequence=self.power_n,
+                                 measurement_known=True, measurement_instance="e2-sensor", measurement_generation=1, measurement_sequence=self.power_n)
+        m.status_stamp = self.node.get_clock().now().to_msg()
         return m
 
     def _mission(self):
-        return self.msg.MissionStatusV2(mission_id=self.mission[0], mission_active=self.mission[1], map_identity=MAP)
+        m = self.msg.MissionStatusV2(mission_id=self.mission[0], mission_active=self.mission[1], map_identity=MAP,
+                                     foreign_goal=self.msg.MissionStatusV2.FOREIGN_GOAL_NONE)
+        if time.monotonic() >= self._answer_at:
+            m.supervisor_epoch, m.cancellation_request = self.asked
+            m.cancellation_result = self.cancel[0]
+        return m
 
     def _scan(self):
         m = self.types["LaserScan"](range_min=0.1, range_max=12.0, angle_min=-math.pi, angle_max=math.pi, angle_increment=math.pi / 90, ranges=[3.0] * 180)
@@ -288,9 +312,10 @@ FRONT = 0.281                                                # [m] foremost foot
 class Chain:
     def __init__(self, procs, run_dir: Path, domain: int, evidence, *, inputs: dict[str, str] | None = None, eligible: dict | None = None,
                  motor_faults=(), motor_config: dict | None = None, sensor_faults=(), env: dict[str, dict[str, str]] | None = None,
-                 peer_inputs: dict[str, str] | None = None, wait: bool = True, absent=(), durable: bool = False):
+                 peer_inputs: dict[str, str] | None = None, wait: bool = True, absent=(), durable: bool = False,
+                 battery_chain: bool = False, policy: dict | None = None, history: dict | None = {}, volts: float = 11.8, coordinator: bool = False):
         self.procs, self.run_dir, self.domain, self.evidence, self.env = procs, Path(run_dir), domain, evidence, env or {}
-        self.inputs = inputs or qualified_inputs(self.run_dir / "inputs", accept=POWER)
+        self.inputs = inputs or qualified_inputs(self.run_dir / "inputs", accept=POWER, policy=policy if policy is not None else {} if battery_chain else None)
         self.peer_inputs = peer_inputs or self.inputs
         # The supervisor writes its latch record through to the disk before each grant and does nothing else meanwhile. On a shared CI
         # disk that took up to 0.34 s, longer than the 0.2 s its inputs may age, and it withdrew what it had just granted. These tests
@@ -298,6 +323,8 @@ class Chain:
         # run directory, for the tests of the storage itself.
         memory = Path("/dev/shm")
         self.state_dir = Path(tempfile.mkdtemp(prefix="billiebot-e2-state-", dir=self.run_dir if durable else memory if os.access(memory, os.W_OK) else None))
+        if battery_chain and history is not None:            # None: none is known, as on a robot
+            battery.write_history(self.state_dir, **history)
         self.altered: set[tuple[str, int]] = set()           # statuses a host fault changed: (instance, sequence)
         self.clock = [time.time() - time.monotonic()]
         self.provider = self.run_dir / "eligibility.json"
@@ -308,15 +335,18 @@ class Chain:
             code = ROOT / "billiebot_ws/src/billiebot_tests/e2/synthetic_eligibility"
             self.eligible_env = {"E2_SYNTHETIC_ELIGIBILITY": str(self.provider), "PYTHONPATH": f"{code}:{os.environ.get('PYTHONPATH', '')}"}
         self.motor = self._simulator("motor", "motor_nano", motor_faults, {"boot_silent_ms": 1000, **(motor_config or {})})
-        self.sensor = self._simulator("sensor", "sensor_nano", sensor_faults, {"boot_silent_ms": 500})
-        self.up = Upstream(domain)
+        self.sensor = self._simulator("sensor", "sensor_nano", sensor_faults,
+                                       {"boot_silent_ms": 500, "sources": {"adc_count": round(battery.count(volts))}})
+        self.up = Upstream(domain, power=not battery_chain)
         self.starts: dict[str, int] = {}
         self.running: dict[str, Driver] = {}
         self.windows: list[dict[str, Any]] = []              # when motion is permitted
         self.trials: list[dict[str, Any]] = []
         self.caps: list[dict[str, Any]] = []                 # when a protection limits the target inside a window
         self.up.start()
-        for name in ("monitor", "peer", "supervisor", "arbiter", "sensor_nano_driver", "motor_nano_driver"):
+        self.battery_chain = battery_chain
+        for name in ("monitor", "peer", "supervisor", "arbiter", *(["battery_monitor"] if battery_chain else []),
+                     *(["shutdown_coordinator"] if coordinator else []), "sensor_nano_driver", "motor_nano_driver"):
             if name not in absent:                           # a test starts it later
                 self.start(name)
         if wait:
@@ -346,10 +376,12 @@ class Chain:
                 package, launch = "billiebot_common", "runtime_identity"
                 own = {"host_id": host, "host_role": host, "artifact_file": self.run_dir / f"{label}-identity.json"}
             else:
-                package, launch = "billiebot_safety", {"supervisor": "safety_supervisor", "arbiter": "motion_arbiter"}[name]
+                package, launch = "billiebot_safety", {"supervisor": "safety_supervisor", "arbiter": "motion_arbiter"}.get(name, name)
                 own = {"host_id": HOST, "host_role": HOST}
                 if name == "supervisor":
                     own.update(peer_host_id=PEER, state_dir=self.state_dir)
+                if name == "battery_monitor":
+                    own.update(state_dir=self.state_dir)
             a = {"output_dir": out, "data_source": "MOCK", **(inputs or (self.peer_inputs if name == "peer" else self.inputs)), **own, **args}
             argv = ["ros2", "launch", package, f"{launch}.launch.py"] + [f"{k}:={v}" for k, v in a.items() if str(v)]
             d = Driver(self.procs.start(label, argv, env=env), out / "effective" / "identity.json")
@@ -499,6 +531,11 @@ class Chain:
                 raise AssertionError(f"not cleared: {list(r.reasons)} {[(x.item, x.reason) for x in r.refused]}")
             time.sleep(0.1)
 
+    def signal_sensor(self) -> float:
+        """The next signal to the Sensor Nano simulator (faults with the trigger at_signal). Returns the time."""
+        os.kill(self.sensor.record["pid"], signal.SIGUSR1)
+        return time.time()
+
     def trial(self, kind: str, event: float, limit: float, **more) -> None:
         """One timed loss of authority. event: the initiating instant (last valid evidence, kill, request); limit: how long the
         rules let authority last after it, without processing and transport."""
@@ -512,8 +549,9 @@ class Chain:
             self.forbid(time.time() + 0.30 + STOP_BOUND + LATENCY)
         time.sleep(0.45)
         ids = {n: self.running[n].identity() for n in ("supervisor", "peer")}
-        for name in ("motor_nano_driver", "sensor_nano_driver", "arbiter", "supervisor", "monitor", "peer"):
-            self.running[name].stop()
+        for name in ("motor_nano_driver", "sensor_nano_driver", "shutdown_coordinator", "battery_monitor", "arbiter", "supervisor", "monitor", "peer"):
+            if name in self.running:
+                self.running[name].stop()
         self.motor.stop()
         self.sensor.stop()
         self.up.close()

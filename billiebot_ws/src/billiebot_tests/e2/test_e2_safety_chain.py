@@ -80,7 +80,7 @@ def test_manual_and_navigation_controls(chain, evidence):
     assert s.motion_status.mission_authorization == C.MISSION_AUTH_AUTHORIZED
     c.release(NAVIGATION)
     time.sleep(0.3)
-    assert c.status().stop_evidence.navigation_cancellation == s.stop_evidence.NAVIGATION_CANCEL_UNKNOWN    # nobody reported one
+    assert c.status().stop_evidence.navigation_cancellation == s.stop_evidence.NAVIGATION_CANCEL_CONFIRMED  # by the mission manager, since 4.0.0
     assert c.close_session().accepted and not c.latched()                    # release, then closure: nothing latches
     trace = c.finish()
     # Independent arithmetic: v 0.15 and w 0.6 keep their ratio; 0.5 and 2.0 are scaled together to 0.25 m/s at the faster wheel.

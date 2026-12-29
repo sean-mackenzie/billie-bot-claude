@@ -45,9 +45,10 @@ def stamp(delta_h: float) -> str:
     return (NOW + dt.timedelta(hours=delta_h)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def config_root(dest: Path, *, planned: bool = True, safety: dict | None = None, envelopes: dict | None = None) -> Path:
+def config_root(dest: Path, *, planned: bool = True, safety: dict | None = None, envelopes: dict | None = None,
+                policy: dict | None = None) -> Path:
     """A copy of the files the resolver reads; planned: with synthetic safety-timing and
-    envelope owners, otherwise with neither owner implemented."""
+    envelope owners, otherwise with neither owner implemented. policy: a complete synthetic battery policy, with these changes."""
     for rel in bc.COPIED:
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo_root() / rel, dest / rel)
@@ -56,6 +57,8 @@ def config_root(dest: Path, *, planned: bool = True, safety: dict | None = None,
         bc.dump(dest / bc.ENVELOPES, bc.v2_file("motion_envelopes", {**bc.ENVELOPE_VALUES, **(envelopes or {})}))
     else:
         bc.unimplemented_owners(dest)
+    if policy is not None:
+        bc.add_policy_owner(dest, **policy)
     return dest
 
 

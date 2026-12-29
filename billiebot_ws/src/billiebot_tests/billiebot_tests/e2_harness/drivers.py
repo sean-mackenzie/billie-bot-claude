@@ -59,11 +59,11 @@ def repository_inputs() -> dict[str, str]:
 
 def qualified_inputs(directory: Path, *, motor=(1, 1), encoder=(1, 1), pqr: dict | None = None, firmware: dict | None = None,
                      omit: tuple[str, ...] = (), signs: bool = True, imu: bool = False, planned: bool = True, accept: dict | None = None,
-                     override: Path | None = None) -> dict[str, str]:
+                     override: Path | None = None, policy: dict | None = None) -> dict[str, str]:
     """Direction-qualified synthetic inputs (the positive control), or with one part changed or omitted."""
     d = Path(directory)
     d.mkdir(parents=True, exist_ok=True)
-    root = synthetic.config_root(d / "root", planned=planned)
+    root = synthetic.config_root(d / "root", planned=planned, policy=policy)
     acc = synthetic.accepted(d, motor, encoder, signs=signs, imu=imu or not signs, **({"extra": accept} if accept else {}))
     out = {**NON_OPERATIONAL_INPUTS, "config_root": str(root), "accepted": str(acc)}
     if override is not None:
