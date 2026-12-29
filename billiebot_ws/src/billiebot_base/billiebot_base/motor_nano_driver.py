@@ -37,6 +37,7 @@ from billiebot_interfaces.msg import BaseStatus, MotionAuthorization, MotionComm
 
 from . import motor_driver_core as core
 from .authorization import AuthorizationGate, Command, Envelope, Lease
+from .diagnostics import DiagnosticWriter
 from .driver_config import (FLT_CFG, FRAME_FIELDS, MOTOR_PARAMETERS, ConfigurationInvalid, frame_names,
                             load_motor_configuration)
 from .node_support import IDENTITY_PARAMETERS, NodeStatusPublisher, monotonic_to_ros
@@ -101,6 +102,7 @@ class MotorNanoDriver(Node):
         self._ready = self.create_guard_condition(self._publish_reports)
         self._stop = threading.Event()
         self._thread_error = ""
+        self._diagnostics = DiagnosticWriter(self.get_logger().info)
         self._thread = threading.Thread(target=self._serial_loop, name="motor_serial", daemon=True)
         for why in self.cfg.motion_blocks:
             self.get_logger().warning(f"motion inhibited: {why}")
@@ -114,7 +116,9 @@ class MotorNanoDriver(Node):
         due = time.monotonic()
         try:
             while not self._stop.is_set():
-                self._reports.append(self.driver.cycle())
+                self._reports.append(report := self.driver.cycle())
+                if report.diagnostics:
+                    self._diagnostics.offer(report.diagnostics)
                 self._ready.trigger()
                 due += period
                 if (wait := due - time.monotonic()) > 0:
@@ -125,7 +129,7 @@ class MotorNanoDriver(Node):
             self._thread_error = f"internal error in the serial thread: {type(exc).__name__}: {exc}"
             self.get_logger().fatal(self._thread_error)
         finally:
-            self.driver.close()
+            self._diagnostics.offer(self.driver.close())
             if self._thread_error:
                 self._ready.trigger()
 
@@ -134,11 +138,12 @@ class MotorNanoDriver(Node):
             self.gate.interrupt("the driver process is ending")      # a cycle that is waiting for a reply sends no target after it
             self._stop.set()
             self._thread.join(timeout=2.0)
+            self._diagnostics.close()
 
     # ------------------------------------------------------------------------------- executor
     def _check_publishers(self) -> None:
         """A sample of the graph as discovered so far. The serial thread uses the latest sample; it never queries."""
-        self.gate.set_publishers(self.count_publishers(COMMAND_TOPIC), self.count_publishers(LEASE_TOPIC))
+        self.gate.set_publishers(self.count_publishers(COMMAND_TOPIC), self.count_publishers(LEASE_TOPIC), time.monotonic())
 
     def _status(self) -> BaseStatus:
         self._sequence += 1
