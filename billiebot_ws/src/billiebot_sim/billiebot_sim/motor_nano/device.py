@@ -61,7 +61,7 @@ class MotorNanoDevice(SimDevice):
         "external_motion": {"wheel", "counts_per_s"},
     }
     one_shot = frozenset({"reset"})
-    fault_triggers = ("at_us", "at_command", "at_frame", "at_moving_frame")
+    fault_triggers = ("at_us", "at_command", "at_frame", "at_moving_frame", "after_reset_us")
     # State faults are only queried, never applied: a count could not clear them.
     fault_clears = {**dict.fromkeys(("reversed_feedback_sign", "wheel_stall", "external_motion"), ("duration_us",)), "wrong_role": ()}
 
@@ -81,6 +81,7 @@ class MotorNanoDevice(SimDevice):
         self.wheels = [SyntheticWheel(**wheel_opts), SyntheticWheel(**wheel_opts)]
         self.impostor: SensorNanoFirmware | None = None
         self._reset_due = False                                      # the request a reset waits for has been executed
+        self._fault_reset_us: int | None = None                      # the latest reset by a fault
         self.power_on()
 
     # ----------------------------------------------------------------------------- outputs
@@ -104,7 +105,8 @@ class MotorNanoDevice(SimDevice):
         return SENSOR_BAUD if self.impostor is not None else BAUDRATE
 
     def _counters(self) -> dict[str, int]:
-        return {"commands": self.fw.commands, "frames": self.fw.frames, "moving_frames": self.fw.moving_frames}
+        n = {"commands": self.fw.commands, "frames": self.fw.frames, "moving_frames": self.fw.moving_frames}
+        return n if self._fault_reset_us is None else {**n, "after_reset_us": self.clock.now_us() - self._fault_reset_us}
 
     # ---------------------------------------------------------------------- device hooks
     def _fault_hooks(self) -> None:
@@ -115,6 +117,7 @@ class MotorNanoDevice(SimDevice):
             if "boot_silent_ms" in spec.params:
                 self.boot_silent_us = int(spec.params["boot_silent_ms"]) * 1000
             self.reset("fault")
+            self._fault_reset_us = self.clock.now_us()
             self.boot_silent_us = saved
         if self.impostor is None and self.faults.active("wrong_role") is not None:
             self.impostor = SensorNanoFirmware(self.log)

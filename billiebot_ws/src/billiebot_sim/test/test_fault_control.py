@@ -98,6 +98,7 @@ def test_count_clear_of_a_state_fault_is_refused(device, fault, params):
     (MotorNanoDevice, "no_reply", {"at_record": 1}),
     (SensorNanoDevice, "crc_error", {"at_command": 1}),
     (SensorNanoDevice, "crc_error", {"at_frame": 1}),
+    (SensorNanoDevice, "crc_error", {"after_reset_us": 1}),
 ])
 def test_trigger_the_device_does_not_count_is_refused(device, fault, trigger):
     with pytest.raises(FaultError, match="not counted"):
@@ -112,6 +113,19 @@ def test_state_fault_with_a_duration_clears_once_and_the_device_follows():
     d.advance_to(600_000)
     assert d.wheels[0].sign == 1
     assert [e.detail["reason"] for e in d.log.of_kind("FAULT_CLEARED")] == ["duration"]
+
+
+def test_a_trigger_after_a_reset_counts_from_the_latest_reset_by_a_fault():
+    """Not from the power-on, and not at all before a fault reset the device. The times are those of the simulation clock."""
+    push = {"fault": "external_motion", "trigger": {"after_reset_us": 250_000}, "clear": {"duration_us": 100_000},
+            "params": {"wheel": "both", "counts_per_s": 400}}
+    d = booted_motor(faults=[push])
+    d.advance_to(3_000_000)
+    assert not d.log.of_kind("FAULT_ACTIVATED")
+    d = booted_motor(faults=[*RESETS, push, {**push, "trigger": {"after_reset_us": 750_000}}])
+    d.advance_to(2_500_000)                                    # the resets are at 300 and 1000 ms
+    at = [e.t_us for e in d.log.of_kind("FAULT_ACTIVATED") if e.detail["fault"] == "external_motion"]
+    assert at == [550_000, 1_750_000]                          # 750 ms had not passed when the second reset began the time again
 
 
 def test_reinitialization_recovery_clears_the_fault_once():
