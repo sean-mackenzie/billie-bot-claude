@@ -334,9 +334,11 @@ class Chain:
             self.provider.write_text(json.dumps(spec))
             code = ROOT / "billiebot_ws/src/billiebot_tests/e2/synthetic_eligibility"
             self.eligible_env = {"E2_SYNTHETIC_ELIGIBILITY": str(self.provider), "PYTHONPATH": f"{code}:{os.environ.get('PYTHONPATH', '')}"}
-        self.motor = self._simulator("motor", "motor_nano", motor_faults, {"boot_silent_ms": 1000, **(motor_config or {})})
-        self.sensor = self._simulator("sensor", "sensor_nano", sensor_faults,
-                                       {"boot_silent_ms": 500, "sources": {"adc_count": round(battery.count(volts))}})
+        self.replaced: list = []                             # Motor Nano simulators no longer connected; their wire is judged as well
+        self.motor_config = {"boot_silent_ms": 1000, **(motor_config or {})}
+        self.sensor_config = {"boot_silent_ms": 500, "sources": {"adc_count": round(battery.count(volts))}}
+        self.motor = self._simulator("motor", "motor_nano", motor_faults, self.motor_config)
+        self.sensor = self._simulator("sensor", "sensor_nano", sensor_faults, self.sensor_config)
         self.up = Upstream(domain, power=not battery_chain)
         self.starts: dict[str, int] = {}
         self.running: dict[str, Driver] = {}
@@ -517,11 +519,12 @@ class Chain:
         self.forbid(time.time() + STOP_BOUND + LATENCY)
         return t
 
-    def clear(self, codes=(), timeout_s: float = 25.0) -> None:
+    def clear(self, codes=(), timeout_s: float = 25.0, allowed=None) -> None:
         """Clears the given latches and whatever else is latched, until none is left. After a crash DDS keeps the old
-        endpoint for its lease of 10 s; until then a restarted sole publisher counts as the second one."""
+        endpoint for its lease of 10 s; until then a restarted sole publisher counts as the second one. allowed: nothing else may be latched."""
         end = time.monotonic() + timeout_s
         while True:
+            assert allowed is None or self.latched() <= set(allowed), (self.latched(), self.describe())
             r = self.up.call("clear", caller=GATEWAY, session_id=self.up.session, fault_codes=sorted(self.latched() | set(codes)))
             codes = ()
             time.sleep(0.15)                             # a lasting cause latches again at the next graph sample
@@ -535,6 +538,21 @@ class Chain:
         """The next signal to the Sensor Nano simulator (faults with the trigger at_signal). Returns the time."""
         os.kill(self.sensor.record["pid"], signal.SIGUSR1)
         return time.time()
+
+    def signal_motor(self) -> float:
+        os.kill(self.motor.record["pid"], signal.SIGUSR1)
+        return time.time()
+
+    def reconnect(self, which: str) -> None:
+        """Someone connects a healthy device of the right kind ("motor" or "sensor") and starts its driver again."""
+        self.running[f"{which}_nano_driver"].stop()
+        old = getattr(self, which)
+        old.stop()
+        if which == "motor":
+            self.replaced.append(old)
+        name = f"{which}{self.starts[f'{which}_nano_driver'] + 1}"
+        setattr(self, which, self._simulator(name, f"{which}_nano", (), self.motor_config if which == "motor" else self.sensor_config))
+        self.start(f"{which}_nano_driver")
 
     def trial(self, kind: str, event: float, limit: float, **more) -> None:
         """One timed loss of authority. event: the initiating instant (last valid evidence, kill, request); limit: how long the
@@ -555,7 +573,7 @@ class Chain:
         self.motor.stop()
         self.sensor.stop()
         self.up.close()
-        trace = wire(self.motor)
+        trace = sorted((row for sim in (*self.replaced, self.motor) for row in wire(sim)), key=lambda row: row[0])
         seen = self.up.seen
         leases = [{"kind": "lease", "t": stamp_s(m.header), "validity": m.validity_duration, "sequence": m.sequence, "epoch": m.epoch,
                    "interruption": m.interruption, "source": m.source.value, "envelope": m.envelope.envelope_id,
@@ -582,8 +600,8 @@ class Chain:
             self.evidence.identity(json.loads(f.read_text()), f)
         assert abs(self.clock[0] - self.clock[1]) < 0.005, f"the clock was stepped during the test: {self.clock}"
         assert {c for _, c, _ in trace} <= {"b", "e", "m", "r"}
-        assert not overlapping(self.motor, REPLY), "a request was sent while the previous one was open"
-        starts = check_restarts(self.motor)
+        assert not any(overlapping(sim, REPLY) for sim in (*self.replaced, self.motor)), "a request was sent while the previous one was open"
+        starts = [x for sim in (*self.replaced, self.motor) for x in check_restarts(sim)]
         self.evidence.set(starts=len(starts), oldest_restart_zero_s=round(max((r["t"] - r["zero"] for r in starts), default=0.0), 4))
         moving = [(t, x) for t, c, x in trace if c == "m" and x != (0, 0)]
         outside = [(round(t, 4), x) for t, x in moving if not any(w["start"] <= t <= w["end"] for w in self.windows)]
