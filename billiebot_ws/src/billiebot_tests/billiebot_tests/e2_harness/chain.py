@@ -406,7 +406,8 @@ class Chain:
         return self.up.safety
 
     def base(self):
-        return self.up.seen["/base/status"][-1][1]
+        """The driver's newest status. A driver that is still starting has published none: that is waited for."""
+        return wait_for(lambda: self.up.seen["/base/status"], 15.0, "the first status of the motor driver", 0.01)[-1][1]
 
     def until(self, predicate: Callable[[Any], bool], timeout_s: float, what: str, topic: str = "/safety/status", after: float = 0.0):
         """First message on a topic, published after `after`, that satisfies the predicate: (stamp, message)."""
