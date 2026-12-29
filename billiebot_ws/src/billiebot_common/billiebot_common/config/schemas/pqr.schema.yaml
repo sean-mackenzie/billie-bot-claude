@@ -1,7 +1,11 @@
 # Schema of the physical qualification record (PQR; SW §23.9; V2-SAF-022; IF-FILE-04).
 # The record is written and accepted by the owner. Software loads, validates and matches it; it
 # never creates, sets or upgrades a field. Proposed path: hardware/calibration/physical_qualification.yaml.
-schema_id: billiebot.pqr/1
+#
+# Version 2 (INC-5, #91): owner acceptance and supersession are shown by the acceptance history beside the record
+# (pqr_history.schema.yaml); the hardware a record applies to, internal negative feedback per channel, restart prevention,
+# stop configurations, stage evidence and structured commissioning entries. No version-1 record was ever accepted.
+schema_id: billiebot.pqr/2
 definitions:
   evidence: {type: string, nullable: true, doc: repository path or issue/PR reference}
   sha256: {type: string, pattern: "[0-9a-f]{64}"}
@@ -18,11 +22,58 @@ definitions:
     fields:
       source_commit: {type: string, pattern: "[0-9a-f]{7,40}"}
       build: {type: string, non_empty: true}
+  # motor_sign, encoder_sign: the accepted host-side signs, compared with the configuration in effect.
+  # internal_negative_feedback: positive PWM of the channel gives positive counts of its paired encoder (VO-06; ICP §10.9).
   wheel_sign:
     type: map
-    required: [qualified]
+    required: [qualified, motor_sign, encoder_sign, internal_negative_feedback]
     fields:
       qualified: {type: bool}
+      motor_sign: {type: integer, min: -1, max: 1, nullable: true}
+      encoder_sign: {type: integer, min: -1, max: 1, nullable: true}
+      internal_negative_feedback: {type: ref, name: prerequisite}
+  command:
+    type: map
+    required: [command, target, max_magnitude, max_burst]
+    fields:
+      command: {type: string, enum: [b, e, r, m, o, u], doc: generic pin commands are never listed (SW §23.10)}
+      # NONE: the command takes no output argument (b, e, r, u). ZERO_ONLY and NONZERO are distinct permissions (ICP §12.1):
+      # NONZERO includes zero.
+      target: {type: string, enum: [NONE, ZERO_ONLY, NONZERO]}
+      max_magnitude: {type: number, exclusive_min: 0, nullable: true, doc: "largest argument of either wheel: counts/frame (m), PWM (o)"}
+      max_burst: {type: quantity, unit: s, exclusive_min: 0, nullable: true, doc: longest uninterrupted non-zero output}
+      arguments: {type: list, items: {type: string, non_empty: true}, doc: "u only: the exact argument strings permitted"}
+  activity:
+    type: map
+    required: [activity, purpose, profile, tool, devices, commands, max_duration, monitoring, restrictions, preconditions,
+               applicability, validity]
+    fields:
+      activity: {type: string, pattern: "C[AB]-[0-9]{1,2}"}
+      purpose: {type: string, non_empty: true}
+      profile: {type: string, enum: [jetson_commissioning, pi_commissioning]}
+      tool: {type: string, non_empty: true}
+      devices: {type: list, min_items: 1, items: {type: string, enum: [motor_nano, sensor_nano, lidar, rgbd, thermal, microphone, none]}}
+      commands: {type: list, items: {type: ref, name: command}, doc: empty = no firmware command}
+      max_duration: {type: quantity, unit: s, exclusive_min: 0}
+      monitoring: {type: list, min_items: 1, items: {type: string, non_empty: true}}
+      restrictions: {type: list, min_items: 1, items: {type: string, non_empty: true}}
+      preconditions: {type: list, min_items: 1, items: {type: string, non_empty: true}, doc: ladder rows (ICP §12.2) that the AAR confirms}
+      applicability:
+        type: map
+        required: [motor_nano, sensor_nano, harness_identity, dd01_identity, motion_relevant_sha256]
+        doc: null = the entry does not depend on it, or the activity establishes it
+        fields:
+          motor_nano: {type: ref, name: firmware}
+          sensor_nano: {type: ref, name: firmware}
+          harness_identity: {type: string, non_empty: true, nullable: true}
+          dd01_identity: {type: string, non_empty: true, nullable: true}
+          motion_relevant_sha256: {type: ref, name: sha256, nullable: true}
+      validity:
+        type: map
+        required: [not_before, not_after]
+        fields:
+          not_before: {type: timestamp}
+          not_after: {type: timestamp, nullable: true, doc: null = until superseded}
   speed:
     type: map
     nullable: true
@@ -40,11 +91,11 @@ definitions:
 root:
   type: map
   required: [schema_version, illustrative, identity, qualification_stage, firmware_applicability,
-             motor_direction_encoder_sign, calibration_status, startup_reset_behaviour, electrical_safety_prerequisites,
+             hardware_applicability, motor_direction_encoder_sign, calibration_status, startup_reset_behaviour, electrical_safety_prerequisites,
              power_system_qualification, qualified_operating_envelope, environmental_restrictions,
-             configuration_identity, authorized_modes, authorized_commissioning_activities]
+             configuration_identity, authorized_modes, stage_evidence, authorized_commissioning_activities]
   fields:
-    schema_version: {type: integer, min: 1, max: 1}
+    schema_version: {type: integer, min: 2, max: 2}
     illustrative: {type: bool}
     identity:
       type: map
@@ -72,6 +123,14 @@ root:
         motor_nano: {type: ref, name: firmware}
         sensor_nano: {type: ref, name: firmware}
         match_basis: {type: string, enum: [deployment_record], doc: RevB has no identity command; the match is administrative}
+    # The harness as built and the DD-01 arrangement (isolation, start-up states, independent stop). Neither can be sensed: the
+    # match is against the deployment record, like the firmware.
+    hardware_applicability:
+      type: map
+      required: [harness_identity, dd01_identity]
+      fields:
+        harness_identity: {type: string, non_empty: true, nullable: true}
+        dd01_identity: {type: string, non_empty: true, nullable: true}
     motor_direction_encoder_sign:
       type: map
       required: [left, right, harness_identity, evidence]
@@ -103,11 +162,15 @@ root:
     # A satisfied entry needs its evidence reference (the record is invalid otherwise).
     electrical_safety_prerequisites:
       type: map
-      required: [isolation_method, defined_startup_states, independent_stop]
+      required: [isolation_method, defined_startup_states, independent_stop, restart_prevention, stop_configurations]
       fields:
         isolation_method: {type: ref, name: prerequisite}
         defined_startup_states: {type: ref, name: prerequisite}
         independent_stop: {type: ref, name: prerequisite}
+        restart_prevention: {type: ref, name: prerequisite}
+        # Floor operation also needs the evidence of the operational profile (ICP §17.2 stage C); null: not collected.
+        restart_prevention_operational_evidence: {type: ref, name: evidence}
+        stop_configurations: {type: list, items: {type: string, enum: [OC-B, OC-F]}, doc: where F3 is qualified}
     power_system_qualification:
       type: map
       required: [battery_calibration_accepted, policy_thresholds_accepted, evidence]
@@ -123,8 +186,11 @@ root:
         acceleration: {type: ref, name: accel}
     environmental_restrictions:
       type: map
-      required: [map_ids, floor_types, billie_free_in_area]
+      required: [surfaces, rooms, map_ids, route_ids, floor_types, billie_free_in_area]
       fields:
+        surfaces: {type: list, items: {type: string, enum: [STAND, FLOOR]}, doc: "STAND: driven wheels off the floor (PC-4)"}
+        rooms: {type: list, items: {type: string, non_empty: true}}
+        route_ids: {type: list, items: {type: string, non_empty: true}}
         map_ids: {type: list, items: {type: string, non_empty: true}}
         floor_types: {type: list, items: {type: string, non_empty: true}}
         billie_free_in_area: {type: bool}
@@ -139,4 +205,6 @@ root:
       fields:
         manual: {type: bool}
         mission: {type: bool}
-    authorized_commissioning_activities: {type: list, items: {type: string, pattern: "[A-Z][A-Z0-9-]*"}}
+    # Entry evidence of the stage (ICP §17.2), one reference per item; the items each stage needs are in config/pqr.py.
+    stage_evidence: {type: map, key_pattern: "[A-Z0-9][A-Z0-9-]*", values: {type: string, non_empty: true}}
+    authorized_commissioning_activities: {type: list, items: {type: ref, name: activity}}

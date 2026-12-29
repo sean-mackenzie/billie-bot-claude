@@ -1,0 +1,27 @@
+# Schema of the acceptance history of the physical qualification record (SW §23.9 identity; ICP §12.1 event 7; #91).
+#
+# It lies beside the record as <record name>.history.yaml, is written by the owner in the pull request that accepts a version, and
+# is only ever extended. It is the reference, independent of the record itself, against which the record is compared:
+#   - acceptance: `accepted_by` in a record is a name anybody can type. An entry ties the exact bytes of one record to the decision that
+#     accepted it. Software can check the tie, not who decided; the reference leads a reader to it. No network is used.
+#   - supersession: the record in use must be the last entry, with the same content. An older record, or an accepted version with other content,
+#     is recognized. NOT recognized: record and history put back together; the deployed release identifies both.
+schema_id: billiebot.pqr_history/1
+root:
+  type: map
+  required: [schema_version, records]
+  fields:
+    schema_version: {type: integer, min: 1, max: 1}
+    records:
+      type: list
+      min_items: 1
+      items:
+        type: map
+        required: [record_version, record_sha256, supersedes, accepted_by, accepted_utc, decision]
+        fields:
+          record_version: {type: integer, min: 0}
+          record_sha256: {type: string, pattern: "[0-9a-f]{64}"}
+          supersedes: {type: integer, min: 0, nullable: true}
+          accepted_by: {type: string, non_empty: true}
+          accepted_utc: {type: timestamp}
+          decision: {type: string, pattern: "(PR|issue) #[1-9][0-9]*.*", doc: the owner's acceptance}

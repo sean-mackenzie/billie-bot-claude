@@ -12,6 +12,7 @@ from this file's location. If neither works the tests FAIL; they are never skipp
 
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import hashlib
 import os
@@ -20,6 +21,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+
+from billiebot_common.config import pqr
 
 NOW = dt.datetime(2027, 1, 10, 12, 0, tzinfo=dt.timezone.utc)
 TAG = "billiebot-cad-ros-baseline-v1.0.0"
@@ -33,7 +36,8 @@ MAP_YAML = "billiebot_ws/src/billiebot_navigation/maps/my_apartment_v1.yaml"
 MAP_PGM = "billiebot_ws/src/billiebot_navigation/maps/my_apartment_v1.pgm"
 SAFETY = "billiebot_ws/src/billiebot_safety/config/safety_timing.yaml"
 ENVELOPES = "billiebot_ws/src/billiebot_safety/config/motion_envelopes.yaml"
-COPIED = (REGISTRY, POLICY, GEOM, BASE, BENCH, FIRMWARE, MAP_YAML, MAP_PGM, SAFETY, ENVELOPES)
+POWER = "billiebot_ws/src/billiebot_safety/config/power_policy.yaml"
+COPIED = (REGISTRY, POLICY, GEOM, BASE, BENCH, FIRMWARE, MAP_YAML, MAP_PGM, SAFETY, ENVELOPES, POWER)
 MARK = "SYNTHETIC E1 TEST FIXTURE - arbitrary values, not a calibration, qualification or site record"
 
 
@@ -57,9 +61,14 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+class _Plain(yaml.SafeDumper):
+    """No aliases: the strict loader refuses them."""
+    ignore_aliases = lambda self, data: True  # noqa: E731
+
+
 def dump(path: Path, doc, header: str = MARK) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"# {header}\n" + yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    path.write_text(f"# {header}\n" + yaml.dump(doc, Dumper=_Plain, sort_keys=False), encoding="utf-8")
     return path
 
 
@@ -182,29 +191,101 @@ def site_file(directory: Path, doc: dict) -> Path:
     return dump(directory / "site" / "test_site.yaml", doc)
 
 
+ELECTRICAL = ("isolation_method", "defined_startup_states", "independent_stop", "restart_prevention")
+
+
+def area(**kw) -> dict:
+    return {"surfaces": [], "rooms": [], "map_ids": [], "route_ids": [], "floor_types": [], "billie_free_in_area": False, **kw}
+
+
+HARNESS, DD01 = "test-harness", "test-dd01"
+HARDWARE_RUNNING = {"harness_identity": HARNESS, "dd01_identity": DD01}
+
+
+def wheel(qualified=True, motor=1, encoder=1, feedback=True) -> dict:
+    return {"qualified": qualified, "motor_sign": motor, "encoder_sign": encoder,
+            "internal_negative_feedback": {"satisfied": feedback, "evidence": "synthetic" if feedback else None}}
+
+
+def unqualified_wheels() -> dict:
+    w = wheel(False, None, None, False)
+    return {"left": w, "right": copy.deepcopy(w), "harness_identity": None, "evidence": None}
+
+
+def command(name, target="NONE", magnitude=None, burst=None, **kw) -> dict:
+    return {"command": name, "target": target, "max_magnitude": magnitude, "max_burst": None if burst is None else {"value": burst, "unit": "s"}, **kw}
+
+
+BASIC = [command("b"), command("e"), command("r")]
+
+
+def entry(activity="CB-2", commands=None, **changes) -> dict:
+    """A synthetic commissioning entry (SW §23.10); by default CB-2 with b, e and r."""
+    e = {"activity": activity, "purpose": MARK, "profile": "jetson_commissioning", "tool": "test_tool", "devices": ["motor_nano"],
+         "commands": copy.deepcopy(BASIC if commands is None else commands), "max_duration": {"value": 60.0, "unit": "s"},
+         "monitoring": ["synthetic monitoring"], "restrictions": ["synthetic restriction"], "preconditions": list(pqr.ACTIVITY_PRECONDITIONS.get(activity, ())) or ["L-1"],
+         "applicability": {"motor_nano": None, "sensor_nano": None, "harness_identity": None, "dd01_identity": None, "motion_relevant_sha256": None},
+         "validity": {"not_before": "2027-01-01T00:00:00Z", "not_after": None}}
+    for path, value in changes.items():
+        *up, last = path.split("__")
+        cur = e
+        for k in up:
+            cur = cur[k]
+        cur[last] = value
+    return e
+
+
+def motor_entry(activity="CB-6", commands=None, **changes) -> dict:
+    """An entry with non-zero motor output, bound to the synthetic installation."""
+    return entry(activity, commands or [*BASIC, command("m", "NONZERO", 6.0, 2.0)],
+                 **{"applicability": {"motor_nano": dict(FIRMWARE_RUNNING["motor_nano"]), "sensor_nano": None, **HARDWARE_RUNNING, "motion_relevant_sha256": None},
+                    **changes})
+
+
+def history_doc(ident: dict, sha: str, **last) -> dict:
+    """A complete acceptance history that ends with this record: 0, ..., supersedes, record_version."""
+    v, before = ident["record_version"], ident["supersedes"]
+    versions = sorted({0, *([before] if before is not None else [])} - {v})
+    rows = [{"record_version": x, "record_sha256": f"{x:064x}", "supersedes": versions[i - 1] if i else None, "accepted_by": "test",
+             "accepted_utc": "2027-01-02T00:00:00Z", "decision": f"PR #{900 + x} (synthetic)"} for i, x in enumerate(versions)]
+    rows.append({"record_version": v, "record_sha256": sha, "supersedes": versions[-1] if versions else None, "accepted_by": ident["accepted_by"],
+                 "accepted_utc": "2027-01-09T00:00:00Z", "decision": f"PR #{900 + v} (synthetic)", **last})
+    return {"schema_version": 1, "records": rows}
+
+
+def pqr_file(path: Path, doc: dict, history: dict | None | bool = True) -> Path:
+    """The record and, unless `history` is None, its acceptance history (True: a consistent one)."""
+    dump(path, doc)
+    beside = path.with_name(f"{path.stem}.history.yaml")
+    beside.unlink(missing_ok=True)
+    if history is not None:
+        dump(beside, history_doc(doc["identity"], sha256(path)) if history is True else history)
+    return path
+
+
 def pqr_doc(**changes) -> dict:
     """A synthetic stage-v1 (MANUAL only) record whose prerequisites are mostly not stated."""
     doc = {
-        "schema_version": 1, "illustrative": False,
+        "schema_version": 2, "illustrative": False,
         "identity": {"record_version": 1, "date": "2027-01-08T00:00:00Z", "accepted_by": "test",
                      "supersedes": 0, "change_summary": MARK},
         "qualification_stage": "v1",
         "firmware_applicability": {"motor_nano": {"source_commit": "abc1234", "build": "test-build"},
                                    "sensor_nano": {"source_commit": "def5678", "build": "test-build"},
                                    "match_basis": "deployment_record"},
-        "motor_direction_encoder_sign": {"left": {"qualified": True}, "right": {"qualified": True},
-                                         "harness_identity": "test-harness", "evidence": "synthetic"},
+        "hardware_applicability": dict(HARDWARE_RUNNING),
+        "motor_direction_encoder_sign": {"left": wheel(), "right": wheel(), "harness_identity": HARNESS, "evidence": "synthetic"},
         "calibration_status": {"accepted_calibration_sha256": None, "override_permitted": {}},
         "startup_reset_behaviour": {"established": False, "evidence": None},
-        "electrical_safety_prerequisites": {k: {"satisfied": False, "evidence": None}
-                                            for k in ("isolation_method", "defined_startup_states", "independent_stop")},
+        "electrical_safety_prerequisites": {**{k: {"satisfied": False, "evidence": None} for k in ELECTRICAL}, "stop_configurations": []},
         "power_system_qualification": {"battery_calibration_accepted": True, "policy_thresholds_accepted": False,
                                        "evidence": "synthetic"},
         "qualified_operating_envelope": {"speed": None, "acceleration": None},
-        "environmental_restrictions": {"map_ids": [], "floor_types": [], "billie_free_in_area": False},
+        "environmental_restrictions": area(),
         "configuration_identity": {"motion_relevant_sha256": None},
         "authorized_modes": {"manual": True, "mission": False},
-        "authorized_commissioning_activities": ["CA-1"],
+        "stage_evidence": {},
+        "authorized_commissioning_activities": [entry()],
     }
     for path, value in changes.items():
         cur = doc
@@ -220,14 +301,15 @@ FIRMWARE_RUNNING = {"motor_nano": {"source_commit": "abc1234", "build": "test-bu
 
 
 # ---------------------------------------------------------------- fully consistent qualification
-# Synthetic stand-ins for the battery policy thresholds P-PWR-05 to -08, which belong to a later
-# increment (battery_monitor) and are absent from the real registry. Added only to the COPIED
-# registry of a synthetic root, so that a fully consistent record can be exercised.
-POLICY_FILE = "billiebot_ws/src/billiebot_power/config/battery_policy.yaml"
-POLICY_PARAMS = {"power.policy.warning_threshold": ("P-PWR-05", "V", 10.5),
-                 "power.policy.critical_threshold": ("P-PWR-06", "V", 9.9),
-                 "power.policy.shutdown_threshold": ("P-PWR-07", "V", 9.5),
-                 "power.policy.filter_window": ("P-PWR-08", "s", 5.0)}
+# Synthetic battery policy: arbitrary numbers that satisfy the AN-07 relations, written only into the COPIED owner file of a
+# synthetic root. The committed file states no threshold (P-PWR-05 to -07 are unresolved).
+POLICY_VALUES = {"power.policy.warning_threshold": (10.5, "V"), "power.policy.critical_threshold": (9.9, "V"),
+                 "power.policy.shutdown_threshold": (9.5, "V"), "power.policy.shutdown_hold_time": (60.0, "s"),
+                 "power.policy.deep_excursion_margin": (0.3, "V"),
+                 "power.derivation.converter_minimum": (9.0, "V"), "power.derivation.distribution_drop": (0.3, "V"),
+                 "power.derivation.load_sag": (0.1, "V"), "power.derivation.cell_minimum": (3.0, "V"),
+                 "power.derivation.stop_margin": (0.05, "V"), "power.derivation.warning_reserve": (0.5, "V")}
+# In effect together with the signs that qualified_changes states: left (1, 1), right (-1, 1).
 QUALIFIED_ACCEPTED = {
     "power.battery_divider_ratio": acc_rec(6.1, unit="ratio", procedure="CAL-BATT-01"),
     "power.adc_reference_voltage": acc_rec(5.02, unit="V", procedure="CAL-BATT-01"),
@@ -236,18 +318,15 @@ QUALIFIED_ACCEPTED = {
 }
 
 
-def add_policy_owner(root: Path) -> None:
-    reg_path = root / REGISTRY
-    reg = yaml.safe_load(reg_path.read_text())
-    reg["owners"]["battery_policy"] = {"file": POLICY_FILE, "format": "v2_parameter_file", "status": "planned",
-                                       "description": MARK}
-    for pid, (register, unit, _) in POLICY_PARAMS.items():
-        reg["parameters"][pid] = {"register": register, "kind": "scalar", "unit": unit, "constraint": "positive",
-                                  "required": True, "change_class": "EA", "motion_relevant": False,
-                                  "calibration_eligible": False, "override_eligible": False,
-                                  "nominal": {"owner": "battery_policy"}}
-    reg_path.write_text(yaml.safe_dump(reg, sort_keys=False))
-    dump(root / POLICY_FILE, v2_file("battery_policy", {pid: (v, u) for pid, (_, u, v) in POLICY_PARAMS.items()}))
+def add_policy_owner(root: Path, basis: str | None = MARK, **changes) -> None:
+    """A complete synthetic policy in the copied owner file. changes: parameter (`__` for `.`) -> (value, unit), or None to drop it."""
+    doc = yaml.safe_load((root / POWER).read_text(encoding="utf-8"))
+    for pid, rec in {**POLICY_VALUES, **{k.replace("__", "."): v for k, v in changes.items()}}.items():
+        if rec is None:
+            doc["parameters"].pop(pid, None)
+        else:
+            doc["parameters"][pid] = {"value": rec[0], "unit": rec[1], **({"basis": basis} if basis else {})}
+    dump(root / POWER, doc)
 
 
 def qualified_changes(motion_sha: str, accepted_sha: str, **changes) -> dict:
@@ -261,15 +340,17 @@ def qualified_changes(motion_sha: str, accepted_sha: str, **changes) -> dict:
         "configuration_identity__motion_relevant_sha256": motion_sha,
         "calibration_status__accepted_calibration_sha256": accepted_sha,
         "startup_reset_behaviour": {"established": True, "evidence": ev},
-        "electrical_safety_prerequisites": {k: {"satisfied": True, "evidence": ev}
-                                            for k in ("isolation_method", "defined_startup_states", "independent_stop")},
+        "electrical_safety_prerequisites": {**{k: {"satisfied": True, "evidence": ev} for k in ELECTRICAL},
+                                            "restart_prevention_operational_evidence": ev, "stop_configurations": ["OC-B", "OC-F"]},
+        "motor_direction_encoder_sign": {"left": wheel(motor=1), "right": wheel(motor=-1), "harness_identity": HARNESS, "evidence": ev},
+        "stage_evidence": {k: ev for k in pqr.STAGE_EVIDENCE["v3"]},
         "power_system_qualification": {"battery_calibration_accepted": True, "policy_thresholds_accepted": True,
                                        "evidence": ev},
         "qualified_operating_envelope": {"speed": {"linear": {"value": 0.15, "unit": "m/s"},
                                                    "angular": {"value": 0.6, "unit": "rad/s"}},
                                          "acceleration": {"linear": {"value": 0.5, "unit": "m/s^2"},
                                                           "angular": {"value": 1.5, "unit": "rad/s^2"}}},
-        "environmental_restrictions": {"map_ids": ["test_map"], "floor_types": ["hard"], "billie_free_in_area": False},
+        "environmental_restrictions": area(surfaces=["STAND", "FLOOR"], rooms=["room-a"], map_ids=["test_map"], route_ids=["loop"], floor_types=["hard"]),
         "authorized_modes": {"manual": True, "mission": True},
     }
     base.update(changes)

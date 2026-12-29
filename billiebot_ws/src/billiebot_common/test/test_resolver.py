@@ -439,7 +439,7 @@ def test_outputs_and_overlays(full_root, tmp_path):
     out = write_outputs(res, tmp_path / "rt")
     names = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     assert names == [".billiebot-generated", "description/geometry.effective.yaml", "description_args.yaml", "effective_config.yaml",
-                     "identity.json", "nav2_overlay.yaml", "ros/all_nodes.yaml", "ros/config_probe.yaml",
+                     "identity.json", "nav2_overlay.yaml", "ros/all_nodes.yaml", "ros/battery_monitor.yaml", "ros/config_probe.yaml",
                      "ros/motor_nano_driver.yaml"]
     bb = yaml.safe_load((out / "ros/motor_nano_driver.yaml").read_text())["motor_nano_driver"]["ros__parameters"]
     assert bb["wheel_separation"] == 0.321 and bb["configuration_identity"] == res.identity["configuration_sha256"]

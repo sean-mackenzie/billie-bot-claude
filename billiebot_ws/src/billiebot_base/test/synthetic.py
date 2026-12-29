@@ -82,24 +82,34 @@ def envelope(linear=0.20, angular=0.80, linear_acceleration=0.5, angular_acceler
                              "angular": {"value": angular_acceleration, "unit": "rad/s^2"}}}
 
 
-def direction_record(directory: Path, motion_sha: str, accepted_path: Path, **changes) -> Path:
-    """The positive-control qualification record (see the module docstring)."""
+def signs_in(accepted_path: Path) -> list[tuple[int, int]]:
+    """(motor, encoder) sign per wheel of an accepted file; +1 where it states none."""
+    e = yaml.safe_load(accepted_path.read_text())["entries"]
+    m, c = (e.get(f"drive.{k}_signs", {"value": [1, 1]})["value"] for k in ("motor", "encoder"))
+    return list(zip(m, c))
+
+
+def direction_record(directory: Path, motion_sha: str, accepted_path: Path, history: bool = True, **changes) -> Path:
+    """The positive-control qualification record (see the module docstring), with its synthetic acceptance history."""
+    left, right = signs_in(accepted_path)
     base = dict(
         identity={"record_version": 0, "date": stamp(-12), "accepted_by": "test", "supersedes": None,
                   "change_summary": bc.MARK},
         qualification_stage="v0",
         configuration_identity__motion_relevant_sha256=motion_sha,
         calibration_status__accepted_calibration_sha256=hashlib.sha256(accepted_path.read_bytes()).hexdigest(),
+        motor_direction_encoder_sign={"left": bc.wheel(motor=left[0], encoder=left[1]), "right": bc.wheel(motor=right[0], encoder=right[1]),
+                                      "harness_identity": bc.HARNESS, "evidence": "synthetic"},
         qualified_operating_envelope=envelope(),
         authorized_modes={"manual": False, "mission": False},
         authorized_commissioning_activities=[])
     base.update(changes)
-    return bc.dump(directory / "pqr.yaml", bc.pqr_doc(**base))
+    return bc.pqr_file(directory / "pqr.yaml", bc.pqr_doc(**base), True if history else None)
 
 
 def firmware_record(directory: Path, **devices) -> Path:
     """A synthetic firmware deployment record in the resolver's input format."""
-    doc = {d: devices.get(d, FIRMWARE[d]) for d in ("motor_nano", "sensor_nano")}
+    doc = {**{d: devices.get(d, FIRMWARE[d]) for d in ("motor_nano", "sensor_nano")}, "hardware": devices.get("hardware", dict(bc.HARDWARE_RUNNING))}
     p = directory / "firmware_identity.yaml"
     p.write_text(f"# {bc.MARK}\n" + yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
     return p

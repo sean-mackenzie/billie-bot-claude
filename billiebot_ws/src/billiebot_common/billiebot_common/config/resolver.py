@@ -81,8 +81,6 @@ INPUT_OPTIONS = ("config_root", "output_dir", "host_role", "accepted", "override
 ENVIRONMENT = {"config_root": "BILLIEBOT_CONFIG_ROOT", "output_dir": "BILLIEBOT_RUNTIME_DIR",
                "host_role": "BILLIEBOT_HOST_ROLE", "override": "BILLIEBOT_CALIBRATION_OVERRIDE",
                "site": "BILLIEBOT_SITE_CONFIG"}
-# Battery policy parameters named by the PQR power-system qualification (SW §23.9; V2-PWR-013).
-POLICY_REGISTERS = ("P-PWR-05", "P-PWR-06", "P-PWR-07", "P-PWR-08")
 
 
 class ResolutionError(ValueError):
@@ -100,6 +98,7 @@ class ResolverInputs:
     site: Path | None = None
     pqr: Path | None = None
     firmware_identity: dict[str, Any] | None = None
+    hardware_identity: dict[str, Any] | None = None  # from the same deployment record: {harness_identity, dd01_identity}
     now: dt.datetime | None = None
     use_default_paths: bool = True
     protected: tuple[Path, ...] = ()  # further input files never touched by output handling (firmware identity)
@@ -165,7 +164,7 @@ def _load_layer(path: Path, kind: str, root: Path, errors: list[str]) -> cl.Laye
     return layer
 
 
-def _load_v2_file(owner_id: str, rel: str, root: Path, reg: dict[str, Any], errors: list[str]) -> dict[str, Any]:
+def _load_v2_file(owner_id: str, rel: str, root: Path, reg: dict[str, Any], errors: list[str], bases: dict[str, str]) -> dict[str, Any]:
     """Values of a V2 parameter file. Unknown keys, parameters of another owner, wrong units and
     invalid values are errors; every required parameter of the owner must be present."""
     out: dict[str, Any] = {}
@@ -195,8 +194,11 @@ def _load_v2_file(owner_id: str, rel: str, root: Path, reg: dict[str, Any], erro
         if spec["nominal"].get("owner") != owner_id:
             errors.append(f"{rel}:{pid}: parameter set by two owners (its registry owner is {spec['nominal'].get('owner')!r})")
             continue
-        if not isinstance(rec, dict) or set(rec) != {"value", "unit"}:
-            errors.append(f"{rel}:{pid}: expected {{value: <number>, unit: {spec['unit']!r}}}")
+        if not isinstance(rec, dict) or not {"value", "unit"} <= set(rec) <= {"value", "unit", "basis"}:
+            errors.append(f"{rel}:{pid}: expected {{value: <number>, unit: {spec['unit']!r}}} and, where it has one, its `basis`")
+            continue
+        if "basis" in rec and not (isinstance(rec["basis"], str) and rec["basis"].strip()):
+            errors.append(f"{rel}:{pid}: `basis` must name the evidence of the value")
             continue
         if rec["unit"] != spec["unit"]:
             errors.append(f"{rel}:{pid}: unit {rec['unit']!r} != registry unit {spec['unit']!r}")
@@ -205,6 +207,8 @@ def _load_v2_file(owner_id: str, rel: str, root: Path, reg: dict[str, Any], erro
             errors.append(f"{rel}:{pid}: {err}")
             continue
         out[pid] = cl.normalize(spec, rec["value"])
+        if "basis" in rec:
+            bases[pid] = rec["basis"].strip()
     for pid, spec in reg["parameters"].items():
         if spec["nominal"].get("owner") == owner_id and spec.get("required") and pid not in out and pid not in params:
             errors.append(f"{rel}: required parameter {pid} is missing (no private defaults, V2-CFG-004)")
@@ -257,6 +261,7 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
     # ---- nominal owners
     owner_status: dict[str, dict[str, Any]] = {}
     owner_values: dict[str, Any] = {}
+    bases: dict[str, str] = {}
     for oid, o in reg["owners"].items():
         fmt = o.get("format")
         if fmt == "site_configuration":
@@ -264,7 +269,7 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
         p = root / o["file"]
         if fmt == "v2_parameter_file":
             if p.exists():
-                owner_values.update(_load_v2_file(oid, o["file"], root, reg, errors))
+                owner_values.update(_load_v2_file(oid, o["file"], root, reg, errors, bases))
                 owner_status[oid] = {"status": "ESTABLISHED", "file": o["file"], "sha256": _sha256_file(p)}
             elif o.get("status") == "implemented":
                 errors.append(f"owner {oid}: {o['file']} is missing")
@@ -317,7 +322,7 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
                 source["file"] = reg["owners"][owner]["file"]
         except (KeyError, ValueError, OSError) as exc:
             errors.append(f"{pid}: nominal value unreadable: {exc}")
-        source["provenance"] = nom.get("provenance", "")
+        source["provenance"] = bases.get(pid) or nom.get("provenance", "")
         established = nominal is not None
         owner_established = (owner == "site" and site is not None) or owner_status.get(owner, {}).get("status") == "ESTABLISHED"
         if not established and spec.get("required") and owner_established:
@@ -386,7 +391,7 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
 
     # ---- identity
     schemas = {}
-    for sp in (SITE_SCHEMA, pqr.SCHEMA_PATH):
+    for sp in (SITE_SCHEMA, pqr.SCHEMA_PATH, pqr.HISTORY_SCHEMA_PATH):
         schemas[strict_yaml.load(sp)["schema_id"]] = _sha256_file(sp)
     shared = {
         "registry": {"file": cl.REGISTRY_REL, "sha256": _sha256_file(root / cl.REGISTRY_REL)},
@@ -411,7 +416,8 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
     if pqr_path is None and inp.use_default_paths and (root / pqr.DEFAULT_REL).exists():
         pqr_path = root / pqr.DEFAULT_REL
     shared["pqr_record"] = ({"status": "ABSENT"} if pqr_path is None or not Path(pqr_path).exists()
-                            else {"status": "PRESENT", "sha256": _sha256_file(pqr_path)})
+                            else {"status": "PRESENT", "sha256": _sha256_file(pqr_path),
+                                  "history_sha256": _sha256_file(h) if (h := pqr.history_path(pqr_path)).is_file() else None})
     host = {
         "host_role": inp.host_role,
         "site_host": site.host if site else None,
@@ -425,10 +431,13 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
     }
     ident = identity.build(shared, host, motion)
     motion_overrides = sorted(p for p, o in active_overrides.items() if o["motion_relevant"])
+    battery_policy = _policy_status(effective, bases)
     qualification = pqr.evaluate(Path(pqr_path) if pqr_path else None, ident["motion_relevant_sha256"],
                                  motion_overrides, inp.firmware_identity,
                                  accepted_calibration_sha256=None if accepted is None else _sha256_file(accepted_path),
-                                 calibration_gates=gates, policy_parameters=_policy_status(params, effective))
+                                 calibration_gates=gates, policy_parameters=battery_policy,
+                                 running_hardware=inp.hardware_identity,
+                                 effective_signs=tuple(effective[x]["value"] for x in ("drive.motor_signs", "drive.encoder_signs")))
     nav_status = "GENERATED" if nav is not None else "NOT_GENERATED: envelope not established"
     frames = {pid: r["value"] for pid, r in effective.items()
               if pid.startswith("frames.") and r["owner"] == "geometry" and r["layer"] != "nominal"}
@@ -439,10 +448,12 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
         "calibration_gates": gates,
         "constraints": {r.cid: r.as_dict() for r in results},
         "qualification": qualification,
+        "battery_policy": {"state": battery_policy[0], "reason": battery_policy[1]},
         "firmware_identity": "PROVIDED" if inp.firmware_identity else "NOT_ESTABLISHED",
         # The deployment record itself (schema-validated {source_commit, build} per device, or null),
         # for the runtime identity (IF-ROS-26). Status only: not an identity input.
         "firmware_identity_record": inp.firmware_identity,
+        "hardware_identity_record": inp.hardware_identity,
         "site": (None if site is None else {"secrets": site.secrets_status,
                                             "qualified_for_missions": site.qualified_for_missions}),
         "outputs": {"nav2_overlay": nav_status, "description": "CALIBRATED_FRAMES" if frames else "NOMINAL"},
@@ -463,16 +474,16 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
     return Resolution(effective, ident, overlays, nav, frames, warnings, root)
 
 
-def _policy_status(params: dict[str, Any], effective: dict[str, dict[str, Any]]) -> tuple[str, str]:
-    """Battery policy thresholds (P-PWR-05 to -08) in the effective configuration, for the PQR."""
-    pids = [pid for pid, s in params.items() if s.get("register") in POLICY_REGISTERS]
-    missing = sorted(set(POLICY_REGISTERS) - {params[p]["register"] for p in pids})
-    if missing:
-        return pqr.NOT_EVALUATED, (f"battery policy parameters {missing} are not registry parameters yet "
-                                   "(battery_monitor, later increment); their acceptance cannot be corroborated")
-    unset = sorted(p for p in pids if effective[p]["status"] != "ESTABLISHED")
+def _policy_status(effective: dict[str, dict[str, Any]], bases: dict[str, str]) -> tuple[str, str]:
+    """Whether the battery policy (P-PWR-05 to -08) is resolved: every value of it, and for each threshold its AN-07
+    derivation with the evidence of the inputs. Unresolved is a legitimate state of the configuration: monitoring only.
+    An inconsistent policy never gets here; it violates a constraint and fails the resolution."""
+    unset = [p for p in constraints.POLICY_NEEDS if effective[p]["status"] != "ESTABLISHED"]
     if unset:
-        return pqr.NOT_ESTABLISHED, f"battery policy parameters not established: {unset}"
+        return pqr.NOT_ESTABLISHED, f"battery policy unresolved (AN-07): no value for {unset}"
+    unfounded = [p for p in constraints.POLICY_NEEDS if p not in bases]
+    if unfounded:
+        return pqr.NOT_ESTABLISHED, f"battery policy unresolved (AN-07): no evidence stated (`basis`) for {unfounded}"
     return pqr.SATISFIED, ""
 
 
@@ -510,6 +521,10 @@ def _protection(config_root: Path | None, inputs: tuple[Path | None, ...]) -> tu
 
 def _site_protection(site: Path | None) -> tuple[Path | None, ...]:
     return (Path(site), Path(os.path.abspath(site)).parent) if site is not None else ()
+
+
+def _history_protection(pqr_file: Path | None) -> tuple[Path, ...]:
+    return (pqr.history_path(pqr_file),) if pqr_file is not None else ()
 
 
 def check_output_dir(output_dir: Path, config_root: Path | None, protected: tuple[Path, ...] = ()) -> Path:
@@ -633,7 +648,7 @@ def write_outputs(res: Resolution, output_dir: Path, protected: tuple[Path, ...]
 
 
 def _input_protection(inp: ResolverInputs) -> tuple[Path, ...]:
-    paths = (inp.accepted, inp.override, *_site_protection(inp.site), inp.pqr, *inp.protected)
+    paths = (inp.accepted, inp.override, *_site_protection(inp.site), inp.pqr, *_history_protection(inp.pqr), *inp.protected)
     return tuple(Path(p) for p in paths if p is not None)
 
 
@@ -708,16 +723,16 @@ def select_inputs(options: Mapping[str, Any], env: Mapping[str, str] | None = No
     for name, p in (("accepted calibration", accepted), ("temporary override", override), ("site configuration", site)):
         if p is not None and not p.is_file():
             errors.append(f"{name}: {_label(p, root, name)} not found")
-    firmware = None
+    firmware = hardware = None
     fw_path = optional("firmware_identity")
     if fw_path is not None:
         try:
-            firmware = pqr.load_firmware_identity(fw_path)
+            firmware, hardware = pqr.load_firmware_identity(fw_path), pqr.load_hardware_identity(fw_path)
         except (OSError, ValueError) as exc:
             errors.append(f"firmware identity: {str(exc).replace(str(fw_path), 'firmware identity')}")
     if errors:
         raise ResolutionError(errors)
-    return ResolverInputs(root, role, accepted, override, site, pqr_path, firmware, now, use_default_paths=False,
+    return ResolverInputs(root, role, accepted, override, site, pqr_path, firmware, hardware, now, use_default_paths=False,
                           protected=(fw_path,) if fw_path is not None else ())
 
 
@@ -734,7 +749,7 @@ def _selection_protection(options: Mapping[str, Any], env: Mapping[str, str]) ->
     root = named("config_root")
     if root is not None and not (root / cl.REGISTRY_REL).is_file():
         root = None  # not a configuration root (find_config_root's criterion): nothing of it to protect
-    inputs = (named("accepted"), named("override"), *_site_protection(named("site")), named("pqr"),
+    inputs = (named("accepted"), named("override"), *_site_protection(named("site")), named("pqr"), *_history_protection(named("pqr")),
               named("firmware_identity"))
     return root, tuple(p for p in inputs if p is not None)
 

@@ -81,6 +81,10 @@ REQUIRED = ("wheel_radius", "wheel_separation", "encoder_counts_per_wheel_rev", 
             "firmware_pid_interval", "firmware_auto_stop_interval", "firmware_min_effective_target")
 SIGN_GATE = "motor.closed_loop_nonzero"
 PQR_PREREQUISITES = (("motor_direction_encoder_sign", "direction and encoder-sign qualification (VO-06)"),
+                     ("internal_negative_feedback", "internal negative feedback of both channels (VO-06)"),
+                     ("wheel_signs", "wheel signs in effect"),
+                     ("owner_acceptance", "owner acceptance"),
+                     ("hardware_applicability", "harness and DD-01 arrangement"),
                      ("firmware_applicability", "firmware applicability"),
                      ("configuration_identity", "motion-relevant configuration identity"),
                      ("accepted_calibration_record", "accepted-calibration record"),

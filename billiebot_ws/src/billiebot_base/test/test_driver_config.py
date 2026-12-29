@@ -126,12 +126,17 @@ def test_a_record_without_an_envelope_blocks(qualified):
 
 # ------------------------------------------------------------------------------- one gate removed
 def side(left=True, right=True, harness="test-harness", evidence="synthetic"):
-    return {"left": {"qualified": left}, "right": {"qualified": right}, "harness_identity": harness, "evidence": evidence}
+    return {"left": syn.bc.wheel(left), "right": syn.bc.wheel(right), "harness_identity": harness, "evidence": evidence}
 
 
 @pytest.mark.parametrize("change, expected", [
     (dict(pqr={"motor_direction_encoder_sign": side(right=False)}), "direction and encoder-sign"),
     (dict(pqr={"motor_direction_encoder_sign": side(left=False)}), "direction and encoder-sign"),
+    (dict(pqr={"motor_direction_encoder_sign": {**side(), "left": syn.bc.wheel(feedback=False)}}), "internal negative feedback"),
+    (dict(pqr={"motor_direction_encoder_sign": {**side(), "right": syn.bc.wheel(motor=-1, encoder=-1)}}), "wheel signs in effect"),
+    (dict(pqr={"history": False}), "owner acceptance"),
+    (dict(firmware={"hardware": None}), "harness and DD-01"),
+    (dict(firmware={"hardware": {"harness_identity": "another", "dd01_identity": "test-dd01"}}), "harness and DD-01"),
     (dict(pqr={"motor_direction_encoder_sign": side(harness=None)}), "qualification record"),
     (dict(pqr={"motor_direction_encoder_sign": side(evidence=None)}), "qualification record"),
     (dict(pqr={"configuration_identity__motion_relevant_sha256": "0" * 64}), "configuration identity"),
@@ -229,7 +234,7 @@ def test_data_source_is_explicit_and_consistent(tmp_path, source, env):
 
 
 def test_a_mock_process_refuses_a_snapshot_with_physical_authorization(qualified):
-    s = qualified(pqr={"authorized_commissioning_activities": ["CB-2"]})
+    s = qualified(pqr={"authorized_commissioning_activities": [syn.bc.entry()]})
     with pytest.raises(dc.ConfigurationInvalid, match="physical operational authorization"):
         s.load()
 
