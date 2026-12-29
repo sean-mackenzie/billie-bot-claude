@@ -485,9 +485,12 @@ claims:
                  "test_the_one_zero_after_a_reset[pushed]"]}
       - {tier: E2, module: e2.test_e2_safety_chain,
          cases: ["test_a_target_in_the_restarted_controller_under_a_running_mission[acknowledged]", "test_a_target_in_the_restarted_controller_under_a_running_mission[reply-lost]",
-                 "test_a_target_in_the_restarted_controller_under_a_running_mission[refused]", "test_a_target_in_the_restarted_controller_under_a_running_mission[pushed]"]}
+                 "test_a_target_in_the_restarted_controller_under_a_running_mission[refused]", "test_a_target_in_the_restarted_controller_under_a_running_mission[pushed]",
+                 "test_motion_after_the_one_zero_of_a_reset[part-pushed]",
+                 "test_motion_after_the_one_zero_of_a_reset[part]", "test_motion_after_the_one_zero_of_a_reset[whole-pushed]"]}
       - {tier: E1, module: billiebot_base.test.test_reset_stop, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_tests.test.test_reset_stop_with_firmware_model, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_tests.test.test_inc4b5_review, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_authorization, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_restart_resynchronization, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_late_command_update, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
@@ -596,12 +599,16 @@ claims:
       FLT-BASE-NOMOTION after 1.0 s of measured contradiction; wheels turned while inhibited: FLT-BASE-UNCMD after
       0.3 s; both latched by the supervisor. Three trials each. Onset, first interval, complete evidence, the
       driver's detection, zero, latch and its publication are separate values (OD-INC4-05); each is compared with the
-      literal limit from the onset (criterion SVO-MOB-014).
+      literal limit from the onset (criterion SVO-MOB-014). The same after a reset of the controller, one trial each, for a push of 0.4 s that
+      follows the driver's one zero, whether the host wrote it in full or in part and the next CR completed it (INC4B5-F01).
     outstanding: >-
       The literal criterion, 1.0 s and 0.3 s plus one cycle from the onset, is NOT MET in every trial, by the driver's own
       detection as well. The evidence begins with the first encoder interval after the onset (up to one cycle), and nine
       cycles are exactly 0.300 s, so jitter can require a tenth. No other delay was found in the driver. A
-      change of the criterion is reserved for controlled review. False-alarm rate on hardware (E6, #105).
+      change of the criterion is reserved for controlled review. After a reset whose zero was refused, or not provably executed, a target from
+      before can run for 0.533 s after the recognition; motion that leaves less than 0.3 s of evidence after that is not detected
+      (E1 test_what_is_missed_while_the_controller_can_still_run_the_target). In FAULT_COMM, after a zero that was not written in full, no
+      target is known and FLT-BASE-UNCMD is not raised at all; reported to the owner, not changed here. False-alarm rate on hardware (E6, #105).
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_stalled_wheels_raise_the_no_motion_fault]}
@@ -612,8 +619,12 @@ claims:
                  "test_measured_motion_that_contradicts_the_target[reversed-left]",
                  "test_measured_motion_that_contradicts_the_target[one-count-backwards]",
                  "test_wheels_that_turn_without_a_command[after-a-stop]",
-                 "test_wheels_that_turn_without_a_command[never-authorized]"]}
+                 "test_wheels_that_turn_without_a_command[never-authorized]",
+                 "test_motion_after_the_one_zero_of_a_reset[part-pushed]", "test_motion_after_the_one_zero_of_a_reset[part]",
+                 "test_motion_after_the_one_zero_of_a_reset[whole-pushed]"]}
       - {tier: E1, module: billiebot_base.test.test_reset_stop, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_tests.test.test_reset_stop_with_firmware_model, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_tests.test.test_inc4b5_review, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motion_consistency, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motion_evidence, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motor_driver_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
@@ -1167,7 +1178,8 @@ claims:
       - {tier: E2, module: e2.test_e2_safety_chain,
          cases: ["test_wheels_that_turn_without_a_command[after-a-stop]",
                  "test_wheels_that_turn_without_a_command[never-authorized]",
-                 "test_a_target_in_the_restarted_controller_under_a_running_mission[pushed]"]}
+                 "test_a_target_in_the_restarted_controller_under_a_running_mission[pushed]",
+                 "test_motion_after_the_one_zero_of_a_reset[part-pushed]", "test_motion_after_the_one_zero_of_a_reset[whole-pushed]"]}
       - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_fault_texts_state_their_ambiguity_and_the_needed_action,
                  test_continued_motion_latches_after_three_seconds_with_the_required_text]}
