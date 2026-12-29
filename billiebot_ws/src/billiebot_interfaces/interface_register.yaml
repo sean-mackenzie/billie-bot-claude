@@ -13,12 +13,18 @@
 # digest and therefore needs a new version entry here (an interface version change, ICP §6.5).
 # Recompute with: python3 scripts/interface_digest.py
 
-interface_version: 2.0.0
+interface_version: 3.0.0
 version_history:
   2.0.0: 56466a243c08333239e5d380a858834d4caf26129308bc072d92d8f0a11e88c1
+  # 3.0.0 (INC-4, OD-INC4-01): authorization interruption, stop and fault evidence, process instances, and the
+  # association of commands with sessions, missions and intervals. New fields change the wire type: incompatible.
+  3.0.0: 9dad18917536e11ff3a90efdff8098735f7a0af10c0dc57095d59e752777e341
 
 v2:
   # ---- Motion chain and safety (SW §13, §23) ----
+  # Entries with `extends` are not sketched in Appendix A (OD-INC4-01); what each adds is in its file.
+  msg/NavigationCommandContext.msg: {register: IF-ROS-01, extends: companion of the standard Twist}
+  msg/ManualCommand.msg: {register: IF-ROS-02, extends: replaces TwistStamped}
   msg/MotionCommand.msg: {register: IF-ROS-03, appendix_a: MotionCommand}
   msg/MotionAuthorization.msg: {register: IF-ROS-04, appendix_a: MotionAuthorization}
   msg/MotionSource.msg: {supporting: [MotionCommand, MotionAuthorization, SafetyStatus, RequestMotion, ReleaseMotion]}
@@ -29,9 +35,11 @@ v2:
   msg/LatchedFault.msg: {supporting: [SafetyStatus]}
   msg/AuthorizationCondition.msg: {supporting: [SafetyStatus]}
   msg/MotionChainStatus.msg: {supporting: [SafetyStatus]}
+  msg/StopEvidence.msg: {supporting: [SafetyStatus]}
   msg/QualificationStatus.msg: {supporting: [SafetyStatus, RuntimeIdentity]}
   srv/RequestStop.srv: {register: IF-ROS-18, appendix_a: RequestStop}
   srv/ClearFault.srv: {register: IF-ROS-19, appendix_a: ClearFault}
+  srv/ConfirmAreaClear.srv: {register: IF-ROS-19, extends: release rule (b) of the proximity hold}
   srv/RequestMotion.srv: {register: IF-ROS-20, appendix_a: RequestMotion}
   srv/ReleaseMotion.srv: {register: IF-ROS-20, appendix_a: ReleaseMotion}
   msg/ItemRefusal.msg: {supporting: [ClearFault, IngestRecords]}
@@ -46,6 +54,8 @@ v2:
   srv/CloseSession.srv: {register: IF-ROS-22, appendix_a: CloseSession}
   # ---- System status, readiness and identity (SW §29, §30.5) ----
   msg/NodeStatus.msg: {register: IF-ROS-23, appendix_a: NodeStatus}
+  msg/CostmapStatus.msg: {register: IF-ROS-23, extends: costmap currency}
+  msg/LocalizationContext.msg: {register: IF-ROS-28, extends: localization prerequisites}
   msg/DataSource.msg: {supporting: [NodeStatus, RuntimeIdentity, StructuredRecord]}
   msg/Readiness.msg: {register: IF-ROS-25, appendix_a: Readiness}
   msg/CapabilityReadiness.msg: {supporting: [Readiness]}

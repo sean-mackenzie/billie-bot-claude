@@ -14,6 +14,20 @@ travel are treated alike (Python's round() ties to even; the difference exists o
 `quantize` then clamps the magnitude to `max_counts`, the largest integer whose realized speed does not
 exceed the wheel-speed limit: rounding never turns a request within the limit into a target above it.
 
+Hard limits on the integer target (OD-INC4-02). Rounding both wheels up can realize a body speed above its cap
+although each wheel is within its own: with r 0.034 m, n 2000 and tf 0.033 s, 0.20 m/s is 61.79 counts and
+rounds to 62, which is 0.200681 m/s. `realize` therefore checks the linear speed, the angular velocity and both
+wheel speeds of the INTEGER pair. The nearest pair is kept whenever it satisfies every cap. Otherwise the pair is
+chosen among those that round neither wheel away from zero any further than the nearest one does, by the smallest
+    along^2 + 4 across^2
+where along and across are the components, in counts, of (integer pair - continuous pair) parallel and
+perpendicular to the continuous pair. The parallel part is a loss of speed on the same path, the perpendicular
+part a change of path. Four is the smallest integer weight for which a straight line stays straight and an
+in-place turn stays in place (the break-even weight is 3). Equal costs go to the smaller |left| + |right|, then
+to the smaller |left|. The choice depends on magnitudes only, so it is the same in both directions of travel.
+At most two counts per wheel are given up: truncating both wheels towards zero can exceed only the cap on the
+quantity in which the wheels partly cancel, by less than one count, and one count less on one wheel repairs that.
+
 Per-cycle bound (P-MOB-15). The smoother may change (v, w) by a_v*T and a_w*T in one cycle of T
 seconds, which moves the faster-changing wheel by at most (a_v + a_w*b/2)*T. The driver bounds the
 change of either wheel target at twice that. Both wheels take the same fraction of their change, so the
@@ -141,7 +155,7 @@ class WheelTarget:
     counts: tuple[int, int]
     speed: tuple[float, float]            # realized rim speed of `counts` [m/s], not the request
     below_min_effective: bool             # a non-zero request realized as fewer counts than the PID acts on
-    saturated: bool                       # a count was clamped to max_counts
+    saturated: bool                       # a count was reduced to satisfy a limit
 
 
 def quantize(wheels: tuple[float, float], r: float, n: float, tf: float, limit: int, min_effective: float) -> WheelTarget:
@@ -158,6 +172,46 @@ def quantize(wheels: tuple[float, float], r: float, n: float, tf: float, limit: 
         counts.append(c)
     return WheelTarget((counts[0], counts[1]), (frame_speed(counts[0], r, n, tf), frame_speed(counts[1], r, n, tf)),
                        below, saturated)
+
+
+@dataclass(frozen=True)
+class RealizedTarget(WheelTarget):
+    """The integer target of `realize`, with the body twist its counts stand for: calculated, never measured."""
+    twist: tuple[float, float] = (0.0, 0.0)          # (v, w) of `counts` [m/s, rad/s]
+
+
+PATH_WEIGHT = 4.0                         # of the squared path error against the squared speed error (module docstring)
+
+
+def realize(wheels: tuple[float, float], r: float, b: float, n: float, tf: float, wheel_max: float, v_max: float,
+            w_max: float, min_effective: float, count_max: int = 32767) -> RealizedTarget:
+    """The integer target for a continuous wheel pair that satisfies the same limits (module docstring)."""
+    _positive(b=b)
+    if not all(math.isfinite(x) and x >= 0.0 for x in (wheel_max, v_max, w_max)):
+        raise ValueError("limits must be finite and >= 0")
+    wheel_cap = min(max_counts(wheel_max, r, n, tf), count_max)
+    near = quantize(wheels, r, n, tf, 1 << 62, min_effective)      # nearest integers, no limit applied
+    one = frame_speed(1.0, r, n, tf)
+    sum_cap, diff_cap = math.floor(2.0 * v_max / one + 1e-9), math.floor(w_max * b / one + 1e-9)
+
+    def feasible(c: tuple[int, int]) -> bool:
+        return abs(c[0] + c[1]) <= sum_cap and abs(c[1] - c[0]) <= diff_cap and max(abs(c[0]), abs(c[1])) <= wheel_cap
+
+    best = near.counts
+    if not feasible(best):
+        x = tuple(counts_per_frame(v, r, n, tf) for v in wheels)
+        size = math.hypot(*x)
+
+        def cost(c: tuple[int, int]) -> tuple[float, int, int]:
+            d = (c[0] - x[0], c[1] - x[1])
+            along, across = (d[0] * x[0] + d[1] * x[1]) / size, (d[0] * x[1] - d[1] * x[0]) / size
+            return round(along * along + PATH_WEIGHT * across * across, 9), abs(c[0]) + abs(c[1]), abs(c[0])
+
+        steps = [[int(math.copysign(m, c)) for m in range(abs(c), max(abs(c) - 3, -1), -1)] for c in best]
+        best = min((c for c in ((i, j) for i in steps[0] for j in steps[1]) if feasible(c)), key=cost, default=(0, 0))
+    speed = (frame_speed(best[0], r, n, tf), frame_speed(best[1], r, n, tf))
+    below = any(abs(v) >= STANDSTILL_M_S and abs(c) < min_effective for v, c in zip(wheels, best))
+    return RealizedTarget(best, speed, below, best != near.counts, body_twist(*speed, b))
 
 
 # ----------------------------------------------------------------------------------- encoder counts

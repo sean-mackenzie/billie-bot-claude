@@ -20,3 +20,8 @@ MotionSource active_source
 MotionEnvelope active_envelope
 bool proximity_hold_active            # C13 hold state
 uint64 epoch                          # [seq] supervisor epoch
+uint64 interruption                   # [seq] authorization interval (MotionAuthorization); a producer binds its commands to it
+string session_id                     # active supervision session; empty when none
+string mission_id                     # mission the active authorization is granted for; empty otherwise
+string instance_id                    # supervisor process instance
+StopEvidence stop_evidence            # latest loss of authority

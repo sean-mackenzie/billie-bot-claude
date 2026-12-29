@@ -30,8 +30,15 @@ The ZERO envelope (proximity hold, SW §22.6; INC3-F02) keeps the lease but perm
   * the first lease without it does the same with everything received during the hold. Releasing the hold
     therefore moves nothing: that takes a new command issued under a lease received after the release.
   * a hold or revocation that arrives late, after a newer lease, still disqualifies what was issued up to it.
-A lease that never arrives cannot be known here. The topics keep one message, so a hold shorter than the time
-between two takes can be missed; one longer than the lease validity cannot, because the grant then expires.
+
+Interruptions that were never received (OD-INC4-01). The topics keep one message, so a short hold or revocation can be
+overwritten before it is taken. Every lease therefore carries `interruption`, which the supervisor increases whenever
+authority ended, a hold began or a hold ended. A lease with another value than the grant's says that something of the
+kind happened in between: every earlier lease and the held command are discarded, as if it had been received. A value
+that decreases within an epoch is malformed.
+
+The driver's own faults (`interrupt`) end authority in the same way and in addition require a lease without motion
+authority before any later grant, as after a publisher conflict.
 
 Between other envelopes a renewal does not interrupt motion. A held command is limited by the newest lease
 and by the lease it was issued under, so a relaxed limit applies only to commands issued after it.
@@ -93,6 +100,7 @@ class Lease:
     envelope: Envelope
     session_id: str = ""
     mission_id: str = ""
+    interruption: int = 0
 
     def grants_motion(self) -> bool:
         return self.source != SOURCE_NONE and self.validity > 0.0 and self.envelope.envelope_id != ENV_NONE
@@ -175,6 +183,7 @@ class Counters:
     stale_commands: int = 0
     conflicts: int = 0
     revocations: int = 0
+    missed_interruptions: int = 0                # shown only by the count of a later lease
 
 
 @dataclass
@@ -198,6 +207,7 @@ class AuthorizationGate:
         self._epoch: int | None = None
         self._old_epochs: OrderedDict[int, None] = OrderedDict()
         self._sequence = -1
+        self._interval = 0                       # newest `interruption` of the epoch
         self._armed = False
         self._grant: _Grant | None = None
         self._command: tuple[Command, float] | None = None
@@ -234,7 +244,7 @@ class AuthorizationGate:
                     while len(self._old_epochs) > 64:
                         self._old_epochs.popitem(last=False)
                     self._drop("a new supervisor epoch needs a new operator authorization")
-                self._epoch, self._sequence, self._armed = lease.epoch, -1, False
+                self._epoch, self._sequence, self._armed, self._interval = lease.epoch, -1, False, lease.interruption
             if lease.sequence <= self._sequence:
                 self.counters.stale_leases += 1
                 if lease.sequence == self._sequence and not lease.grants_motion() and self._grant is not None:
@@ -245,6 +255,12 @@ class AuthorizationGate:
                     self._disqualify(lease.sequence, "a hold or revocation was received late")
                 return
             self._sequence = lease.sequence
+            if lease.interruption < self._interval:
+                self.counters.malformed_leases += 1
+                self._armed = False
+                self._drop("malformed lease: its interruption count decreased")
+                return
+            self._interval = lease.interruption
             if not lease.grants_motion():
                 if self._grant is not None:
                     self._revoke()
@@ -267,6 +283,9 @@ class AuthorizationGate:
             held, hold = (x.envelope.envelope_id == ENV_ZERO for x in (g.lease, lease))
             if held != hold:
                 self._disqualify(None, "motion is held (ZERO envelope)" if hold else "the hold was released")
+            elif lease.interruption != g.lease.interruption:
+                self.counters.missed_interruptions += 1
+                self._disqualify(None, "an interruption of authority that was not received")
             g.lease, g.received, g.validity = lease, now, validity
             g.history[lease.sequence] = (now, validity, lease.envelope)
             while len(g.history) > 32:
@@ -285,7 +304,23 @@ class AuthorizationGate:
             self._last_stamp = (command.stamp_ns, now)
             self._command = (command, now)
 
+    def interrupt(self, why: str) -> None:
+        """A fault of the receiver itself: authority ends, and a new operator authorization is needed."""
+        with self._lock:
+            self._drop(why)
+            self._armed = False
+
     # ------------------------------------------------------------------------------ decision
+    def held(self, now: float) -> tuple[Lease | None, float, int, str]:
+        """(lease in force or None, its receipt, interruptions so far, why there is none), for a receiver that issues
+        commands rather than executing them (motion_arbiter)."""
+        with self._lock:
+            self._expire(now)
+            why = "; ".join((*self.blocks, *filter(None, (self._conflict,))))
+            if self._grant is None or why:
+                return None, now, self._interruptions, why or self._why_no_lease
+            return self._grant.lease, self._grant.received, self._interruptions, ""
+
     def evaluate(self, now: float) -> Decision:
         with self._lock:
             self._expire(now)

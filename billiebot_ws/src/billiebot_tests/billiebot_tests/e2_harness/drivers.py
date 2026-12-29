@@ -104,19 +104,46 @@ class HostFaults:
     """Faults on the host side of an installed driver's port or executor: e2/host_faults/sitecustomize.py, which
     documents them. They reach the process through its environment only."""
 
-    def __init__(self, run_dir: Path, name: str):
+    def __init__(self, run_dir: Path, name: str, watch_targets: bool = False):
         self.control = Path(run_dir) / f"{name}-host"
         self.control.mkdir()
+        if watch_targets:
+            (self.control / "watch_targets").touch()
         code = ROOT / "billiebot_ws/src/billiebot_tests/e2/host_faults"
         self.env = {"E2_HOST_FAULTS": str(self.control), "PYTHONPATH": f"{code}:{os.environ.get('PYTHONPATH', '')}"}
 
     def cut_next_target(self, k: int) -> None:
-        part = self.control / "order"
-        part.write_text(json.dumps({"bytes": k}))
-        part.rename(self.control / "short_write")
+        self._order("short_write", {"bytes": k})
+
+    def cut_next_zero(self, k: int) -> None:
+        self._order("zero_write", {"bytes": k})
 
     def stall(self) -> None:
         (self.control / "stall").touch()
+
+    def lose_statuses(self, on: bool) -> None:
+        """Every second BaseStatus the driver publishes does not leave the process."""
+        f = self.control / "lose_statuses"
+        f.touch() if on else f.unlink()
+
+    def _order(self, name: str, what: dict[str, Any] | None) -> None:
+        if what is None:
+            (self.control / name).unlink()
+        else:
+            part = self.control / "order"
+            part.write_text(json.dumps(what))
+            part.rename(self.control / name)
+
+    def contradict(self, case: str | None) -> None:
+        """Every second BaseStatus contradicts itself; None: no longer."""
+        self._order("contradict", None if case is None else {"case": case})
+
+    def disk(self, delay_s: float = 0.0, fail: str = "") -> None:
+        """Slow or failing flushes from now on; without arguments the storage is in order again."""
+        self._order("disk", {"delay_s": delay_s, "fail": fail} if delay_s or fail else None)
+
+    def late_command(self, on: bool) -> None:
+        self._order("late_command", {} if on else None)
 
     def release(self) -> float:
         (self.control / "stall").unlink()
@@ -169,6 +196,7 @@ class Station:
         self.sent: list[dict[str, Any]] = []
         self.received: dict[str, list[tuple[float, Any]]] = {}
         self.epoch, self.sequence = 1000 + os.getpid() % 1000, 0
+        self.interruption = 1                        # authorization interval, as the supervisor counts them
         self.row: Row | None = None
         self.period = 1 / 30                         # of the commands; a lease goes with every third
         self._lock, self._stop, self._tick = threading.RLock(), threading.Event(), 0
@@ -222,7 +250,7 @@ class Station:
         if row.send_lease and lease_due:
             self.sequence += 1
             f = {"epoch": self.epoch, "sequence": self.sequence, "source": row.source, "validity": 0.30, "envelope": row.envelope,
-                 "session_id": "e2-session" if row.source else "", "mission_id": "e2-mission" if row.source == NAVIGATION else ""}
+                 "interruption": self.interruption, "session_id": "e2-session" if row.source else "", "mission_id": "e2-mission" if row.source == NAVIGATION else ""}
             f.update({k: value(v) for k, v in row.lease.items()})
             self._send_lease(f, now, row)
         if row.send_command:
@@ -244,7 +272,7 @@ class Station:
         m.header.stamp = now.to_msg()
         m.epoch, m.sequence, m.source.value, m.validity_duration = f["epoch"], f["sequence"], f["source"], f["validity"]
         self._fill_envelope(m.envelope, f["envelope"])
-        m.session_id, m.mission_id = f["session_id"], f["mission_id"]
+        m.session_id, m.mission_id, m.interruption = f["session_id"], f["mission_id"], f.get("interruption", self.interruption)
         self.lease_pub.publish(m)
         self._note("lease", row, f)
 
@@ -303,15 +331,18 @@ def wire(sim: Simulator) -> list[tuple[float, str, tuple[int, int] | None]]:
 
 def overlapping(sim: Simulator, deadline_s: float, tolerance_s: float = 0.005) -> list[tuple[float, float]]:
     """Requests that arrived before the reply to the previous request was sent and before its reply deadline had passed:
-    (time, interval). Empty when the transactions of the stopped simulator were strictly sequential."""
+    (time, interval). Empty when the transactions of the stopped simulator were strictly sequential. Compared in the simulator's whole
+    microseconds: a reply and the next request can share one of its steps of 1 ms, and as sums of seconds since 1970 they then differ by
+    0.24 us in either direction."""
     out, previous, replied = [], None, None
     for t, e in events(sim, "COMMAND", "REPLY"):
+        now = e["t_us"]
         if e["kind"] == "REPLY":
-            replied = t + e["detail"]["delay_us"] * 1e-6
+            replied = now + e["detail"]["delay_us"]
             continue
-        if previous is not None and not (replied is not None and replied <= t) and t - previous < deadline_s - tolerance_s:
-            out.append((t, t - previous))
-        previous, replied = t, None
+        if previous is not None and not (replied is not None and replied <= now) and (now - previous) * 1e-6 < deadline_s - tolerance_s:
+            out.append((t, (now - previous) * 1e-6))
+        previous, replied = now, None
     return out
 
 
@@ -328,6 +359,35 @@ def replies(sim: Simulator) -> list[tuple[float, float, str, str]]:
         free = max(free, t + e["detail"]["delay_us"] * 1e-6)
         out.append((t, free, e["detail"]["request"], e["detail"]["text"].strip()))
     return out
+
+
+def restarts(sim: Simulator) -> list[dict[str, Any]]:
+    """Every start on the wire (OD-INC4B-01): a non-zero `m` whose predecessor is none, a zero, or older than the auto-stop. With each
+    the request directly before it: `zero` is its time when that is an `m 0 0`, `ok` the time its `OK` was delivered."""
+    out, last_m, last, ok, free = [], None, None, None, 0.0
+    for t, e in events(sim, "COMMAND", "REPLY"):
+        d = e["detail"]
+        if e["kind"] == "REPLY":
+            free = max(free, t + d["delay_us"] * 1e-6)
+            ok = free if d["request"] == "m 0 0" and d["text"].strip() == "OK" else None
+            continue
+        if d["cmd"] == "m":
+            x = (int(d["argv1"] or 0), int(d["argv2"] or 0))
+            if x != (0, 0) and (last_m is None or last_m[1] == (0, 0) or t - last_m[0] > 0.5):
+                direct = last is not None and last[1:] == ("m", (0, 0))
+                out.append({"t": t, "target": x, "zero": last[0] if direct else None, "ok": ok if direct else None})
+            last_m = t, x
+        last, ok = (t, d["cmd"], x if d["cmd"] == "m" else None), None
+    return out
+
+
+def check_restarts(sim: Simulator, tolerance_s: float = 0.010) -> list[dict[str, Any]]:
+    """Each start has its own acknowledged zero directly before it, at most one PID frame old. tolerance_s: from the driver's last
+    look at its clock to the simulator's, over a PTY."""
+    rows = restarts(sim)
+    bad = [r for r in rows if r["ok"] is None or not r["zero"] <= r["ok"] <= r["t"] + 0.001 or r["t"] - r["zero"] > 0.033 + tolerance_s]
+    assert not bad, f"starts without a fresh acknowledged zero: {bad[:3]} of {len(bad)}/{len(rows)}"
+    return rows
 
 
 PTY_DEFAULT_BAUD = 38400

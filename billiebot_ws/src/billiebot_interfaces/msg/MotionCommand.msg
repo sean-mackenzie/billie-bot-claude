@@ -4,7 +4,7 @@ std_msgs/Header header
 
 float64 linear_velocity               # [m/s] body linear velocity after envelope clamping
 float64 angular_velocity              # [rad/s] body angular velocity after envelope clamping
-MotionSource source                   # source whose input produced the command; NONE for zero output
+MotionSource source                   # source of the lease the command was issued under, also for a zero; NONE without a lease
 
 bool lease_present                    # false: no valid lease; command is zero; lease fields are not meaningful
 uint64 lease_epoch                    # [seq] supervisor epoch of the lease the command was issued under

@@ -81,10 +81,11 @@ def test_nominal_values_and_provenance(tmp_path):
     c = s.load()
     assert (c.r, c.b, c.n, c.tf, c.auto_stop, c.min_effective) == (0.034, 0.31, 2000.0, 0.033, 0.5, 3.0)
     assert (c.motor_signs, c.encoder_signs) == ((1, 1), (1, 1))
-    assert c.freshness is c.lease_validity is c.wheel_max is None and c.envelopes == {}
+    assert (c.freshness, c.lease_validity, c.wheel_max, c.step_factor) == (0.25, 0.30, 0.25, 2.0) and c.monitor == dc.MonitorLimits()
+    assert {i: (e.linear, e.angular) for i, e in c.envelopes.items()} == {1: (0.20, 0.8), 2: (0.10, 0.5), 3: (0.15, 0.6)}
     assert set(c.layers.values()) == {"nominal"} and c.identity.firmware == ""
     text = "\n".join(c.motion_blocks)
-    assert "not established in the configuration" in text and "safety.lease_validity" in text
+    assert "not established in the configuration" not in text              # the limits exist; every permission is missing
     assert "no accepted motor and encoder signs" in text and "no valid physical qualification record" in text
     st = s.res.identity["status"]
     assert not st["qualification"]["manual_authorized"] and not any(g["satisfied"] for g in st["calibration_gates"].values())
@@ -108,6 +109,19 @@ def test_positive_control_has_no_block_and_authorizes_no_mode(qualified):
 def test_inconsistent_sign_records_block(qualified, motor, encoder, sides):
     blocks = qualified(motor, encoder).load().motion_blocks
     assert len(blocks) == len(sides) and all(f"for the {s} wheel" in b for s, b in zip(sides, blocks))
+
+
+def test_the_qualified_limits_are_never_exceeded(qualified):
+    """The smaller of the configured and the qualified value, component by component; a wider record widens nothing."""
+    c = qualified(pqr={"qualified_operating_envelope": syn.envelope(0.12, 5.0, 0.3, 9.0)}).load()
+    assert c.motion_blocks == () and c.wheel_max == 0.25
+    assert {i: e.limits() for i, e in c.envelopes.items()} == {
+        1: (0.12, 0.8, 0.25, 0.3, 1.5), 2: (0.10, 0.5, 0.25, 0.3, 1.5), 3: (0.12, 0.6, 0.25, 0.3, 1.5)}
+
+
+def test_a_record_without_an_envelope_blocks(qualified):
+    c = qualified(pqr={"qualified_operating_envelope": {"speed": None, "acceleration": None}}).load()
+    assert len(c.motion_blocks) == 1 and "qualified operating envelope" in c.motion_blocks[0]
 
 
 # ------------------------------------------------------------------------------- one gate removed
@@ -203,7 +217,7 @@ def test_a_missing_overlay_value_is_refused(tmp_path):
 
 
 def test_an_overlay_value_without_an_owner_is_refused(tmp_path):
-    s = Snapshot(tmp_path, root=syn.repo_root())
+    s = Snapshot(tmp_path, root=syn.config_root(tmp_path / "root", planned=False))
     with pytest.raises(dc.ConfigurationInvalid, match="does not establish"):
         s.load(overlay={**s.overlay, "lease_validity": 0.3})
 

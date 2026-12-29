@@ -16,7 +16,9 @@ Faults (SW §31.4), selected and scheduled by faults.FaultSchedule:
   torn_encoder_count      the `e` reply shows a torn 32-bit read of one wheel (wheel left|right, step +-1,
                           split_bytes 1..3 low bytes read before the interrupt; optional preset count as a
                           recorded TEST_PRESET to place the count at a byte boundary)
-  reset                   reset during operation (one-shot unless a clear is given); boot_silent_ms override
+  reset                   reset during operation (one-shot unless a clear is given); boot_silent_ms override; request: once
+                          triggered, only when the next command of this text has been executed, for example `e`: what is
+                          still in the UART 1 ms later is lost, of `1000 1000` and CR LF the second half
   wrong_role              the port is a Sensor Nano: it resets, then streams Sensor Nano records at 115200 baud
                           and ignores input; a client at 57600 receives noise. A persistent device
                           substitution: another device is on the port, and nothing in either firmware turns
@@ -24,6 +26,9 @@ Faults (SW §31.4), selected and scheduled by faults.FaultSchedule:
                           refuses one) and the event history never reports a recovery
   reversed_feedback_sign  wheel left|right|both: encoder counts run opposite to the drive, so the firmware
                           PID is in positive feedback and saturates at MAX_PWM (runaway)
+  wheel_stall             wheel left|right|both: the wheel is held; the bridge output has no effect on it
+  external_motion         wheel left|right|both, counts_per_s (required, signed): the wheel turns at this speed
+                          whatever the bridge output is: pushed while inhibited, or faster than its target
 """
 
 from __future__ import annotations
@@ -49,14 +54,16 @@ class MotorNanoDevice(SimDevice):
         "late_reply": {"delay_ms"},
         "corrupted_reply": {"mode", "index", "bit"},
         "torn_encoder_count": {"wheel", "preset", "step", "split_bytes"},
-        "reset": {"boot_silent_ms"},
+        "reset": {"boot_silent_ms", "request"},
         "wrong_role": set(),
         "reversed_feedback_sign": {"wheel"},
+        "wheel_stall": {"wheel"},
+        "external_motion": {"wheel", "counts_per_s"},
     }
     one_shot = frozenset({"reset"})
-    fault_triggers = ("at_us", "at_command", "at_frame")
+    fault_triggers = ("at_us", "at_command", "at_frame", "at_moving_frame", "after_reset_us", "after_no_reply_us")
     # State faults are only queried, never applied: a count could not clear them.
-    fault_clears = {"reversed_feedback_sign": ("duration_us",), "wrong_role": ()}
+    fault_clears = {**dict.fromkeys(("reversed_feedback_sign", "wheel_stall", "external_motion"), ("duration_us",)), "wrong_role": ()}
 
     def __init__(self, config: dict[str, Any] | None = None, faults: list[dict[str, Any]] | None = None,
                  seed: int = 0):
@@ -66,10 +73,16 @@ class MotorNanoDevice(SimDevice):
         super().__init__(cfg, faults, seed)
         if self.config:
             raise ValueError(f"motor_nano: unknown configuration keys {sorted(self.config)}")
+        for s in self.faults.specs:
+            if s.fault == "external_motion" and not isinstance(s.params.get("counts_per_s"), (int, float)):
+                raise ValueError("external_motion: counts_per_s must be given as a number")
         self.fw = MotorNanoFirmware(self.log, **fw_opts)
         self.fw.encoder_report_hook = self._torn_read
         self.wheels = [SyntheticWheel(**wheel_opts), SyntheticWheel(**wheel_opts)]
         self.impostor: SensorNanoFirmware | None = None
+        self._reset_due = False                                      # the request a reset waits for has been executed
+        self._fault_reset_us: int | None = None                      # the latest reset by a fault
+        self._no_reply_us: int | None = None                         # the latest reply kept back by a fault
         self.power_on()
 
     # ----------------------------------------------------------------------------- outputs
@@ -93,16 +106,20 @@ class MotorNanoDevice(SimDevice):
         return SENSOR_BAUD if self.impostor is not None else BAUDRATE
 
     def _counters(self) -> dict[str, int]:
-        return {"commands": self.fw.commands, "frames": self.fw.frames}
+        n = {"commands": self.fw.commands, "frames": self.fw.frames, "moving_frames": self.fw.moving_frames}
+        since = {"after_reset_us": self._fault_reset_us, "after_no_reply_us": self._no_reply_us}
+        return {**n, **{k: self.clock.now_us() - t for k, t in since.items() if t is not None}}
 
     # ---------------------------------------------------------------------- device hooks
     def _fault_hooks(self) -> None:
-        spec = self.faults.apply("reset")  # the specification applied now, with its own parameters
-        if spec is not None:
+        spec = self.faults.active("reset")
+        if spec is not None and ("request" not in spec.params or self._reset_due):
+            spec, self._reset_due = self.faults.apply("reset"), False  # the specification applied now, with its own parameters
             saved = self.boot_silent_us
             if "boot_silent_ms" in spec.params:
                 self.boot_silent_us = int(spec.params["boot_silent_ms"]) * 1000
             self.reset("fault")
+            self._fault_reset_us = self.clock.now_us()
             self.boot_silent_us = saved
         if self.impostor is None and self.faults.active("wrong_role") is not None:
             self.impostor = SensorNanoFirmware(self.log)
@@ -111,8 +128,12 @@ class MotorNanoDevice(SimDevice):
             self._check_baud()
         rev = self.faults.active("reversed_feedback_sign")
         reversed_ = WHEELS[rev.params.get("wheel", "both")] if rev else ()
+        push, stall = self.faults.active("external_motion"), self.faults.active("wheel_stall")
+        pushed = WHEELS[push.params.get("wheel", "both")] if push else ()
+        stalled = WHEELS[stall.params.get("wheel", "both")] if stall else ()
         for i, w in enumerate(self.wheels):
             w.sign = -1 if i in reversed_ else 1
+            w.imposed = float(push.params["counts_per_s"]) if i in pushed else 0.0 if i in stalled else None
 
     def _on_app_start(self) -> None:
         if self.impostor is not None:
@@ -160,8 +181,11 @@ class MotorNanoDevice(SimDevice):
         for line in lines:
             self.faults.update(t_us, **self._counters())
             number, request = self.fw.answering.popleft()            # RevB prints one line per command, in order
+            waiting = self.faults.active("reset")
+            self._reset_due = self._reset_due or (waiting is not None and waiting.params.get("request") == request)
             spec = self.faults.active("no_reply")
             if spec is not None and spec.params.get("request", request) == request and self.faults.apply("no_reply"):
+                self._no_reply_us = self.clock.now_us()
                 self.log.add("REPLY_SUPPRESSED", text=line.decode("latin-1"), command=number, request=request)
                 continue
             delay = 0

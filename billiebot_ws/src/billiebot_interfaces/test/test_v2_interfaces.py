@@ -36,6 +36,7 @@ APPENDIX_A = {
 }
 # Custom-type interfaces of the register (SW §11.4 Table 11-1); the others use standard types.
 REGISTER_IDS = {
+    'IF-ROS-01', 'IF-ROS-02', 'IF-ROS-28',     # OD-INC4-01 extensions
     'IF-ROS-03', 'IF-ROS-04', 'IF-ROS-05', 'IF-ROS-11', 'IF-ROS-12', 'IF-ROS-16', 'IF-ROS-17',
     'IF-ROS-18', 'IF-ROS-19', 'IF-ROS-20', 'IF-ROS-21', 'IF-ROS-22', 'IF-ROS-23', 'IF-ROS-25',
     'IF-ROS-26', 'IF-ROS-31', 'IF-ROS-32', 'IF-ROS-33', 'IF-ROS-34', 'IF-ROS-35', 'IF-ROS-36',

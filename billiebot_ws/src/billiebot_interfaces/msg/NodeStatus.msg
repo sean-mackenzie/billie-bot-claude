@@ -3,6 +3,8 @@
 std_msgs/Header header
 
 string node_name
+string host                           # host identifier, equal to RuntimeIdentity.host; empty: not given
+string instance_id                    # process instance; a new one at every start
 uint8 STATE_STARTING=0
 uint8 STATE_READY=1
 uint8 STATE_DEGRADED=2

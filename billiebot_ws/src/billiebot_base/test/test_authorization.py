@@ -396,3 +396,98 @@ def test_permanent_blocks_are_always_reported():
     s.command()
     d = s.gate.evaluate(s.clock.t)
     assert not d.permitted and d.reasons == ("no accepted signs",) and d.lease_valid
+
+
+# ----------------------------------------------------------- interruptions that were never received (OD-INC4-01)
+def moving(s, **kw):
+    """A command in force under a lease with interruption count 4."""
+    s.lease(source=az.SOURCE_NONE, validity=0.0, envelope=NONE, session_id="", mission_id="", interruption=4)
+    s.lease(interruption=4, **kw)
+    s.command(0.1)
+    assert permitted(s)
+    return s
+
+
+def test_a_missed_hold_disqualifies_the_command_from_before_it(s):
+    """NORMAL 100, ZERO 101 (overwritten in the queue), NORMAL 102: only the count shows the hold."""
+    moving(s)
+    before = s.gate.evaluate(s.clock.t).interruptions
+    s.seq += 1                                                       # the hold, never delivered
+    s.lease(interruption=6)                                          # its begin and its end
+    d = s.gate.evaluate(s.clock.t)
+    assert not d.permitted and d.lease_valid and d.interruptions == before + 1 and s.gate.counters.missed_interruptions == 1
+    s.command(0.1, sequence=s.seq - 2)                               # issued before the hold, delivered after it
+    assert not permitted(s)
+    s.command(0.1)
+    assert permitted(s)
+
+
+def test_a_missed_revocation_is_equivalent(s):
+    moving(s)
+    s.seq += 3
+    s.lease(interruption=5)
+    assert not permitted(s) and "not received" in reasons(s)
+
+
+def test_a_command_that_overtook_the_lease_showing_the_interruption_is_dropped_too(s):
+    """It could have been kept; the next one, a cycle later, is accepted."""
+    moving(s)
+    s.command(0.1, sequence=s.seq + 2)                               # issued under the lease after the hold
+    s.seq += 1
+    s.lease(interruption=6)
+    assert not permitted(s)
+    s.command(0.1)
+    assert permitted(s)
+
+
+def test_equal_counts_never_interrupt(s):
+    moving(s)
+    before = s.gate.evaluate(s.clock.t).interruptions
+    for _ in range(30):
+        s.clock.t += 0.1
+        s.lease(interruption=4)
+        s.command(0.1)
+        assert permitted(s)
+    assert s.gate.evaluate(s.clock.t).interruptions == before
+
+
+def test_a_decreasing_count_is_malformed(s):
+    moving(s)
+    s.lease(interruption=3)
+    assert not permitted(s) and "malformed" in reasons(s) and s.gate.counters.malformed_leases == 1
+    s.lease(interruption=4)
+    s.command(0.1)
+    assert not permitted(s)                                          # a lease without authority must come first
+
+
+def test_a_restarted_supervisor_starts_its_own_count(s):
+    moving(s)
+    s.epoch, s.seq = 8, 0
+    s.lease(interruption=0)
+    s.command(0.1)
+    assert not permitted(s)
+    s.lease(source=az.SOURCE_NONE, validity=0.0, envelope=NONE, session_id="", mission_id="", interruption=0)
+    s.lease(interruption=0)
+    s.command(0.1)
+    assert permitted(s)
+
+
+def test_an_own_fault_needs_a_lease_without_authority(s):
+    moving(s)
+    s.gate.interrupt("test fault")
+    s.lease(interruption=4)
+    s.command(0.1)
+    assert not permitted(s)
+    s.lease(source=az.SOURCE_NONE, validity=0.0, envelope=NONE, session_id="", mission_id="", interruption=5)
+    s.lease(interruption=5)
+    s.command(0.1)
+    assert permitted(s)
+
+
+def test_the_view_for_a_command_issuer(s):
+    assert s.gate.held(s.clock.t)[0] is None
+    granted(s)
+    lease, received, _, why = s.gate.held(s.clock.t)
+    assert (lease.sequence, received, why) == (2, s.clock.t, "")
+    s.clock.t += 0.30
+    assert s.gate.held(s.clock.t)[0] is None

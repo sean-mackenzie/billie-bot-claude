@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+import uuid
 from importlib import metadata
 
 from rclpy.node import Node
@@ -13,19 +14,19 @@ from billiebot_interfaces.msg import DataSource, NodeStatus
 
 #: Given by the launch (motor_nano_driver.launch.py, sensor_nano_driver.launch.py); there is no default
 #: data source, port or endpoint.
-IDENTITY_PARAMETERS = ("effective_dir", "configuration_identity", "snapshot_identity", "data_source", "port", "endpoint_dir")
+IDENTITY_PARAMETERS = ("effective_dir", "configuration_identity", "snapshot_identity", "data_source", "port", "endpoint_dir", "host_id")
 STATUS_PERIOD_S = 1.0
 
 
-def software_version() -> str:
+def software_version(package: str = "billiebot_base") -> str:
     """Package version and, when the build recorded it, the commit it was built from."""
     try:
-        version = metadata.version("billiebot-base")
+        version = metadata.version(package.replace("_", "-"))
     except metadata.PackageNotFoundError:
         version = "unknown"
     stamp = build_info.load()
     commit = ((stamp or {}).get("repository_commit") or {}).get("value", "")
-    return f"billiebot_base {version}+{commit}" if commit else f"billiebot_base {version} (build commit not established)"
+    return f"{package} {version}+{commit}" if commit else f"{package} {version} (build commit not established)"
 
 
 def monotonic_to_ros(node: Node, t: float):
@@ -36,13 +37,15 @@ def monotonic_to_ros(node: Node, t: float):
 class NodeStatusPublisher:
     """/system/node_status at 1 Hz and on change (Q-LATCHED). Only the executor thread uses it."""
 
-    def __init__(self, node: Node, data_source: str):
+    def __init__(self, node: Node, data_source: str, host: str = "", version: str = ""):
         self.node = node
         self.publisher = node.create_publisher(NodeStatus, "/system/node_status", Q_LATCHED)
         self.message = NodeStatus()
         self.message.node_name = node.get_name()
         self.message.data_source.value = getattr(DataSource, data_source, DataSource.UNKNOWN)
-        self.message.software_version = software_version()
+        self.message.software_version = version or software_version()
+        self.message.host = host                     # empty: not given; the supervisor then accepts no evidence of this node
+        self.instance_id = self.message.instance_id = uuid.uuid4().hex
         self._last, self._t = None, -1e9
 
     def configuration(self, configuration: str, motion: str) -> None:

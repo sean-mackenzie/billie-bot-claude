@@ -58,19 +58,23 @@ exactly what is reproduced; the main points:
 Faults are declared in a scenario and scheduled by an explicit trigger (`at_us`, `at_command`,
 `at_frame`, `at_record`) with an optional clear (`count`, `duration_us`). Each activation,
 application and clear is recorded with the simulation time. A device accepts only the triggers it
-counts (Motor Nano: `at_us`, `at_command`, `at_frame`; Sensor Nano: `at_us`, `at_record`) and only the
+counts (Motor Nano: `at_us`, `at_command`, `at_frame`, `at_moving_frame`, `after_reset_us`, `after_no_reply_us`; Sensor Nano: `at_us`, `at_record`) and only the
 clears that a fault supports; anything else is refused when the scenario loads, never ignored.
 `count` clears faults applied per event (replies, frames, records); a state fault clears only by
 `duration_us`. `wrong_role` is a persistent device substitution (another device answers on the
 port) and has no clear. Fault time is the simulation clock, also for records stamped ahead of it.
-A reset fault's boot duration is the one of the specification applied at that reset. Random choices (which byte to corrupt)
+A reset fault's boot duration is the one of the specification applied at that reset; with `params: {request: "e"}` it waits, once
+triggered, for the next command of that text, and cuts off the reply to it, which takes longer than the 1 ms in between if the counts have three digits. `after_reset_us` counts from the latest reset by a fault, for what
+is to happen at a known time after a reset whose own time is not known in advance; `after_no_reply_us` likewise from the latest reply that
+`no_reply` kept back, which is when a driver begins to give the controller up. Random choices (which byte to corrupt)
 use the scenario seed only, so a scenario replays identically. `no_reply` can be limited to one command text
 (`params: {request: "m 0 0"}`). Every Motor Nano reply event names the command that caused it (`command`, `request`): the
-simulator's record, which is not on the wire.
+simulator's record, which is not on the wire. With `trace_frames` a served Motor Nano writes every PID frame (time, targets, outputs,
+speed input, counts) to `frames.jsonl` at its exit.
 
 | Device | Faults |
 |---|---|
-| Motor Nano | `no_reply`, `late_reply`, `corrupted_reply`, `torn_encoder_count`, `reset`, `wrong_role`, `reversed_feedback_sign` |
+| Motor Nano | `no_reply`, `late_reply`, `corrupted_reply`, `torn_encoder_count`, `reset`, `wrong_role`, `reversed_feedback_sign`, `wheel_stall`, `external_motion` |
 | Sensor Nano | `crc_error`, `sequence_gap`, `reset`, `reinit_pause`, `imu_read_failure`, `rate_change`, `crc_self_check_failure`, `adc_out_of_range`, `frozen_value`, `wrong_role` |
 
 A **transport loss** (`sequence_gap`, `crc_error`) consumes a sequence number; a **firmware sample

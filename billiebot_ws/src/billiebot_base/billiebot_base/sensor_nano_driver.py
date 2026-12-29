@@ -172,7 +172,7 @@ class SensorNanoDriver(Node):
     def __init__(self) -> None:
         super().__init__("sensor_nano_driver")
         text = {p: self.declare_parameter(p, "").value for p in IDENTITY_PARAMETERS}
-        self.node_status = NodeStatusPublisher(self, text["data_source"])
+        self.node_status = NodeStatusPublisher(self, text["data_source"], text["host_id"])
         self.status = self.create_publisher(SensorNanoStatus, "/sensor_nano/status", Q_LATCHED)
         self.stream = st.SensorStream()
         self.reader: LineReader | None = None

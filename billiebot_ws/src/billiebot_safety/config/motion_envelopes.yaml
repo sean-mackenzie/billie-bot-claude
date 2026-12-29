@@ -1,0 +1,30 @@
+# Motion envelopes and the distances and bounds that select or permit them: the single nominal owner of these
+# values (SW §23.4, §26.7; owner id motion_envelopes in the parameter registry). Change class RQ
+# (requalification-required): no temporary override, no site value, no accepted-calibration entry.
+#
+# Every value is PROVISIONAL ([PRV] in SW §26.7): not a qualified operating envelope. The qualified limits are
+# those of the physical qualification record; every layer applies the smaller of the two, and motion is
+# inhibited while no applicable record states them.
+#
+# envelope.min_linear_speed (P-MOB-16, navigation minimum speed) is deliberately absent: not established
+# before the navigation integration (INC-11).
+schema_version: 1
+owner: motion_envelopes
+parameters:
+  motion.wheel_speed_limit: {value: 0.25, unit: m/s}              # P-MOB-10
+  motion.wheel_step_factor: {value: 2.0, unit: "1"}               # P-MOB-15, x the smoother's limit per cycle
+  envelope.normal.linear: {value: 0.20, unit: m/s}                # P-MOB-11
+  envelope.normal.angular: {value: 0.80, unit: rad/s}
+  envelope.near_dog.linear: {value: 0.10, unit: m/s}              # P-MOB-12
+  envelope.near_dog.angular: {value: 0.50, unit: rad/s}
+  envelope.near_dog.radius: {value: 2.0, unit: m}
+  envelope.manual.linear: {value: 0.15, unit: m/s}                # P-MOB-13
+  envelope.manual.angular: {value: 0.60, unit: rad/s}
+  envelope.acceleration.linear: {value: 0.5, unit: m/s^2}         # P-MOB-14
+  envelope.acceleration.angular: {value: 1.5, unit: rad/s^2}
+  proximity_hold.enter_distance: {value: 0.6, unit: m}            # P-NAV-06, from the CAD footprint
+  proximity_hold.release_distance: {value: 0.9, unit: m}
+  proximity_hold.release_time: {value: 3.0, unit: s}
+  localization.max_pose_age: {value: 2.0, unit: s}                # P-NAV-03
+  localization.max_sigma_xy: {value: 0.15, unit: m}
+  localization.max_sigma_yaw: {value: 0.15, unit: rad}

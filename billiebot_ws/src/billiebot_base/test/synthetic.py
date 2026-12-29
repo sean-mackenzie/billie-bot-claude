@@ -46,13 +46,16 @@ def stamp(delta_h: float) -> str:
 
 
 def config_root(dest: Path, *, planned: bool = True, safety: dict | None = None, envelopes: dict | None = None) -> Path:
-    """A copy of the files the resolver reads; planned: with synthetic safety-timing and envelope owners."""
+    """A copy of the files the resolver reads; planned: with synthetic safety-timing and
+    envelope owners, otherwise with neither owner implemented."""
     for rel in bc.COPIED:
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo_root() / rel, dest / rel)
     if planned:
         bc.dump(dest / bc.SAFETY, bc.v2_file("safety_timing", {**bc.SAFETY_VALUES, **(safety or {})}))
         bc.dump(dest / bc.ENVELOPES, bc.v2_file("motion_envelopes", {**bc.ENVELOPE_VALUES, **(envelopes or {})}))
+    else:
+        bc.unimplemented_owners(dest)
     return dest
 
 
@@ -72,6 +75,13 @@ def accepted(directory: Path, motor=(1, 1), encoder=(1, 1), imu: bool = False, s
     return bc.accepted_file(directory, entries)
 
 
+def envelope(linear=0.20, angular=0.80, linear_acceleration=0.5, angular_acceleration=1.5) -> dict:
+    """Synthetic numeric limits of a record; by default those configured for NORMAL."""
+    return {"speed": {"linear": {"value": linear, "unit": "m/s"}, "angular": {"value": angular, "unit": "rad/s"}},
+            "acceleration": {"linear": {"value": linear_acceleration, "unit": "m/s^2"},
+                             "angular": {"value": angular_acceleration, "unit": "rad/s^2"}}}
+
+
 def direction_record(directory: Path, motion_sha: str, accepted_path: Path, **changes) -> Path:
     """The positive-control qualification record (see the module docstring)."""
     base = dict(
@@ -80,6 +90,7 @@ def direction_record(directory: Path, motion_sha: str, accepted_path: Path, **ch
         qualification_stage="v0",
         configuration_identity__motion_relevant_sha256=motion_sha,
         calibration_status__accepted_calibration_sha256=hashlib.sha256(accepted_path.read_bytes()).hexdigest(),
+        qualified_operating_envelope=envelope(),
         authorized_modes={"manual": False, "mission": False},
         authorized_commissioning_activities=[])
     base.update(changes)

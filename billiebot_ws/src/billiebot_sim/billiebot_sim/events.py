@@ -36,6 +36,9 @@ class EventLog:
         self._clock = clock
         self.events: list[Event] = []
 
+    def now_us(self) -> int:
+        return self._clock()
+
     def add(self, kind: str, **detail: Any) -> Event:
         ev = Event(self._clock(), self.device, kind, detail)
         self.events.append(ev)

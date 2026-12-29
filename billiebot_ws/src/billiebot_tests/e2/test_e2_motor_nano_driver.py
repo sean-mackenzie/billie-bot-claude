@@ -15,6 +15,7 @@ import fcntl
 import json
 import math
 import os
+import random
 import signal
 import time
 from collections import Counter
@@ -28,10 +29,12 @@ from sensor_msgs.msg import JointState
 from billiebot_common.qos import Q_LATCHED, Q_STATE
 from billiebot_interfaces.msg import BaseStatus, DataSource, NodeStatus
 from billiebot_sim.isolation import open_validated
-from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, HostFaults, Row, Station, events, overlapping,
+from billiebot_tests.e2_harness import odometry
+from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, HostFaults, Row, Station, check_restarts, events, overlapping,
                                                 qualified_inputs, replies, repository_inputs, start_driver, unauthorized, wire,
                                                 wrong_baud)
 from billiebot_tests.e2_harness.processes import wait_for
+from billiebot_tests.e2_harness.resets import after_reset, clock_offset, driver_decisions
 from billiebot_tests.e2_harness.ros import DomainLease
 from billiebot_tests.e2_harness.simulators import start_simulator
 
@@ -97,6 +100,7 @@ class Motor:
         trace = wire(self.sim)
         assert {c for _, c, _ in trace} <= {"b", "e", "m", "r"}, Counter(c for _, c, _ in trace)
         assert not overlapping(self.sim, REPLY), "a request was sent while the previous one was open"
+        self.evidence.set(starts=len(check_restarts(self.sim)))
         bad, worst = unauthorized(trace, self.station.sent, LATENCY)
         assert not bad, f"motor commands without authority: {bad[:5]}"
         (self.run_dir / f"{self.name}-station.json").write_text(json.dumps(
@@ -139,14 +143,16 @@ def test_repository_configuration_is_inhibited_whatever_is_published(motor, evid
     m.station.hold(DRIVE, 1.5)
     ident = m.driver.identity()
     reasons = " ".join(m.status[-1][1].reasons)
-    for text in ("safety.lease_validity", "no accepted motor and encoder signs", "no valid physical qualification record"):
+    for text in ("no accepted motor and encoder signs", "no valid physical qualification record"):
         assert text in reasons
     s = m.status[-1][1]
     assert s.role_verification.value == s.role_verification.VERIFIED and s.motor_power == BaseStatus.MOTOR_POWER_NOT_SENSED
     assert s.firmware_identity_status == BaseStatus.FIRMWARE_IDENTITY_NOT_ESTABLISHED and s.firmware_identity == ""
     assert not s.command_accepted and not s.command_sent and all(math.isnan(x) for x in s.target_wheel_speed)
-    # No wheel-speed limit is established, so no encoder delta can be judged plausible: nothing is measured.
-    assert not s.measured_valid and all(math.isnan(x) for x in s.measured_cpf) and not m.odom and not m.joints
+    assert "not established in the configuration" not in reasons             # both safety owners are active (INC-4)
+    # With the wheel-speed limit established, encoder deltas are judged and published although nothing may drive the wheels.
+    assert s.measured_valid and list(s.measured_cpf) == [0.0, 0.0] and len(m.odom) > 20 and len(m.joints) == pytest.approx(len(m.odom), abs=2)
+    assert all(o.pose.pose.position.x == 0.0 for _, o in m.odom)
     n = m.node[-1][1]
     assert n.node_name == "motor_nano_driver" and n.data_source.value == DataSource.MOCK and n.state == NodeStatus.STATE_DEGRADED
     assert (n.configuration_identity, n.motion_configuration_identity) == (ident["configuration_sha256"], ident["motion_relevant_sha256"])
@@ -199,10 +205,11 @@ def _old(k):
 
 MATRIX = [
     Row("navigation-normal", expect=(18, 77)),
-    Row("navigation-near-dog", envelope=2, expect=(12, 50)),
+    # OD-INC4-02: the nearest pairs (12, 50) and (18, 75) exceed 0.10 m/s and 0.15 m/s; E1 has the independent search.
+    Row("navigation-near-dog", envelope=2, expect=(12, 49)),
     Row("navigation-zero-envelope", envelope=4, expect=(0, 0)),
-    Row("manual-manual", source=MANUAL, envelope=3, expect=(18, 75)),
-    Row("manual-near-dog", source=MANUAL, envelope=2, expect=(12, 50)),
+    Row("manual-manual", source=MANUAL, envelope=3, expect=(17, 74)),
+    Row("manual-near-dog", source=MANUAL, envelope=2, expect=(12, 49)),
     Row("manual-zero-envelope", source=MANUAL, envelope=4, expect=(0, 0)),
     Row("lease-envelope-above-the-configuration", lease={"envelope": (1, (5.0, 9.0, 5.0, 9.0, 9.0))},
         command={"envelope": (1, (5.0, 9.0, 5.0, 9.0, 9.0))}, v=1.0, w=4.0, expect=(18, 77)),
@@ -249,6 +256,7 @@ def test_lease_and_source_matrix(motor, evidence):
     for row in rows + [DRIVE]:
         m.station.hold(STANDBY, 0.20)
         windows.append((row, *m.station.hold(row, 0.70 if row.expect else 0.40)))
+    m.station.hold(STANDBY, 0.20)                                            # the zero of the driver's shutdown is outside the last window
     trace = m.finish()
     result = {}
     for row, start, end in windows:
@@ -371,9 +379,9 @@ def test_limits_that_change_under_motion(motor):
                command={"envelope": (1, (0.05, 0.8, 0.25, 0.5, 1.5))})
     m.drive(fast)
     marks = []
-    for row, expect in ((near, 31), (fast, 62), (slow, 15), (fast, 62)):
+    for row, expect in ((near, 30), (fast, 61), (slow, 15), (fast, 61)):
         lease_only = Row(row.name + "-lease-only", v=0.20, w=0.0, envelope=row.envelope, lease=row.lease, send_command=False)
-        previous = marks[-1][3] if marks else 62
+        previous = marks[-1][3] if marks else 61
         t = st.set(lease_only)
         time.sleep(0.15)
         t2 = st.set(row)
@@ -418,20 +426,29 @@ def test_time_from_loss_of_authority_to_zero_on_the_wire(motor, evidence):
     evidence.set(authority_loss_to_zero_s=json.dumps(delays, sort_keys=True))
 
 
-def test_authority_expiring_during_a_serial_transaction(motor, evidence):
-    """Every reply takes 12 ms and each lease lasts 45 ms of the 108 ms between leases: authority ends again and
-    again while the driver waits on the port. finish() checks every non-zero target against the leases.
-    Not 100 ms: that is three driver cycles, and a run whose leases always began just after the driver's look at them
-    would see no motion at all. So each lease meets another phase of the cycle."""
+@pytest.mark.parametrize("validity", [0.045, 0.060], ids=["ends-in-the-restart", "ends-after-the-target"])
+def test_authority_expiring_during_a_serial_transaction(motor, evidence, validity):
+    """Every reply takes 12 ms and each lease lasts 45 or 60 ms of the 108 to 141 ms between leases: authority ends again and
+    again while the driver waits on the port. finish() checks every non-zero target against the leases. A start needs three
+    replies (`e`, the zero of OD-INC4B-01, the target), so that 45 ms often end while the driver waits for the `OK` of that zero:
+    what follows it is another zero, not the target. 60 ms leave time for one target. Which one a lease meets depends on its phase in
+    the driver's cycle. The interval varies at random (fixed seed) over one whole cycle: with a constant one the cycle, which a start
+    makes longer, can fall into step with the leases, and all of them meet the same phase."""
     m = motor(faults=[{"fault": "late_reply", "trigger": {"at_command": 8}, "params": {"delay_ms": 12}}])
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
-    m.station.period = 0.036
-    t, end = m.station.hold(Row("short-leases", lease={"validity": 0.045}), 4.0)
+    vary, m.station.period = random.Random(4), 0.036                         # a lease goes with every third command
+    t = m.station.set(Row("short-leases", lease={"validity": validity}))
+    while time.time() < t + 15.0:                                            # 6 s gave as few as 19 targets in the 60 ms case; 20 are needed
+        time.sleep(3 * m.station.period)
+        m.station.period = vary.uniform(0.036, 0.047)
+    end = time.time()
     trace = m.finish()
     got = targets(trace, t, end)
-    assert got.count((0, 0)) >= 20 and len(got) - got.count((0, 0)) >= 20    # motion and a zero in most periods
-    evidence.set(nonzero_targets=len(got) - got.count((0, 0)), zeros=got.count((0, 0)))
+    ms = [(x, a) for x, c, a in trace if c == "m" and t <= x < end]
+    broken_off = sum(a == b == (0, 0) and y - x < 0.020 for (x, a), (y, b) in zip(ms, ms[1:]))      # zero, OK, authority gone, zero
+    assert got.count((0, 0)) >= 20 and (broken_off >= 5 if validity < 0.05 else len(got) - got.count((0, 0)) >= 20)
+    evidence.set(nonzero_targets=len(got) - got.count((0, 0)), zeros=got.count((0, 0)), starts_broken_off_by_expiry=broken_off)
 
 
 def test_driver_crash_and_restart(motor, evidence):
@@ -673,7 +690,8 @@ def test_a_reset_of_the_device_stops_all_motor_commands(motor, name, silent_ms, 
     """A reset shorter than the reply tolerance shows as counts near zero (FAULT_RESET). With a normal silent
     boot the communication fault comes first, and the reset is recognized when the device answers again.
     The two short boots hit an `e` and an `m`. If the reply to `e` is lost, one authorized target can follow before the
-    next `e` shows the reset: until then nothing distinguishes it from a lost reply."""
+    next `e` shows the reset: until then nothing distinguishes it from a lost reply. After that `e` the driver sends one zero and no other
+    motor command (OD-INC4B4-01); after a communication fault, which has had its own zero, none."""
     m = motor(name=name, faults=[{"fault": "reset", "trigger": {"at_command": at}, "params": {"boot_silent_ms": silent_ms}}])
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
@@ -683,16 +701,97 @@ def test_a_reset_of_the_device_stops_all_motor_commands(motor, name, silent_ms, 
     m.station.hold(STANDBY, 0.3)
     m.station.hold(STRAIGHT, 1.5)
     s = m.status[-1][1]
-    assert s.driver_state == want and s.resets_detected == 1 and s.odometry_discontinuity and not s.measured_valid
+    assert s.driver_state == want and s.resets_detected == 1 and s.odometry_discontinuity
+    # The wheels are still measured (uncommanded motion, cessation: INC-4); no sample spans the reset.
+    # After lost replies the order of the counts stays in doubt: then the measurement is reported unavailable.
+    assert s.measured_valid is (silent_ms < 20)
+    assert max(abs(x) for _, b in m.status if b.measured_valid for x in b.measured_cpf) < 70
     assert any("FLT-BASE-RESTART" in r for r in s.reasons)
     trace = m.finish()
     reset = events(m.sim, "RESET")[-1][0]
     shown = next(tt for tt, c, _ in trace if c == "e" and tt > reset)         # the first reply that can show the reset
     blind = [x for x in targets(trace, reset, shown) if x != (0, 0)]
-    assert len(blind) <= 1 and all(x == (0, 0) for x in targets(trace, shown)) and not targets(trace, t)
+    assert len(blind) <= 1 and targets(trace, shown) == ([(0, 0)] if silent_ms < 20 else [])
     assert silent_ms >= 20 or shown - reset <= CYCLE + 2 * REPLY + LATENCY
     assert not [o for tt, o in m.odom if tt > t]                             # nothing integrated across the reset
     assert max(o.twist.twist.linear.x for _, o in m.odom) < 0.25
+
+
+def reset_at(request, frame=30):
+    """5 ms of silence, right after the controller has executed the next `request`."""
+    return {"fault": "reset", "trigger": {"at_moving_frame": frame}, "params": {"boot_silent_ms": 5, "request": request}}
+
+
+@pytest.mark.parametrize("case", ["acknowledged", "reply-lost", "refused", "partly-written", "after-a-target", "inhibited", "pushed"])
+def test_the_one_zero_after_a_reset(motor, run_dir, evidence, case):
+    """OD-INC4B4-01, INC4B4-F01. Except in `after-a-target` and `inhibited` the reset destroys the reply to an `e`, so that an authorized
+    target always reaches the restarted controller before the driver can know: the test fails if it did not. Judged separately: the bytes
+    the host wrote, the commands the controller executed, and what the driver reports."""
+    host = HostFaults(run_dir, "motor-host")
+    late = case in ("refused", "partly-written")                             # time to give the order, after the zero of the start
+    request = {"after-a-target": "m 31 31", "inhibited": "m 0 0"}.get(case, "e")
+    faults = [reset_at(request, 75 if late else 30)]
+    if case == "reply-lost":
+        faults.append({"fault": "no_reply", "trigger": {"at_moving_frame": 30}, "params": {"request": "m 0 0"}})
+    if case == "pushed":                                                     # by hand, from just before the reset on
+        faults.append({"fault": "external_motion", "trigger": {"at_moving_frame": 30}, "params": {"wheel": "both", "counts_per_s": 400}})
+    m = motor(name=case, faults=faults, env=host.env)
+    m.station.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT, seconds=1.3 if case == "inhibited" else 0.0)
+    if late:
+        host.cut_next_zero(0 if case == "refused" else 4)
+    if case == "inhibited":
+        m.station.set(STANDBY)
+    offset = clock_offset()
+    t, _ = m.until(BaseStatus.STATE_FAULT_RESET, 10.0)
+    before = [s.driver_state for tt, s in m.status if tt < t][-1]
+    m.station.hold(STRAIGHT, 0.5)                                            # the authorization goes on, then a new one
+    m.station.hold(STANDBY, 0.3)
+    m.station.hold(STRAIGHT, 2.0)                                            # the old false FLT-BASE-NOMOTION came 1.8 s after the reset
+    rows = [s for tt, s in m.status if tt >= t]
+    m.finish()
+    assert abs(clock_offset() - offset) < 0.005
+    r = after_reset(m.sim, driver_decisions(m.driver.process.output(), offset))
+    (run_dir / "reset.json").write_text(json.dumps(r, indent=1))
+    evidence.set(**{f"reset_{k}_ms": str(v) for k, v in r.items() if k != "driver"})
+    entered = next(tt for tt, what in r["driver"] if what == "FAULT_RESET")
+
+    # the stimulus
+    retained = case not in ("after-a-target", "inhibited")
+    assert [x for _, x in r["targets_before_poll"]] == ([(31, 31)] if retained else []), r
+    assert before == (BaseStatus.STATE_INHIBITED if case == "inhibited" else BaseStatus.STATE_ACTIVE)
+    # the controller
+    zeros = r["zeros_after_poll"]
+    assert not r["targets_after_poll"] and len(zeros) == (case != "refused"), r
+    if case == "refused":                                                    # only the independent auto-stop ends the target
+        assert 500 < r["auto_stop_of_a_target"] - r["targets_before_poll"][0][0] <= 520
+    else:
+        assert r["auto_stop_of_a_target"] is None and zeros[0] - r["poll"] < (CYCLE + 3 * REPLY + LATENCY if case == "partly-written" else REPLY + LATENCY) * 1e3
+        assert not retained or zeros[0] - r["targets_before_poll"][0][0] < 250                     # long before the auto-stop would
+        assert case == "partly-written" or zeros[0] >= entered - 2           # inhibited first; the simulator's clock has steps of 1 ms
+    assert bool(r["zero_replies_lost"]) == (case == "reply-lost") and (case == "pushed" or r["last_measured_motion"] < 1800)
+    # the bytes, as the host accepted them, from the poll that shows the reset to the end of the process
+    wall = [t_reset for t_reset, e in events(m.sim, "RESET") if e["detail"]["reason"] == "fault"][-1]
+    wrote = [(e["t"], e["write"]) for e in host.log() if "write" in e and (e["t"] - wall) * 1e3 > entered - 0.5]
+    first = {"refused": [""], "partly-written": ["m 0 ", "\r"]}.get(case, ["m 0 0\r"])
+    assert [w for _, w in wrote][:len(first)] == first and {w for _, w in wrote[len(first):]} == {"e\r"}, wrote[:6]
+    # the report
+    want = {"refused": BaseStatus.ZERO_NOT_ISSUED, "partly-written": BaseStatus.ZERO_NOT_ISSUED,
+            "reply-lost": BaseStatus.ZERO_ISSUED}.get(case, BaseStatus.ZERO_ACKNOWLEDGED)
+    open_ = "the zero command is not acknowledged"
+    for s in rows:
+        assert s.driver_state == BaseStatus.STATE_FAULT_RESET and s.resets_detected == 1 and s.odometry_discontinuity
+        assert "FLT-BASE-RESTART" in s.reasons[0] and s.zero_command == want and (open_ in s.reasons) == (want != BaseStatus.ZERO_ACKNOWLEDGED)
+        assert not s.no_motion_events and not s.tracking_events and not any(s.no_motion) and not any(s.tracking_fault)
+        assert not s.command_accepted and list(s.target_cpf) == [0, 0]
+    assert not rows[0].measured_valid and rows[0].command_acknowledged == (want == BaseStatus.ZERO_ACKNOWLEDGED)
+    # Refused: the target runs on for half a second without any authority, which is motion like the push (OD-INC4B6-01, Option B).
+    assert rows[-1].uncommanded_events == 2 * (case in ("pushed", "refused")) and rows[-1].measured_valid
+    if case == "refused":
+        first_alert = next(x for x, what in r["driver"] if what == "detected FLT-BASE-UNCMD")
+        assert r["targets_before_poll"][0][0] + 300 < first_alert < r["auto_stop_of_a_target"] + 100 and not any(rows[-1].uncommanded_motion)
+    assert not [o for tt, o in m.odom if tt > t]
 
 
 def test_a_sensor_nano_on_the_motor_port_gets_no_command(motor):
@@ -739,13 +838,21 @@ def test_counter_wrap_torn_reads_and_odometry(motor, evidence):
     assert joints[-1].name == ["left_wheel_joint", "right_wheel_joint"]
     # The jump of 400 makes the simulated firmware loop brake the right wheel, so the path curves a little.
     assert sum(joints[-1].position) / 2 * 0.034 == pytest.approx(odom[-1].pose.pose.position.x, rel=0.05)
-    # AN-05 at the last sample, from the published values: v and w variances for these wheel speeds.
-    vl, vr = (w * 0.034 for w in joints[-1].velocity)
-    dt = CYCLE
-    q = (2 * math.pi * 0.034 / 2000) ** 2 / 6
-    sum_var = sum(0.05 ** 2 * abs(v) * dt + q for v in (vl, vr))
-    v = (vl + vr) / 2
-    assert odom[-1].twist.covariance[0] == pytest.approx(sum_var / (4 * dt ** 2) + (v * 0.020 / math.sqrt(12) / dt) ** 2, rel=0.35)
+    # AN-05 for every interval the driver integrated, from the stamps of its two samples and the counts between them (INC4B2-F05).
+    ns = lambda h: h.stamp.sec * 10**9 + h.stamp.nanosec                                      # noqa: E731
+    used, left = odometry.intervals([odometry.Pose(ns(o.header), tuple(j.position)) for o, j in zip(odom, joints)],
+                                    [odometry.Status(ns(s.header), s.status_sequence, s.measured_valid, s.rejected_samples, s.resets_detected, s.instance_id) for s in st])
+    wrong = [(i, odom[i.index].twist.covariance[0], odometry.variances(i.counts, i.dt)) for i in used
+             if not (odometry.within(odom[i.index].twist.covariance[0], i.counts, i.dt)
+                     and odometry.within(odom[i.index].twist.covariance[35], i.counts, i.dt, 1))]
+    assert not wrong, f"{len(wrong)} of {len(used)}: {wrong[:3]}"
+    assert len(used) >= 60 and len(used) + len(left) == len(odom) - 1
+    # What was left out has its reason in the injected faults; nothing else may be left out.
+    assert left and all("rejected" in why for _, why in left) and len(left) <= 2, left
+    evidence.set(integrated_intervals=len(used), interval_min_max_ms=json.dumps([round(f(i.dt for i in used) * 1e3, 3) for f in (min, max)]),
+                 intervals_left_out=json.dumps(left), missed_polls=sum(i.missed for i in used), last_interval=json.dumps(
+                     {"dt_ms": round(used[-1].dt * 1e3, 3), "counts": used[-1].counts, "published": odom[used[-1].index].twist.covariance[0],
+                      "expected": odometry.variances(used[-1].counts, used[-1].dt)[0]}))
     rejected = max(s.rejected_samples for s in st)
     evidence.set(rejected_samples=rejected, torn_reads=len(events(m.sim, "TORN_READ")))
     assert rejected == 2 and st[-1].odometry_discontinuity and st[-1].driver_state == BaseStatus.STATE_ACTIVE
@@ -757,34 +864,40 @@ def test_counter_wrap_torn_reads_and_odometry(motor, evidence):
 
 def test_reversed_simulated_feedback_is_visible_and_not_repaired(motor, evidence):
     """The right wheel's counts run against its drive. No host sign repairs this: the firmware loop runs away in
-    the simulation. The driver shows the wrong direction or rejects the samples, and never odometry that says
-    the command was followed. (Detection and latching: INC-4, #73.)"""
+    the simulation. The driver sees the wrong direction, stops within the tracking time and stays inhibited under the running
+    grant, and never publishes odometry that says the command was followed. (Latching: the chain tests.)"""
     m = motor(faults=[{"fault": "reversed_feedback_sign", "trigger": {"at_us": 0}, "params": {"wheel": "right"}}])
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
     t0 = m.drive(STRAIGHT, seconds=1.5)
-    late = [s for t, s in m.status if t > t0 + 0.8]
-    wrong = [s for s in late if s.measured_valid and s.measured_wheel_speed[1] < 0 and s.tracking_error[1] > 0.05]
-    faulted = [s for s in late if s.driver_state == BaseStatus.STATE_FAULT_COMM or s.rejected_samples]
-    assert wrong or faulted
+    run = [(t, s) for t, s in m.status if t > t0]
+    wrong = [t for t, s in run if s.measured_valid and s.measured_wheel_speed[1] < 0]
+    faulted = [(t, s) for t, s in run if s.tracking_fault[1]]
+    assert wrong and faulted and not any(s.tracking_fault[0] for _, s in run)
+    assert faulted[0][0] - wrong[0] <= 0.3 + 2 * CYCLE + LATENCY             # one cycle for the sample, one for the status
+    assert faulted[0][1].driver_state == BaseStatus.STATE_INHIBITED and any("FLT-BASE-TRACK" in r for r in faulted[0][1].reasons)
+    assert m.status[-1][1].driver_state == BaseStatus.STATE_INHIBITED and m.status[-1][1].tracking_events >= 1
     followed = [o for t, o in m.odom if t > t0 + 0.8 and abs(o.twist.twist.angular.z) < 0.1 and o.twist.twist.linear.x > 0.08]
     assert not followed
-    m.finish()
-    evidence.set(samples_showing_wrong_direction=len(wrong), samples_rejected_or_faulted=len(faulted))
+    trace = m.finish()
+    assert set(targets(trace, faulted[0][0])) <= {(0, 0)}
+    evidence.set(samples_showing_wrong_direction=len(wrong), wrong_direction_to_fault_s=round(faulted[0][0] - wrong[0], 4))
 
 
-def test_stalled_wheels_raise_the_no_motion_indication(motor):
-    """`OK` without encoder movement: acknowledged, not moving, and said so within 1.0 s plus one cycle."""
+def test_stalled_wheels_raise_the_no_motion_fault(motor):
+    """`OK` without encoder movement: acknowledged, not moving, said so within 1.0 s plus one cycle, and inhibited (INC-4)."""
     m = motor(config={"wheel": {"breakaway_pwm": 255}})
     m.station.set(STANDBY)
     m.until(BaseStatus.STATE_INHIBITED)
     t0 = m.drive(STRAIGHT, seconds=1.6)
-    s = m.status[-1][1]
-    assert s.command_sent and s.command_acknowledged and s.no_motion_suspected
-    assert list(s.measured_wheel_speed) == [0.0, 0.0] and s.tracking_error[0] == pytest.approx(0.1, abs=0.01)
-    first = next(t for t, x in m.status if x.no_motion_suspected)
+    k = next(i for i, (_, x) in enumerate(m.status) if x.no_motion_events)
+    first, before, s = m.status[k][0], m.status[k - 1][1], m.status[-1][1]
+    assert before.command_sent and before.command_acknowledged and list(before.target_cpf) == [31, 31]
+    assert list(before.measured_wheel_speed) == [0.0, 0.0] and before.tracking_error[0] == pytest.approx(0.1, abs=0.01)
     assert 1.0 <= first - t0 <= 1.0 + 0.2 + CYCLE + LATENCY                  # the ramp to the threshold takes 0.1 s
-    m.finish()
+    assert s.driver_state == BaseStatus.STATE_INHIBITED                      # the running grant does not resume
+    trace = m.finish()
+    assert set(targets(trace, first)) <= {(0, 0)}
 
 
 # --------------------------------------------------------------------- configuration and isolation

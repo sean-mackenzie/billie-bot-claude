@@ -86,6 +86,22 @@ def evaluate(values: dict[str, Any]) -> list[ConstraintResult]:
         ["envelope.near_dog.linear", "envelope.near_dog.angular", "envelope.normal.linear", "envelope.normal.angular"],
         values, lambda nv, nw, v, w: (nv <= v and nw <= w, f"near-dog ({nv}, {nw}) <= normal ({v}, {w})")))
     out.append(_check(
+        "envelope.near_dog_within_manual", "OD-INC4-03",
+        ["envelope.near_dog.linear", "envelope.near_dog.angular", "envelope.manual.linear", "envelope.manual.angular"],
+        values, lambda nv, nw, v, w: (nv <= v and nw <= w, f"near-dog ({nv}, {nw}) <= manual ({v}, {w})")))
+    out.append(_check(
+        "proximity_hold.distances", "SW §22.6; P-NAV-06; P-MOB-12",
+        ["proximity_hold.enter_distance", "proximity_hold.release_distance", "envelope.near_dog.radius"],
+        values, lambda e, r, n: (e < r < n, f"hold {e} m < release {r} m < near-dog radius {n} m")))
+    out.append(_check(
+        "timing.power_measurement_within_status", "SW §15.5; V2-SAF-015",
+        ["safety.freshness.power_measurement", "safety.freshness.power_status"],
+        values, lambda m, t: (_at_most(m, t), f"power measurement age limit {m} s <= power status limit {t} s")))
+    out.append(_check(
+        "motion.no_motion_target_effective", "P-MOB-16; P-MOB-18",
+        ["safety.no_motion.target", "safety.no_motion.measured", "firmware.motor_nano.min_effective_target"],
+        values, lambda t, m, e: (t > e and t > m, f"no-motion target {t} > minimum effective target {e} and measured bound {m}")))
+    out.append(_check(
         "envelope.min_speed_above_firmware_target", "SW §26.4; P-MOB-16",
         ["envelope.min_linear_speed", "firmware.motor_nano.min_effective_target", "drive.wheel_radius",
          "drive.encoder_counts_per_wheel_rev", "firmware.motor_nano.pid_interval"],

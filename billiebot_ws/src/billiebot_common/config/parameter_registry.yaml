@@ -52,13 +52,13 @@ owners:
   safety_timing:
     file: billiebot_ws/src/billiebot_safety/config/safety_timing.yaml
     format: v2_parameter_file
-    status: planned
-    description: Safety parameter file of billiebot_safety (later increment). Absent until then; its parameters are not established
+    status: implemented
+    description: Safety timing and authorization rules of billiebot_safety (provisional, engineering-authorized)
   motion_envelopes:
     file: billiebot_ws/src/billiebot_safety/config/motion_envelopes.yaml
     format: v2_parameter_file
-    status: planned
-    description: Envelope file of billiebot_safety (later increment). Absent until then; its parameters are not established
+    status: implemented
+    description: Motion envelopes and proximity and localization bounds of billiebot_safety (provisional, requalification-required)
   site:
     format: site_configuration
     status: per_site
@@ -403,6 +403,78 @@ parameters:
     ros_parameters:
       - {node: motor_nano_driver, name: lease_validity}
 
+  safety.heartbeat_timeout:
+    {register: P-HMI-01, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.freshness.base_status:
+    {register: P-SAF-03, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.freshness.sensor_status:
+    {register: P-SAF-03, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.freshness.power_status:
+    {register: P-SAF-03, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.freshness.power_measurement:
+    {register: P-SAF-03, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.freshness.mission_status:
+    {register: P-SAF-03, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.freshness.node_status:
+    {register: P-SAF-03, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.freshness.scan:
+    {register: P-NAV-04, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.freshness.dog_state:
+    {register: P-SAF-03, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.freshness.estimator:
+    {register: P-SAF-03, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.freshness.pi_link:
+    {register: P-SAF-03, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.tracking.excess_ratio:
+    {register: P-SAF-04, kind: scalar, unit: "1", constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false,
+     ros_parameters: [{node: motor_nano_driver, name: tracking_excess_ratio}], nominal: {owner: safety_timing}}
+  safety.tracking.excess_margin:
+    {register: P-SAF-04, kind: scalar, unit: counts/frame, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false,
+     ros_parameters: [{node: motor_nano_driver, name: tracking_excess_margin}], nominal: {owner: safety_timing}}
+  safety.tracking.time:
+    {register: P-SAF-04, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false,
+     ros_parameters: [{node: motor_nano_driver, name: tracking_time}], nominal: {owner: safety_timing}}
+  safety.no_motion.target:
+    {register: P-MOB-18, kind: scalar, unit: counts/frame, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false,
+     ros_parameters: [{node: motor_nano_driver, name: no_motion_target}], nominal: {owner: safety_timing}}
+  safety.no_motion.measured:
+    {register: P-MOB-18, kind: scalar, unit: counts/frame, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false,
+     ros_parameters: [{node: motor_nano_driver, name: no_motion_measured}], nominal: {owner: safety_timing}}
+  safety.no_motion.time:
+    {register: P-MOB-18, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false,
+     ros_parameters: [{node: motor_nano_driver, name: no_motion_time}], nominal: {owner: safety_timing}}
+  safety.uncommanded.measured:
+    {register: P-MOB-18, kind: scalar, unit: counts/frame, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false,
+     ros_parameters: [{node: motor_nano_driver, name: uncommanded_measured}], nominal: {owner: safety_timing}}
+  safety.uncommanded.time:
+    {register: P-MOB-18, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false,
+     ros_parameters: [{node: motor_nano_driver, name: uncommanded_time}], nominal: {owner: safety_timing}}
+  safety.publisher_check_period:
+    {register: P-SAF-05, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+  safety.stop_confirmation_time:
+    {register: P-SAF-06, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+
   # ------------------------------------------------- motion envelopes (RQ; billiebot_safety)
   motion.wheel_speed_limit:
     register: P-MOB-10
@@ -451,6 +523,31 @@ parameters:
     {register: P-MOB-14, kind: scalar, unit: rad/s^2, constraint: positive, required: true, change_class: RQ,
      motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes},
      ros_parameters: [{node: motor_nano_driver, name: envelope_acceleration_angular}]}
+  motion.wheel_step_factor:
+    {register: P-MOB-15, kind: scalar, unit: "1", constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false,
+     ros_parameters: [{node: motor_nano_driver, name: wheel_step_factor}], nominal: {owner: motion_envelopes}}
+  envelope.near_dog.radius:
+    {register: P-MOB-12, kind: scalar, unit: m, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  proximity_hold.enter_distance:
+    {register: P-NAV-06, kind: scalar, unit: m, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  proximity_hold.release_distance:
+    {register: P-NAV-06, kind: scalar, unit: m, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  proximity_hold.release_time:
+    {register: P-NAV-06, kind: scalar, unit: s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  localization.max_pose_age:
+    {register: P-NAV-03, kind: scalar, unit: s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  localization.max_sigma_xy:
+    {register: P-NAV-03, kind: scalar, unit: m, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
+  localization.max_sigma_yaw:
+    {register: P-NAV-03, kind: scalar, unit: rad, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: motion_envelopes}}
   envelope.min_linear_speed:
     register: P-MOB-16
     kind: scalar

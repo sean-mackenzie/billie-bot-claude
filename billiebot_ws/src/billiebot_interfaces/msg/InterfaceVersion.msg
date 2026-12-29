@@ -8,8 +8,8 @@
 #
 # The constants identify the definitions compiled into this build. The fields carry a version
 # observed elsewhere (for example in RuntimeIdentity, IF-ROS-26), so that hosts can compare.
-string VERSION="2.0.0"
-string DEFINITIONS_SHA256="56466a243c08333239e5d380a858834d4caf26129308bc072d92d8f0a11e88c1"
+string VERSION="3.0.0"
+string DEFINITIONS_SHA256="9dad18917536e11ff3a90efdff8098735f7a0af10c0dc57095d59e752777e341"
 
 string version             # semantic version; compare with VERSION
 string definitions_sha256  # digest; compare with DEFINITIONS_SHA256

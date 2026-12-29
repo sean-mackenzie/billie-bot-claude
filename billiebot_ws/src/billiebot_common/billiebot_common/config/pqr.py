@@ -31,6 +31,10 @@ possible. Commissioning activity authorizations (§23.10) are listed for any val
 included, and do not depend on the operational prerequisites they exist to establish (V2-SAF-023);
 their per-activity checks belong to the commissioning tooling (INC-5) and are reported NOT_EVALUATED.
 
+`qualified_envelope` carries the record's numeric speed and acceleration limits to the nodes that clamp to them
+(supervisor, arbiter, driver), and `map_ids` the maps in which it permits navigation. They are values of the
+record, not a permission; None or an empty list means that nothing is qualified.
+
 Software never writes or upgrades a PQR field; this module only reads.
 """
 
@@ -158,6 +162,15 @@ def _envelope(env: dict[str, Any]) -> tuple[str, str]:
     return SATISFIED, ""
 
 
+def _qualified_limits(env: dict[str, Any]) -> dict[str, float] | None:
+    """The record's numeric limits, for the consumers that clamp to them; None unless every one is stated and valid."""
+    if _envelope(env)[0] != SATISFIED:
+        return None
+    return {"linear": float(env["speed"]["linear"]["value"]), "angular": float(env["speed"]["angular"]["value"]),
+            "linear_acceleration": float(env["acceleration"]["linear"]["value"]),
+            "angular_acceleration": float(env["acceleration"]["angular"]["value"])}
+
+
 def _status(record: str, **kw: Any) -> dict[str, Any]:
     out = {"scope": SCOPE, "record_status": record, "record_version": None, "record_sha256": None,
            "firmware_match": MATCH_NOT_EVALUATED, "configuration_match": MATCH_NOT_EVALUATED,
@@ -165,7 +178,8 @@ def _status(record: str, **kw: Any) -> dict[str, Any]:
            "mission_scope": MISSION_NOT_PERMITTED,
            "declared_modes": {m: None for m in MODES}, "prerequisites": {},
            "modes": {m: {"declared": None, "qualified": False, "unmet": ["record"]} for m in MODES},
-           "manual_authorized": False, "mission_authorized": False, "restrictions": [UNRESTRICTED_AUTONOMY],
+           "manual_authorized": False, "mission_authorized": False, "qualified_envelope": None, "map_ids": [],
+           "restrictions": [UNRESTRICTED_AUTONOMY],
            "authorized_activities": [], "activity_checks": ACTIVITY_CHECKS, "reasons": []}
     out.update(kw)
     return out
@@ -318,5 +332,6 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
                    mission_scope=MISSION_SCOPE[stage], firmware_match=fw, configuration_match=cfg,
                    accepted_calibration_match=cal, declared_modes=declared, prerequisites=p, modes=modes,
                    manual_authorized=modes["manual"]["qualified"], mission_authorized=modes["mission"]["qualified"],
+                   qualified_envelope=_qualified_limits(doc["qualified_operating_envelope"]), map_ids=sorted(maps),
                    restrictions=restrictions, authorized_activities=list(doc["authorized_commissioning_activities"]),
                    reasons=reasons)

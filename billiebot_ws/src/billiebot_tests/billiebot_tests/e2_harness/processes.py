@@ -88,8 +88,9 @@ class ManagedProcess:
         self.proc.wait(10)
 
     def output(self) -> str:
-        self._out.flush()
-        self._err.flush()
+        for f in (self._out, self._err):
+            if not f.closed:
+                f.flush()
         return self.stdout_path.read_text(errors="replace") + self.stderr_path.read_text(errors="replace")
 
 

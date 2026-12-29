@@ -33,7 +33,7 @@ MAP_YAML = "billiebot_ws/src/billiebot_navigation/maps/my_apartment_v1.yaml"
 MAP_PGM = "billiebot_ws/src/billiebot_navigation/maps/my_apartment_v1.pgm"
 SAFETY = "billiebot_ws/src/billiebot_safety/config/safety_timing.yaml"
 ENVELOPES = "billiebot_ws/src/billiebot_safety/config/motion_envelopes.yaml"
-COPIED = (REGISTRY, POLICY, GEOM, BASE, BENCH, FIRMWARE, MAP_YAML, MAP_PGM)
+COPIED = (REGISTRY, POLICY, GEOM, BASE, BENCH, FIRMWARE, MAP_YAML, MAP_PGM, SAFETY, ENVELOPES)
 MARK = "SYNTHETIC E1 TEST FIXTURE - arbitrary values, not a calibration, qualification or site record"
 
 
@@ -63,15 +63,26 @@ def dump(path: Path, doc, header: str = MARK) -> Path:
     return path
 
 
-# Synthetic V2 owner files with the SW §26.7 proposed values (provisional, not qualified).
-SAFETY_VALUES = {"safety.command_freshness_limit": (0.25, "s"), "safety.lease_renewal_period": (0.10, "s"),
-                 "safety.lease_validity": (0.30, "s")}
-ENVELOPE_VALUES = {"motion.wheel_speed_limit": (0.25, "m/s"),
-                   "envelope.normal.linear": (0.20, "m/s"), "envelope.normal.angular": (0.8, "rad/s"),
-                   "envelope.near_dog.linear": (0.10, "m/s"), "envelope.near_dog.angular": (0.5, "rad/s"),
-                   "envelope.manual.linear": (0.15, "m/s"), "envelope.manual.angular": (0.6, "rad/s"),
-                   "envelope.acceleration.linear": (0.5, "m/s^2"), "envelope.acceleration.angular": (1.5, "rad/s^2"),
-                   "envelope.min_linear_speed": (0.02, "m/s")}
+# Synthetic V2 owner files: the committed provisional values, plus a synthetic navigation minimum speed, which no
+# owner states (P-MOB-16). The committed values themselves are checked in test_safety_owners.py.
+def _owner_values(rel: str) -> dict:
+    doc = yaml.safe_load((_find_repo_root() / rel).read_text(encoding="utf-8"))
+    return {pid: (rec["value"], rec["unit"]) for pid, rec in doc["parameters"].items()}
+
+
+SAFETY_VALUES = _owner_values(SAFETY)
+ENVELOPE_VALUES = {**_owner_values(ENVELOPES), "envelope.min_linear_speed": (0.02, "m/s")}
+
+
+def unimplemented_owners(root: Path) -> Path:
+    """The state before an owner exists: both files absent and their owners `planned` in the registry."""
+    for rel in (SAFETY, ENVELOPES):
+        (root / rel).unlink(missing_ok=True)
+    doc = yaml.safe_load((root / REGISTRY).read_text(encoding="utf-8"))
+    for owner in ("safety_timing", "motion_envelopes"):
+        doc["owners"][owner]["status"] = "planned"
+    dump(root / REGISTRY, doc)
+    return root
 
 
 def v2_file(owner: str, values: dict, **changes) -> dict:
@@ -87,12 +98,18 @@ def v2_file(owner: str, values: dict, **changes) -> dict:
 
 @pytest.fixture
 def root(tmp_path, repo_root) -> Path:
-    """Synthetic configuration root without the planned V2 owner files."""
+    """Synthetic configuration root: copies of the committed files."""
     dest = tmp_path / "root"
     for rel in COPIED:
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(repo_root / rel, dest / rel)
     return dest
+
+
+@pytest.fixture
+def bare_root(root) -> Path:
+    """As `root`, with the two safety owners not implemented: their parameters are not established."""
+    return unimplemented_owners(root)
 
 
 @pytest.fixture

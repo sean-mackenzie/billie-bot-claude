@@ -9,6 +9,7 @@ replaces one and deletes nothing but its own temporary names:
     endpoint.json   role, PTY path and device number, pid, scenario identity (written once, O_EXCL)
     events.jsonl    the scenario's event history, at exit
     summary.json    device summary, fault states, wall-clock mapping and pump lag, at exit
+    frames.jsonl    Motor Nano with `trace_frames` only: every PID frame with its outputs, input and counts, at exit
 
 It opens no device other than the PTY it creates and never searches for serial ports. SIGTERM or
 SIGINT stops it; it also stops after --duration-s. Data source: MOCK.
@@ -31,7 +32,7 @@ from .isolation import ENDPOINT_FILE, FORMAT
 from .scenario import Scenario, ScenarioError, nominal
 from .transport.pty import Pump, PtyEndpoint
 
-OUTPUTS = (ENDPOINT_FILE, "events.jsonl", "summary.json")
+OUTPUTS = (ENDPOINT_FILE, "events.jsonl", "summary.json", "frames.jsonl")
 
 
 def _check_run_dir(d: Path) -> None:
@@ -89,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
         t.join(0.1)
     endpoint.close()
     write_jsonl(device.log.events, a.run_dir / "events.jsonl")
+    if (frames := getattr(getattr(device, "fw", None), "frame_trace", None)):
+        with open(a.run_dir / "frames.jsonl", "x", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(f) + "\n" for f in frames)
     _write_new(a.run_dir / "summary.json", {**device.summary(), "scenario": sc.identity(),
                                             "wall_start_epoch_s": pump.wall_start, "max_pump_lag_us": pump.max_lag_us,
                                             "transport": "linux-pty", "data_source": "MOCK"})

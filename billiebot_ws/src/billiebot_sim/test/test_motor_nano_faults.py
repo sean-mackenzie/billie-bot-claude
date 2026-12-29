@@ -75,6 +75,18 @@ def test_torn_read_downward_across_a_byte_boundary():
     assert cmd(d, "e\r") == b"0 255\r\n"
 
 
+def test_a_reset_can_wait_for_a_request_whose_reply_it_destroys():
+    d = booted_motor(faults=[{"fault": "reset", "trigger": {"at_command": 3}, "params": {"boot_silent_ms": 5, "request": "e"}}])
+    assert cmd(d, "e\r") == b"0 0\r\n" and cmd(d, "m 20 20\r") == b"OK\r\n"              # not triggered yet
+    assert cmd(d, "m 21 21\r") == b"OK\r\n" and d.resets == 1                             # triggered, another command
+    d.fw.enc = [1000, 1000]
+    out = cmd(d, "e\r")
+    assert 0 < len(out) < 11 and b"1000 1000\r\n".startswith(out) and d.resets == 2
+    assert cmd(d, "e\r").endswith(b"\r\n") and d.resets == 2 and d.fw.moving == 0         # once
+    executed = [e for e in d.log.of_kind("COMMAND") if e.detail["cmd"] == "e"][1]
+    assert 0 < d.log.of_kind("RESET")[-1].t_us - executed.t_us <= 1000
+
+
 def test_reset_during_operation_is_silent_then_back_in_reset_state():
     d = booted_motor(faults=[{"fault": "reset", "trigger": {"at_us": 400_000}, "params": {"boot_silent_ms": 1000}}])
     cmd(d, "m 30 30\r", 250)
@@ -119,3 +131,47 @@ def test_unknown_fault_or_parameter_is_rejected():
         booted_motor(faults=[{"fault": "explode", "trigger": {"at_us": 0}}])
     with pytest.raises(FaultError):
         booted_motor(faults=[{"fault": "late_reply", "trigger": {"at_us": 0}, "params": {"delay": 1}}])
+
+
+def counts_per_frame(d, frames=10):
+    a = d.encoder_counts
+    d.advance(frames * 33_000)
+    return [(y - x) / frames for x, y in zip(a, d.encoder_counts)]
+
+
+def test_a_stalled_wheel_does_not_turn_and_the_other_follows_its_target():
+    d = booted_motor(faults=[{"fault": "wheel_stall", "trigger": {"at_moving_frame": 20}, "clear": {"duration_us": 1_000_000}, "params": {"wheel": "right"}}])
+    d.advance(2_000_000)                                      # frames without a target do not count for the trigger
+    assert not d.log.of_kind("FAULT_ACTIVATED") and d.fw.frames > 50 and d.fw.moving_frames == 0
+    for _ in range(4):                                        # 800 ms: 24 frames, all with `moving` set
+        cmd(d, "m 30 30\r", 200)
+    assert len(d.log.of_kind("FAULT_ACTIVATED")) == 1
+    cmd(d, "m 30 30\r")
+    left, right = counts_per_frame(d)
+    assert right == 0.0 and left > 20.0
+    assert d.controller_output()[1] > d.controller_output()[0]         # the PID pushes against the stall
+    for _ in range(6):
+        cmd(d, "m 30 30\r", 200)
+    cmd(d, "m 30 30\r")
+    assert counts_per_frame(d)[1] > 20.0                      # released
+
+
+@pytest.mark.parametrize("speed", [300, -300])
+def test_external_motion_turns_an_undriven_wheel(speed):
+    d = booted_motor(faults=[{"fault": "external_motion", "trigger": {"at_us": 500_000}, "clear": {"duration_us": 1_000_000},
+                              "params": {"wheel": "left", "counts_per_s": speed}}])
+    d.advance_to(499_000)
+    assert d.encoder_counts == [0, 0]
+    d.advance_to(600_000)
+    assert counts_per_frame(d) == pytest.approx([speed * 0.033, 0.0], abs=0.11)
+    assert d.controller_output() in ([0, 0], [None, None])
+    d.advance_to(4_000_000)
+    at = d.encoder_counts
+    d.advance_to(5_000_000)
+    assert d.encoder_counts == at and abs(at[0]) == pytest.approx(300, abs=40) and at[1] == 0
+
+
+@pytest.mark.parametrize("params", [{}, {"counts_per_s": "fast"}])
+def test_external_motion_needs_a_speed(params):
+    with pytest.raises(ValueError, match="counts_per_s"):
+        booted_motor(faults=[{"fault": "external_motion", "trigger": {"at_us": 0}, "params": params}])
