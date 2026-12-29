@@ -170,7 +170,7 @@ def record_bag_action(topics: list) -> list:
 
 
 def replicate_production_node(package: str, executable: str, config_file: str,
-                               extra_params: dict, name: str = None) -> Node:
+                               extra_params: dict, name: str = None, remappings=()) -> Node:
     """billiebot_sensor_tests never edits billiebot_bringup or the production packages'
     own launch files — every detection-bench launch inlines its own Node(...) replicating
     the corresponding bringup rung, merging bench-only param overrides on top of the
@@ -190,5 +190,6 @@ def replicate_production_node(package: str, executable: str, config_file: str,
         executable=executable,
         name=name or executable,
         parameters=[config_file, extra_params],
+        remappings=list(remappings),
         output='screen',
     )

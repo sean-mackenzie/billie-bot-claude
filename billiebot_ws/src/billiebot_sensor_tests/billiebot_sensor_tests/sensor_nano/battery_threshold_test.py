@@ -17,7 +17,8 @@ Expectations come from `safety_metrics.requirement_expects_safe()`, i.e. SYS-PLT
 requirement says SAFE and the production `<` comparison does not, so that case is expected
 to FAIL until BLK-05 is fixed. That failure is the deliverable -- do not soften it here.
 
-The node only publishes /battery_state and calls /set_mode. The mission controller performs
+The node only publishes SYNTHETIC_TOPIC and calls /set_mode; the launch file remaps the mission controller of this bench
+to it. /battery_state itself belongs to battery_monitor alone (IF-ROS-15). The mission controller performs
 every threshold comparison itself; nothing in this file re-implements its state machine.
 """
 
@@ -42,6 +43,7 @@ FIELDNAMES = [
 ]
 
 CSV_NAME = 'threshold_cases.csv'
+SYNTHETIC_TOPIC = '/bench/ut_bat_02b/battery_state'
 
 #: The three canonical UT-BAT-02B stimulus voltages (test plan section 18.2). 10.5 is exactly
 #: representable in the float32 of BatteryState.voltage, and the neighbours land on distinct
@@ -84,7 +86,7 @@ class BatteryThresholdTest(Node):
         rate_hz = float(self.get_parameter('publish_rate_hz').value)
         service_name = str(self.get_parameter('set_mode_service').value)
 
-        self.battery_pub = self.create_publisher(BatteryState, '/battery_state', 10)
+        self.battery_pub = self.create_publisher(BatteryState, SYNTHETIC_TOPIC, 10)
         self.create_subscription(
             MissionStatus, '/billiebot/mission_status', self._on_status, 10
         )

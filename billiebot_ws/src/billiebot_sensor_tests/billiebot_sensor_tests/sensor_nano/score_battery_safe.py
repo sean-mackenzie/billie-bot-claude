@@ -29,6 +29,7 @@ from billiebot_sensor_tests.common.report import (
 )
 from billiebot_sensor_tests.common.result_dir import BenchResultDir
 from billiebot_sensor_tests.sensor_nano.battery_threshold_test import CSV_NAME as CASES_CSV
+from billiebot_sensor_tests.sensor_nano.battery_threshold_test import SYNTHETIC_TOPIC
 from billiebot_sensor_tests.sensor_nano.safety_metrics import (
     SAFE_MODE,
     evaluate_threshold_case,
@@ -62,6 +63,9 @@ def _load_status(bag, topic):
 def _common_stream_checks(bag, cfg, metrics, pass_fail, thresholds_used):
     """Load and sanity-check both streams; returns the loaded arrays."""
     battery_topic = cfg.get('sensor_nano.topics.battery', '/battery_state')
+    synthetic = cfg.get('sensor_nano.topics.battery_synthetic', SYNTHETIC_TOPIC)
+    if metrics['profile'] == 'threshold' and _load_battery(bag, synthetic)[0].size:
+        battery_topic = synthetic            # recordings made before INC-5 have the stimulus on /battery_state
     status_topic = cfg.get('sensor_nano.topics.mission_status', '/billiebot/mission_status')
 
     battery_stamps, battery_volts = _load_battery(bag, battery_topic)

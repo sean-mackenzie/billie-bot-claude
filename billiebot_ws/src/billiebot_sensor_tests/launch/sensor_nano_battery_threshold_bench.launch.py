@@ -1,7 +1,8 @@
 """UT-BAT-02B: exact 10.5 V SAFE boundary check against the production mission controller.
 
 SOFTWARE ONLY. No Sensor Nano, no divider, no ADC, no PSU -- `battery_threshold_test`
-publishes synthetic sensor_msgs/BatteryState directly. Analog uncertainty and 10-bit ADC
+publishes synthetic sensor_msgs/BatteryState directly, on a topic of its own
+(`SYNTHETIC_TOPIC`), to which the controller of this launch is remapped. Analog uncertainty and 10-bit ADC
 quantization make an exact 10.500 V boundary untestable through real hardware, which is why
 this is separated from UT-BAT-02 (test plan section 18.1).
 
@@ -32,9 +33,10 @@ from billiebot_sensor_tests.common.launch_helpers import (
     record_bag_action,
     replicate_production_node,
 )
+from billiebot_sensor_tests.sensor_nano.battery_threshold_test import SYNTHETIC_TOPIC
 
 _TOPICS = {
-    'battery': '/battery_state',
+    'battery': SYNTHETIC_TOPIC,
     'mission_status': '/billiebot/mission_status',
     'rosout': '/rosout',
 }
@@ -73,6 +75,7 @@ def generate_launch_description():
     actions.append(replicate_production_node(
         'billiebot_mission', 'mission_controller.py',
         LaunchConfiguration('mission_config_file'), {}, name='mission_controller',
+        remappings=[('/battery_state', SYNTHETIC_TOPIC)],
     ))
 
     actions.append(Node(
