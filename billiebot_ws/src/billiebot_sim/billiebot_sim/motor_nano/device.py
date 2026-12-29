@@ -61,7 +61,7 @@ class MotorNanoDevice(SimDevice):
         "external_motion": {"wheel", "counts_per_s"},
     }
     one_shot = frozenset({"reset"})
-    fault_triggers = ("at_us", "at_command", "at_frame", "at_moving_frame", "after_reset_us", "after_no_reply_us")
+    fault_triggers = ("at_us", "at_signal", "at_command", "at_frame", "at_moving_frame", "after_reset_us", "after_no_reply_us")
     # State faults are only queried, never applied: a count could not clear them.
     fault_clears = {**dict.fromkeys(("reversed_feedback_sign", "wheel_stall", "external_motion"), ("duration_us",)), "wrong_role": ()}
 

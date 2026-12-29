@@ -1,10 +1,13 @@
 """Reproducible fault selection, scheduling, activation and clearing (SW §31.4).
 
 A fault is selected by name, scheduled by one explicit trigger and cleared by at most one explicit
-condition. Triggers and clears use simulation quantities only, never wall-clock time, so that a
-schedule replays identically:
+condition. Triggers and clears use simulation quantities (at_signal excepted), never wall-clock time, so
+that a schedule replays identically:
 
   trigger   at_us        simulation time since the device was created [us]
+            at_signal    the n-th SIGUSR1 the simulator process received (1-based). The one trigger that is not a simulation
+                         quantity: for E2 tests in which the fault has to follow an event of the ROS graph. The simulation time of
+                         the activation is in the event log; such a schedule does not replay identically
             at_command   the n-th complete host command received (Motor Nano, 1-based)
             at_frame     the n-th PID frame executed (Motor Nano, 1-based)
             at_moving_frame  the n-th PID frame executed under a target (Motor Nano, 1-based)
@@ -31,7 +34,7 @@ from typing import Any
 
 from .events import EventLog
 
-TRIGGERS = ("at_us", "at_command", "at_frame", "at_moving_frame", "at_record", "after_reset_us", "after_no_reply_us")
+TRIGGERS = ("at_us", "at_signal", "at_command", "at_frame", "at_moving_frame", "at_record", "after_reset_us", "after_no_reply_us")
 CLEARS = ("count", "duration_us")
 PENDING, ACTIVE, CLEARED = "PENDING", "ACTIVE", "CLEARED"
 

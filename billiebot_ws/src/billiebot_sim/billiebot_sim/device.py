@@ -39,7 +39,7 @@ class SimDevice:
     baud = 0
     fault_params: dict[str, set[str]] = {}
     one_shot: frozenset[str] = frozenset()
-    fault_triggers: tuple[str, ...] = ("at_us",)        # triggers this device counts (faults.TRIGGERS)
+    fault_triggers: tuple[str, ...] = ("at_us", "at_signal")        # triggers this device counts (faults.TRIGGERS)
     fault_clears: dict[str, tuple[str, ...]] = {}      # per fault, when not both of faults.CLEARS
 
     def __init__(self, config: dict[str, Any] | None = None, faults: list[dict[str, Any]] | None = None,
@@ -67,6 +67,7 @@ class SimDevice:
         self.boot_ends_us = 0
         self.app_start_us = 0
         self.resets = 0
+        self.signals = 0                                   # SIGUSR1 received by the process (serve.py)
 
     # ------------------------------------------------------------------- subclass interface
     def _on_app_start(self) -> None:  # firmware power-on and setup()
@@ -183,7 +184,7 @@ class SimDevice:
                 self.clock.advance_to(max(now, t_us))
                 return
             self.clock.advance_to(nxt)
-            self.faults.update(nxt, **self._counters())
+            self.faults.update(nxt, signals=self.signals, **self._counters())
             self._fault_hooks()
             if self.state == BOOT:
                 self._boot_ms(nxt)

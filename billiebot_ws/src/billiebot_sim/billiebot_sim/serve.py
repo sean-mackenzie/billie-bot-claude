@@ -12,7 +12,7 @@ replaces one and deletes nothing but its own temporary names:
     frames.jsonl    Motor Nano with `trace_frames` only: every PID frame with its outputs, input and counts, at exit
 
 It opens no device other than the PTY it creates and never searches for serial ports. SIGTERM or
-SIGINT stops it; it also stops after --duration-s. Data source: MOCK.
+SIGINT stops it; it also stops after --duration-s. SIGUSR1 advances the fault trigger `at_signal`. Data source: MOCK.
 """
 
 from __future__ import annotations
@@ -84,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({"endpoint": endpoint.path, "role": sc.device}), flush=True)
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: pump.stop.set())
+    def count(*_) -> None:                                   # the device looks at it in its next millisecond (faults: at_signal)
+        device.signals += 1
+    signal.signal(signal.SIGUSR1, count)
     t = threading.Thread(target=pump.run, kwargs={"duration_s": a.duration_s}, daemon=True)
     t.start()
     while t.is_alive():
