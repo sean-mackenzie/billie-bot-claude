@@ -117,6 +117,7 @@ class HostFaults:
         self._order("short_write", {"bytes": k})
 
     def cut_next_zero(self, k: int) -> None:
+        """The first zero after a fault shows on the wire (no reply, or counts back near zero): the driver's answer to it, not a zero of another cause."""
         self._order("zero_write", {"bytes": k})
 
     def stall(self) -> None:

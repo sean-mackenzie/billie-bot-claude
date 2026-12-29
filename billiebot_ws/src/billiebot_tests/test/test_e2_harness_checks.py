@@ -6,6 +6,10 @@ path is refused even without a default route; anything that cannot be read fails
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -151,3 +155,45 @@ def test_the_record_of_a_reset_keeps_the_sequence_apart():
     r = after_reset(Stopped())
     assert (r["zeros_after_poll"], r["zeros_after_poll_as_received"], r["zero_replies_sent"], r["zero_replies_lost"]) == ([76.0], ["m 0"], [76.0], [])
     assert r["targets_after_poll"] == [(600.0, (5, 0))]
+
+
+@pytest.mark.parametrize("k, cut", [(0, b""), (4, b"m 0 ")])
+@pytest.mark.parametrize("fault", [None, b"3 31"], ids=["no-reply", "reset"])
+def test_the_host_fault_cuts_the_zero_after_the_fault_and_no_other(tmp_path, k, cut, fault):
+    """The sequence of 2026-12-29: the order is given, the driver withdraws for a reason of its own and writes a zero, starts again, and then the fault
+    comes. That zero is written whole; the one after the fault is cut, once."""
+    code = f"""
+import json, os, pty, tty
+from pathlib import Path
+device, host = pty.openpty()
+tty.setraw(host)
+device = open(device, "r+b", buffering=0)          # not through the functions that the hook replaced
+def exchange(request, reply=b"OK"):
+    try:
+        sent = os.write(host, request)
+    except BlockingIOError:
+        sent = 0
+    if reply and sent == len(request):
+        device.read(100)
+        for part in (reply[:1], reply[1:] + b"\\r\\n"):   # a reply can come in pieces
+            device.write(part)
+            os.read(host, 100)
+    return sent
+exchange(b"e\\r", b"-900 850")
+exchange(b"e\\r", None)                          # before the order: does not count
+Path({str(tmp_path)!r}, "zero_write").write_text(json.dumps({{"bytes": {k}}}))
+got = [exchange(b"e\\r", b"-930 880")]
+got += [exchange(x) for x in (b"m 31 31\\r", b"m 0 0\\r", b"m 0 0\\r", b"m 31 31\\r")]
+exchange(b"e\\r", {fault!r})
+got += [exchange(x) for x in (b"m 31 31\\r", b"m 0 0\\r")]
+got.append(exchange(b"m 0 0\\r"[{k}:]))            # the driver tries the rest of its line until its time is over
+got += [exchange(x) for x in (b"e\\r", b"m 0 0\\r")]
+print(got)
+"""
+    hook = Path(__file__).parents[1] / "e2/host_faults"
+    env = {**os.environ, "E2_HOST_FAULTS": str(tmp_path), "PYTHONPATH": f"{hook}:{os.environ.get('PYTHONPATH', '')}"}
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [2, 8, 6, 6, 8, 8, k, 0, 2, 6]
+    log = [json.loads(x) for f in tmp_path.glob("host-*.jsonl") for x in f.read_text().splitlines()]
+    assert [x["write"].encode() for x in log if x.get("fault") == "zero_write"] == [cut] and not (tmp_path / "zero_write").exists()

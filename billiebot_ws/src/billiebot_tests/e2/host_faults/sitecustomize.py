@@ -6,7 +6,9 @@ The faults stand in for what the kernel or the scheduler can do and a PTY or the
 
   short_write    JSON {"bytes": k}: the next complete non-zero `m` line written to a terminal is accepted only up to
                  k bytes; the rest of that line is refused with EAGAIN, as a full output queue does.
-  zero_write     JSON {"bytes": k}: the same for the next complete `m 0 0` line. Given while the wheels are driven, that is the next stop.
+  zero_write     JSON {"bytes": k}: the same for the first complete `m 0 0` line after a fault has shown on the wire since the order was given: a
+                 request without a reply, or encoder counts that fell back to near zero. A zero of another cause before that is written as it
+                 is; the driver has some of its own, as when it processes a command before the lease that the command names.
   stall          while the file exists the ROS executor starts no callback; every other thread runs on. The first callbacks
                  it starts afterwards are recorded in their order, by timer function or topic.
   lose_statuses  while the file exists every second BaseStatus is given to nobody, as when a reader's queue overflows.
@@ -31,8 +33,9 @@ from pathlib import Path
 
 
 def _install(control: Path) -> None:
-    write = os.write
+    write, read = os.write, os.read
     refused = []
+    line = {"answered": True, "shown": False, "armed": False, "text": b"", "counts": 0}
 
     def note(**what):
         with open(control / f"host-{os.getpid()}.jsonl", "a", encoding="ascii") as f:
@@ -45,8 +48,12 @@ def _install(control: Path) -> None:
         if refused and data == refused[0]:
             raise BlockingIOError(11, "refused by the E2 host fault")
         refused.clear()
+        if data[:1].isalpha() and data.endswith(b"\r"):
+            armed = (control / "zero_write").exists()
+            line["shown"] = armed and line["armed"] and (line["shown"] or not line["answered"])
+            line["answered"], line["armed"] = False, armed
         order = control / ("zero_write" if data == b"m 0 0\r" else "short_write")
-        if data.startswith(b"m ") and data.endswith(b"\r") and order.exists():
+        if data.startswith(b"m ") and data.endswith(b"\r") and order.exists() and (order.name == "short_write" or line["shown"]):
             k = json.loads(order.read_text())["bytes"]
             order.unlink()
             sent = write(fd, data[:k]) if k else 0
@@ -58,7 +65,19 @@ def _install(control: Path) -> None:
         sent = write(fd, data)
         note(write=data[:sent].decode("ascii"))
         return sent
-    os.write = limited
+
+    def heard(fd, n):
+        data = read(fd, n)
+        if os.isatty(fd):
+            *whole, line["text"] = (line["text"] + data).split(b"\n")
+            for reply in whole:
+                line["answered"] = True
+                with contextlib.suppress(ValueError):                            # "<left> <right>", the reply to `e`
+                    left, right = (abs(int(x)) for x in reply.split())
+                    line["shown"] |= line["counts"] >= 200 and max(left, right) < 100
+                    line["counts"] = max(left, right)
+        return data
+    os.write, os.read = limited, heard
 
     from rclpy.executors import Executor, SingleThreadedExecutor
     owner = SingleThreadedExecutor if "spin_once" in vars(SingleThreadedExecutor) else Executor
