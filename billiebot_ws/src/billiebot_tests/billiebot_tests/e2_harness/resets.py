@@ -33,6 +33,7 @@ def after_reset(sim: Simulator, decisions: Iterable[tuple[float, str]] = ()) -> 
     poll = next((t for t, kind, d in later if kind == "REPLY" and d["request"] == "e"), None)
     split = float("inf") if poll is None else poll
     motor = [(t, (int(d["argv1"] or 0), int(d["argv2"] or 0))) for t, kind, d in later if kind == "COMMAND" and d["cmd"] == "m"]
+    zero = lambda request: request.startswith("m") and not any(c in "123456789" for c in request)  # noqa: E731    also a part of one
     counts = [(t, [int(x) for x in d["text"].split()]) for t, kind, d in later if kind == "REPLY" and d["request"] == "e"]
     turned = [t for (_, a), (t, b) in zip(counts, counts[1:]) if a != b]
     return {
@@ -43,9 +44,11 @@ def after_reset(sim: Simulator, decisions: Iterable[tuple[float, str]] = ()) -> 
         "zeros_before_poll": [t for t, x in motor if t < split and x == (0, 0)],
         "poll": poll,
         "zeros_after_poll": [t for t, x in motor if t >= split and x == (0, 0)],
+        "zeros_after_poll_as_received": [" ".join(x for x in ("m", d["argv1"], d["argv2"]) if x) for t, kind, d in later if kind == "COMMAND"
+                                         and t >= split and d["cmd"] == "m" and (int(d["argv1"] or 0), int(d["argv2"] or 0)) == (0, 0)],
         "targets_after_poll": [x for x in motor if x[0] >= split and x[1] != (0, 0)],
-        "zero_replies_sent": [t for t, kind, d in later if kind == "REPLY" and d["request"] == "m 0 0" and t >= split],
-        "zero_replies_lost": [t for t, kind, d in later if kind == "REPLY_SUPPRESSED" and d["request"] == "m 0 0" and t >= split],
+        "zero_replies_sent": [t for t, kind, d in later if kind == "REPLY" and zero(d["request"]) and t >= split],
+        "zero_replies_lost": [t for t, kind, d in later if kind == "REPLY_SUPPRESSED" and zero(d["request"]) and t >= split],
         "auto_stop_of_a_target": next((t for t, kind, d in later if kind == "AUTO_STOP" and d["moving_before"]), None),
         "last_measured_motion": turned[-1] if turned else None,
         "driver": [(ms(t), what) for t, what in decisions if t > t0],

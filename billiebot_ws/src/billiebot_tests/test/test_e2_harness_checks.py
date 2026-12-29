@@ -144,3 +144,10 @@ def test_the_record_of_a_reset_keeps_the_sequence_apart():
     assert r["targets_before_poll"] == [(40.0, (31, 31))] and r["zeros_before_poll"] == [] and r["zeros_after_poll"] == [45.0]
     assert r["targets_after_poll"] == [(600.0, (5, 0))] and r["zero_replies_sent"] == [] and r["zero_replies_lost"] == [45.0]
     assert r["auto_stop_of_a_target"] is None and r["last_measured_motion"] == 78.0 and r["driver"] == [(43.5, "FAULT_RESET")]
+    assert r["zeros_after_poll_as_received"] == ["m 0 0"]
+    # the same with the first part of the zero, ended by a CR before the next poll, and answered
+    k = next(i for i, x in enumerate(rows) if x[0] == 145)
+    rows[k:k + 2] = [command(176, "m", "0"), reply(176, "m 0", "OK")]
+    r = after_reset(Stopped())
+    assert (r["zeros_after_poll"], r["zeros_after_poll_as_received"], r["zero_replies_sent"], r["zero_replies_lost"]) == ([76.0], ["m 0"], [76.0], [])
+    assert r["targets_after_poll"] == [(600.0, (5, 0))]
