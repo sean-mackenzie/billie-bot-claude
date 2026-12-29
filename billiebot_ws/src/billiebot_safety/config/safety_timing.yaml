@@ -37,3 +37,5 @@ parameters:
   # P-SAF-05, P-SAF-06
   safety.publisher_check_period: {value: 1.0, unit: s}
   safety.stop_confirmation_time: {value: 3.0, unit: s}
+  # P-TIM-01: clock offset between the hosts (DEG-TIME, reported only)
+  timing.clock_offset_bound: {value: 0.020, unit: s}

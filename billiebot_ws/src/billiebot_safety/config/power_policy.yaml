@@ -1,0 +1,34 @@
+# Battery plausibility, filter, persistence and policy: the single nominal owner of these values (SW §15.5 to §15.9,
+# §26.7; owner id power_policy in the parameter registry). No temporary override, no site value, no accepted-calibration
+# entry. The conversion constants (divider ratio, ADC reference) are calibration parameters with their own owner.
+#
+# Every value here is PROVISIONAL ([PRV] in SW §26.7) and qualifies nothing.
+#
+# Deliberately ABSENT, because no value is supported by evidence yet. An absent value leaves monitoring available, and
+# battery protection and all operational motion unavailable; it is not an invalid configuration:
+#   power.policy.warning_threshold, .critical_threshold       P-PWR-05, -06 (EA): AN-07; #68, #69, VO-16 to VO-21, VO-23
+#   power.policy.shutdown_threshold, .shutdown_hold_time      P-PWR-07 (EA): AN-07; shutdown duration of both hosts
+#   power.policy.deep_excursion_margin                        P-PWR-08 (RQ): sag under load steps
+#   power.derivation.*                                        the inputs of AN-07, each with its evidence in `basis`
+#   power.plausible.maximum_step, .step_persistence           P-PWR-04 (RQ): largest step the loads can cause
+#   power.frozen_detection_time                               diagnostic only; not characterized (OD-INC5-02)
+# The historical 10.5 V and 9.9 V, and the illustration in AN-07, are not derivations (V2-PWR-007).
+#
+# A threshold needs {value, unit, basis} and every AN-07 input; the resolver checks the order and the AN-07 relations.
+schema_version: 1
+owner: power_policy
+parameters:
+  # P-PWR-04: plausible pack voltage, limits included
+  power.plausible.minimum: {value: 7.5, unit: V}
+  power.plausible.maximum: {value: 13.2, unit: V}
+  # AN-06 item 8: bound of the measurement uncertainty with and without a reference characterized in place
+  power.uncertainty.characterized: {value: 0.15, unit: V}
+  power.uncertainty.uncharacterized: {value: 0.5, unit: V}
+  # P-PWR-08: filter and persistence
+  power.policy.filter_window: {value: 5.0, unit: s}
+  power.policy.filter_records: {value: 25, unit: "1"}
+  power.policy.warning_persistence: {value: 10.0, unit: s}
+  power.policy.critical_persistence: {value: 5.0, unit: s}
+  power.policy.deep_excursion_time: {value: 1.0, unit: s}
+  # P-PWR-09: last valid record to the end of the lease, no grace allowance
+  power.validity_response_bound: {value: 1.4, unit: s}

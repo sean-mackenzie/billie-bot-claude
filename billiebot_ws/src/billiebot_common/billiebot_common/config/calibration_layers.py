@@ -55,7 +55,7 @@ PARAMETER_KEYS = {"register", "kind", "unit", "constraint", "range", "required",
                   "calibration_eligible", "override_eligible", "site_settable", "procedure", "nominal", "consumers",
                   "legacy_copies", "ros_parameters", "notes"}
 # Owner formats whose parameters may never be overridden (SW §26.3; V2-CFG-006).
-NO_OVERRIDE_OWNERS = {"motor_nano_firmware", "safety_timing", "motion_envelopes", "site"}
+NO_OVERRIDE_OWNERS = {"motor_nano_firmware", "safety_timing", "motion_envelopes", "power_policy", "site"}
 # geometry.yaml's built-in calibration slots (written by the CAD pipeline's merge step). While this
 # layer is adopted they must stay null, otherwise a parameter would have two calibration owners
 # (V2-CFG-011).
