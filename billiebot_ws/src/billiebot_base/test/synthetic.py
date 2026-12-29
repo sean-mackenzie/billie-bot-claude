@@ -110,6 +110,14 @@ def direction_record(directory: Path, motion_sha: str, accepted_path: Path, hist
     return bc.pqr_file(directory / "pqr.yaml", bc.pqr_doc(**base), True if history else None)
 
 
+def mode_record(directory: Path, motion_sha: str, accepted_path: Path, **changes) -> Path:
+    """A synthetic stage-v3 record in which every record-level prerequisite of both modes is stated. A nonphysical process refuses to run under it."""
+    left, right = signs_in(accepted_path)
+    base = bc.qualified_changes(motion_sha, hashlib.sha256(accepted_path.read_bytes()).hexdigest(), motor_direction_encoder_sign={
+        "left": bc.wheel(motor=left[0], encoder=left[1]), "right": bc.wheel(motor=right[0], encoder=right[1]), "harness_identity": bc.HARNESS, "evidence": bc.MARK})
+    return bc.pqr_file(directory / "pqr.yaml", bc.pqr_doc(**{**base, "authorized_commissioning_activities": [], **changes}))
+
+
 def firmware_record(directory: Path, **devices) -> Path:
     """A synthetic firmware deployment record in the resolver's input format."""
     doc = {**{d: devices.get(d, FIRMWARE[d]) for d in ("motor_nano", "sensor_nano")}, "hardware": devices.get("hardware", dict(bc.HARDWARE_RUNNING))}

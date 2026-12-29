@@ -59,8 +59,9 @@ def repository_inputs() -> dict[str, str]:
 
 def qualified_inputs(directory: Path, *, motor=(1, 1), encoder=(1, 1), pqr: dict | None = None, firmware: dict | None = None,
                      omit: tuple[str, ...] = (), signs: bool = True, imu: bool = False, planned: bool = True, accept: dict | None = None,
-                     override: Path | None = None, policy: dict | None = None) -> dict[str, str]:
-    """Direction-qualified synthetic inputs (the positive control), or with one part changed or omitted."""
+                     override: Path | None = None, policy: dict | None = None, modes: bool = False) -> dict[str, str]:
+    """Direction-qualified synthetic inputs (the positive control), or with one part changed or omitted. modes: with a record that states every
+    prerequisite of both modes instead, under which no nonphysical process runs."""
     d = Path(directory)
     d.mkdir(parents=True, exist_ok=True)
     root = synthetic.config_root(d / "root", planned=planned, policy=policy)
@@ -69,7 +70,7 @@ def qualified_inputs(directory: Path, *, motor=(1, 1), encoder=(1, 1), pqr: dict
     if override is not None:
         out["override"] = str(override)
     res, _ = resolver.run({**out, "output_dir": str(d / "first"), "host_role": "development"}, {})
-    out["pqr"] = str(synthetic.direction_record(d, res.identity["motion_relevant_sha256"], acc, **(pqr or {})))
+    out["pqr"] = str((synthetic.mode_record if modes else synthetic.direction_record)(d, res.identity["motion_relevant_sha256"], acc, **(pqr or {})))
     out["firmware_identity"] = str(synthetic.firmware_record(d, **(firmware or {})))
     for name in omit:
         out[name] = "none"
