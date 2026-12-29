@@ -590,8 +590,9 @@ class Chain:
         (self.run_dir / "chain.json").write_text(json.dumps({
             "clock_offset_s": self.clock, "windows": [{**w, "end": min(w["end"], 1e12)} for w in self.windows], "trials": self.trials, "caps": [{**c, "end": min(c["end"], 1e12)} for c in self.caps], "wire": trace, "status": status,
             "leases": leases, "commands": commands, "base": base, "upstream": self.up.sent, "upstream_times": self.up.times,
-            **{key: [ln for p in self.procs.processes if p.name.startswith(name) for ln in p.output().splitlines() if '"decision"' in ln]
-               for key, name in (("decisions", "supervisor"), ("driver_decisions", "motor_nano_driver"))}}))
+            **{key: [ln for p in self.procs.processes if p.name.startswith(name) for ln in p.output().splitlines() if f'"{kind}"' in ln]
+               for key, name, kind in (("decisions", "supervisor", "decision"), ("driver_decisions", "motor_nano_driver", "decision"),
+                                       ("driver_diagnostics", "motor_nano_driver", "diagnostic"))}}))
         waits = [r["written"] - r["monotonic"] for _, r in self.decisions("supervisor") if "written" in r]
         self.evidence.set(longest_wait_for_the_latch_record_s=round(max(waits, default=0.0), 4))
         self.evidence.set(configuration_identity=";".join(f"{h}={ids[n]['configuration_sha256']}" for h, n in ((HOST, "supervisor"), (PEER, "peer"))))

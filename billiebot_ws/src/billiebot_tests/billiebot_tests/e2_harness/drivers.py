@@ -317,6 +317,12 @@ class Station:
         self._rclpy.shutdown(context=self.context)
 
 
+def diagnostics(output: str, offset_s: float) -> list[dict[str, Any]]:
+    """The diagnostic records of a motor_nano_driver's log (OD-INC4C-02), each with its wall time `t`."""
+    rows = [json.loads(line[line.index("{"):]) for line in output.splitlines() if '"diagnostic"' in line]
+    return [{**r, "t": r["monotonic"] + offset_s} for r in rows]
+
+
 # --------------------------------------------------------------------------------- serial traces
 def wire(sim: Simulator) -> list[tuple[float, str, tuple[int, int] | None]]:
     """(time, command letter, (left, right) of `m`) of every line the stopped simulator executed."""

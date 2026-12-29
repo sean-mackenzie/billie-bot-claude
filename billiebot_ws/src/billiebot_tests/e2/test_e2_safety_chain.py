@@ -128,13 +128,14 @@ def test_production_eligibility_refuses_every_mode(chain, evidence, case):
 
 
 # ------------------------------------------------------------------------------ C1 to C14 at run time
-#: producer that stops -> (condition, limit [s], latched codes)
-SILENCE = {"heartbeat": ("C1", 2.0, {"FLT-SUP-LOSS"}), "power": ("C5", 2.0, set()), "mission": ("C9", 3.0, set()),
+#: producer that stops -> (condition, limit [s], latched codes). power: the age of the measurement (P-PWR-09), which the supervisor counts itself;
+#: that of the status, 2.0 s, is reached later (OD-INC5-01)
+SILENCE = {"heartbeat": ("C1", 2.0, {"FLT-SUP-LOSS"}), "power": ("C5", 1.0, set()), "mission": ("C9", 3.0, set()),
            "pose": ("C10", 2.0, set()), "tf": ("C10", 0.2, set()), "ekf": ("C10", 0.2, set()), "location": ("C10", 3.0, set()),
            "scan": ("C11", 0.5, set()), "costmaps": ("C11", 3.0, set()), "node:controller_server": ("C11", 3.0, set()),
            "dog": ("C12", 1.0, set()), "node:oakd_detector": ("C12", 3.0, set()), "node:thermal_camera": ("C14", 3.0, set())}
 #: age that a healthy sample already states about its evidence; the limit applies to the sum
-STATED = {"costmaps": 0.5, "dog": 0.05}
+STATED = {"costmaps": 0.5, "dog": 0.05, "power": 0.05}
 NAMES = {"C10": "CND-LOC", "C11": "CND-LIDAR", "C12": "CND-DOG-AWARENESS", "C14": "CND-PI-LINK", "C5": "CND-PWR-INVALID", "C1": "FLT-SUP-LOSS", "C9": "C9"}
 GROUPS = {"fast": ["scan", "ekf", "tf"], "supervision-and-dog": ["heartbeat", "dog"], "power-and-pose": ["power", "pose"],
           "three-seconds-a": ["mission", "location"], "three-seconds-b": ["costmaps", "node:controller_server"],
@@ -826,7 +827,7 @@ def test_a_grant_is_judged_after_the_latch_record_is_written(chain, run_dir, evi
             last = up.emit("heartbeat")
             time.sleep(max(0.0, last + age - 0.02 - time.time()))
         if delay or fail:
-            host.disk(delay, fail)
+            host.disk(delay / 2, fail)                       # the record and its witness: two files are flushed
         if last is not None:
             time.sleep(max(0.0, last + age - time.time()))
         t = time.time()
@@ -876,7 +877,7 @@ def test_a_grant_is_judged_after_the_latch_record_is_written(chain, run_dir, evi
         assert not [x for x in leases if a <= x[0] <= b and (x[1] != NONE or x[2] > 0.0)], name
         assert [x for x in leases if a <= x[0] <= b], name
     done = [x for x in host.log() if x.get("fault") == "disk"]
-    assert sum(x["failed"] for x in done) >= 4 and {0.05, 0.12, 0.34} <= {x["delay_s"] for x in done}, "the stimulus did not occur"
+    assert sum(x["failed"] for x in done) >= 4 and {0.025, 0.06, 0.17} <= {x["delay_s"] for x in done}, "the stimulus did not occur"
     (c.run_dir / "requests.json").write_text(json.dumps({"requests": log, "refused": refused, "leases": leases, "flushes": done}, indent=1))
     evidence.set(requests=json.dumps([{k: x[k] for k in ("case", "source", "heartbeat_age_s", "answer_after_s", "accepted")} for x in log]))
 

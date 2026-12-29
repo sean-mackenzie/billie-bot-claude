@@ -220,7 +220,7 @@ def test_stale_battery_records_under_a_live_stream(sensor, evidence):
                          and s.stream("B", m).records_accepted), None)
         time.sleep(0.02)
     assert t_change is not None
-    last_b = [t for t, _ in s.battery if t < t_change][-1]
+    last_b = [stamp(b) + 0.1 for t, b in s.battery if t < t_change][-1]     # its receipt by the driver: the stamp plus half the averaging window
     assert 1.0 <= t_change - last_b <= 1.0 + 0.1 + LATENCY
     m = next(m for t, m in s.status if t == t_change)
     assert {r.record_type: r.fresh for r in m.streams} == {"I": True, "M": True, "B": False, "P": True, "S": True}
