@@ -1,0 +1,391 @@
+"""Battery conversion, validity and policy (SW §15.3 to §15.7, AN-06, AN-07; #44; OD-INC5-01 to -03). No ROS, no files, no clock.
+
+Input: raw counts of the Sensor Nano (IF-ROS-11), the only source of a voltage, and the link state (IF-ROS-12), which can take
+validity away and never supplies a value. `t` is the present on this host's monotonic clock.
+
+A record is identified by (driver instance, stream generation, device sequence). It is evidence once: a repeated, reordered or
+late one, and one from an earlier generation or driver process, refreshes nothing. It is dated to the middle of its averaging
+interval: receipt minus the age of its stamp, or minus the time it may have waited here, whichever makes it older. From then on
+only the monotonic clock ages it. A stamp in the future gives no date, so a clock set back stops the evidence.
+
+Validity
+  UNKNOWN      no valid record since the start, or the stream is settling after a connection, a reset or a recovery
+  VALID        the latest record is usable and at most 1.0 s old
+  STALE        the latest valid record is older than that
+  INVALID      count at 0 or 1023, voltage outside the plausible range, or (when characterized) a step that persists
+  UNAVAILABLE  the driver reports LOST, FAULT or FAULT_ROLE, or its status is no longer received
+
+What cannot be recognized: a floating input at a plausible voltage, a drifting reference, a ground offset, a changed resistor,
+partial power (SW §15.5). A value that does not change is reported as a suspicion and never as a fault (OD-INC5-02).
+
+Policy (Figure SW-14). Evaluated at records, never between them. Every condition below is inclusive (<=) and must hold at every
+record of its time without a gap longer than the freshness limit; the time runs from the measurement time of the first record
+that meets it, and a gap, a loss of validity or a new stream starts it again.
+  filtered voltage   median of the records of the last 5 s; exists once they span the window and no fewer than half are there
+  NORMAL             filtered > warning for the warning persistence time
+  WARNING            filtered <= warning for 10 s; latched
+  CRITICAL           filtered <= critical for 5 s, or unfiltered <= critical - margin for 1 s, also before the filter is filled; latched
+  SHUTDOWN_REQUESTED in CRITICAL: filtered <= shutdown, or the hold time has passed since CRITICAL was entered in this process
+Loss of validity turns NORMAL into NO_DATA; the latched states stay. Nothing here resets a latch.
+
+The policy needs accepted calibration, a resolved policy and a known history. Without one of them voltage and validity are still
+reported, and the state is NO_DATA or the latched one: a nominal or overridden conversion is a diagnostic and must neither
+clear nor create protection history.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+from dataclasses import dataclass, field
+from statistics import median
+from typing import Any, Mapping
+
+UNKNOWN, VALID, STALE, INVALID, UNAVAILABLE = range(5)                                   # PowerStatus VALIDITY_*
+VALIDITY_NAMES = ("UNKNOWN", "VALID", "STALE", "INVALID", "UNAVAILABLE")
+NOMINAL, ACCEPTED, OVERRIDE = range(3)                                                   # PowerStatus CALIBRATION_BASIS_*
+NO_DATA, NORMAL, WARNING, CRITICAL, SHUTDOWN = range(5)                                  # PowerStatus POLICY_*
+POLICY_NAMES = ("NO_DATA", "NORMAL", "WARNING", "CRITICAL", "SHUTDOWN_REQUESTED")
+LINK_CLOSED, LINK_SETTLING, LINK_VERIFYING, LINK_STREAMING, LINK_LOST, LINK_FAULT, LINK_FAULT_ROLE = range(7)
+LINK_NAMES = ("CLOSED", "SETTLING", "VERIFYING", "STREAMING", "LOST", "FAULT", "FAULT_ROLE")
+COUNTS = 1024                                        # AN-06: the converter's transfer function
+FULL_SCALE = 1023
+EPS = 1e-6                                           # [s] resolution of the arithmetic on times
+EPS_V = 1e-6                                         # [V] far below the 0.01 count a record resolves: equality is not lost to rounding
+FUTURE = 0.002                                       # [s] tolerated: two reads of one clock
+
+
+def convert(adc_mean: float, reference: float, ratio: float) -> float:
+    """AN-06: pack voltage [V] of a mean count."""
+    return adc_mean / COUNTS * reference * ratio
+
+
+@dataclass(frozen=True)
+class Settings:
+    ratio: float
+    reference: float
+    basis: int
+    uncertainty: float                               # [V] bound in force
+    minimum: float
+    maximum: float
+    freshness: float
+    link_age: float                                  # maximum age of the driver's status
+    window: float
+    records: int
+    warning_time: float
+    critical_time: float
+    deep_time: float
+    # None: deliberately unresolved
+    warning: float | None = None
+    critical: float | None = None
+    shutdown: float | None = None
+    hold: float | None = None
+    margin: float | None = None
+    policy_problem: str = "battery policy not resolved"      # '': resolved, with its derivation
+    step: float | None = None
+    step_time: float | None = None
+    frozen_time: float | None = None
+
+    @property
+    def calibrated(self) -> bool:
+        return self.basis in (ACCEPTED, OVERRIDE)
+
+
+@dataclass(frozen=True)
+class Record:
+    """One IF-ROS-11 message; `latency` is the age of its stamp when it is looked at."""
+    adc_mean: float
+    instance: str
+    generation: int
+    sequence: int
+    stamp_ns: int
+    crc_valid: bool = True
+    stamp_degraded: bool = False
+
+
+@dataclass
+class History:
+    """What is latched since the last verified power-cycle or battery-service boundary. `boundary` is its identity; '' means that
+    no boundary is known, and then neither is what happened before (OD-INC5-03)."""
+    boundary: str = ""
+    warning: bool = False
+    critical: bool = False
+    problem: str = ""
+
+    @property
+    def established(self) -> bool:
+        return bool(self.boundary) and not self.problem
+
+
+@dataclass(frozen=True)
+class Status:
+    validity: int
+    reasons: tuple[str, ...]
+    policy: int
+    policy_established: bool
+    warning: bool
+    critical: bool
+    voltage: float                                   # NaN unless VALID
+    filtered: float                                  # NaN unless VALID and the filter is filled
+    age: float
+    record: Record | None                            # latest valid one
+    losses: int
+
+    def key(self) -> tuple:
+        """What counts as a change that is published at once."""
+        return self.validity, self.policy, self.warning, self.critical, self.losses, math.isnan(self.filtered)
+
+
+@dataclass
+class _Run:
+    """How long a condition has held at every record, in measurement time."""
+    since: float | None = None
+
+    def update(self, holds: bool, at: float) -> float:
+        if not holds:
+            self.since = None
+            return -1.0
+        if self.since is None:
+            self.since = at
+        return at - self.since
+
+
+@dataclass
+class Counters:
+    accepted: int = 0
+    repeated: int = 0                                # repeated, reordered, or of an earlier stream
+    undated: int = 0                                 # stamp in the future, or older than a record may be
+    implausible: int = 0
+    suspicious_steps: int = 0
+
+
+class Battery:
+    def __init__(self, settings: Settings, history: History, t: float):
+        self.settings, self.history, self.counters = settings, history, Counters()
+        self.losses = 0
+        self._instance, self._generation, self._sequence, self._stamp = "", 0, -1, 0
+        self._old: set[str] = set()
+        self._link: tuple[str, int, int] = ("", LINK_CLOSED, 0)
+        self._link_sequence, self._link_at = 0, -math.inf
+        self._validity, self._why = UNKNOWN, "no valid record since the start"
+        self._record: Record | None = None
+        self._at = -math.inf                         # measurement time of the latest valid record
+        self._voltage = math.nan
+        self._window: deque[tuple[float, float]] = deque()
+        self._continuous_from = math.inf
+        self._runs = {k: _Run() for k in ("normal", "warning", "critical", "deep")}
+        self._normal = False
+        self._critical_since = t if history.critical else None
+        self._shutdown = False
+        self._step_from: float | None = None
+        self._same: tuple[float, float] | None = None        # (count, since)
+        self.frozen = False
+
+    # ------------------------------------------------------------------------------------- input
+    def on_link(self, instance: str, sequence: int, state: int, generation: int, t: float, held: float = 0.0) -> None:
+        """IF-ROS-12. A status that does not advance is not looked at again."""
+        if instance in self._old or (instance == self._link[0] and sequence <= self._link_sequence):
+            return
+        self._adopt(instance, generation, t)
+        self._link, self._link_sequence, self._link_at = (instance, state, generation), sequence, t - held
+        self.tick(t)
+
+    def on_record(self, r: Record, t: float, latency: float, held: float = 0.0) -> bool:
+        """Returns whether the record is new valid evidence."""
+        s = self.settings
+        if r.instance in self._old or (r.instance == self._instance and r.generation < self._generation) or not r.instance:
+            self.counters.repeated += 1
+            return False
+        self._adopt(r.instance, r.generation, t)
+        if r.sequence <= self._sequence or r.stamp_ns <= self._stamp:
+            self.counters.repeated += 1
+            return False
+        if not math.isfinite(latency) or latency < -FUTURE or max(latency, held) > s.freshness + EPS:
+            self.counters.undated += 1
+            self.tick(t)
+            return False
+        self._sequence, self._stamp = r.sequence, r.stamp_ns
+        at = t - max(latency, held, 0.0)
+        v = convert(r.adc_mean, s.reference, s.ratio) if math.isfinite(r.adc_mean) else math.nan
+        problem = self._problem(r, v)
+        if problem:
+            self.counters.implausible += 1
+            self._lose(INVALID, problem)
+            return False
+        if self._suspicious(v, at):                  # one odd record is no evidence; only a persisting step is a finding
+            self.counters.suspicious_steps += 1
+            self.tick(t)
+            return False
+        if self._link[1] in (LINK_LOST, LINK_FAULT, LINK_FAULT_ROLE) and self._link[2] == r.generation:
+            self.tick(t)
+            return False
+        self.counters.accepted += 1
+        gap = at - self._at > s.freshness + EPS
+        self._record, self._at, self._voltage = r, at, v
+        self._validity, self._why = VALID, ""
+        self._freeze(r.adc_mean, at)
+        self._evaluate(v, at, gap)
+        self.tick(t)
+        return self._validity == VALID
+
+    def tick(self, t: float) -> None:
+        """What the passing of time changes: validity ends, the hold time in CRITICAL ends."""
+        s, (_, link, generation) = self.settings, self._link
+        if generation < self._generation:            # it describes the stream before: the records of the new one speak
+            link = LINK_STREAMING
+        if link in (LINK_LOST, LINK_FAULT, LINK_FAULT_ROLE):
+            self._lose(UNAVAILABLE, f"the Sensor Nano driver reports {LINK_NAMES[link]}")
+        elif self._record is not None and t - self._link_at > s.link_age + EPS and math.isfinite(self._link_at):
+            self._lose(UNAVAILABLE, f"no Sensor Nano status for {s.link_age:g} s")
+        elif link in (LINK_SETTLING, LINK_VERIFYING) and self._validity != UNKNOWN:
+            self._lose(UNKNOWN, f"the Sensor Nano stream is {LINK_NAMES[link]}")
+        elif self._validity == VALID and t - self._at > s.freshness + EPS:
+            self._lose(STALE, f"the latest valid record is older than {s.freshness:g} s")
+        if self.history.critical and not self._shutdown and s.hold is not None and not s.policy_problem \
+                and self._critical_since is not None and t - self._critical_since >= s.hold - EPS:
+            self._shutdown = True
+
+    # ------------------------------------------------------------------------------------ output
+    def status(self, t: float) -> Status:
+        self.tick(t)
+        s, h = self.settings, self.history
+        valid = self._validity == VALID
+        filtered = self._filtered() if valid else math.nan
+        reasons = [self._why] if self._why else []
+        if s.basis != ACCEPTED:
+            reasons.append("not calibrated for operation: " + ("nominal conversion constants" if s.basis == NOMINAL else "temporary override in effect"))
+        if s.policy_problem:
+            reasons.append(s.policy_problem)
+        if not h.established:
+            reasons.append(h.problem or "no verified power-cycle or battery-service boundary: earlier warnings are not known")
+        if valid and math.isnan(filtered):
+            reasons.append("the voltage filter is not filled")
+        if self.frozen:
+            reasons.append(f"the count has not changed for {s.frozen_time:g} s: suspected, not shown, to be frozen")
+        if h.critical:
+            policy = SHUTDOWN if self._shutdown else CRITICAL
+        elif h.warning:
+            policy = WARNING
+        else:
+            policy = NORMAL if self._normal and valid else NO_DATA
+        return Status(self._validity, tuple(reasons), policy, not s.policy_problem, h.warning, h.critical, self._voltage if valid else math.nan,
+                      filtered, t - self._at if self._record is not None else math.nan, self._record, self.losses)
+
+    # ---------------------------------------------------------------------------------- internals
+    def _adopt(self, instance: str, generation: int, t: float) -> None:
+        """A new driver process or stream generation, whichever topic shows it first: nothing received before continues."""
+        if instance == self._instance and generation <= self._generation:
+            return
+        if self._instance and instance != self._instance:
+            self._old.add(self._instance)
+        first = not self._instance
+        self._instance, self._generation, self._sequence, self._stamp = instance, generation, -1, 0
+        if self._link[0] != instance:
+            self._link, self._link_sequence, self._link_at = (instance, LINK_CLOSED, generation), 0, t
+        self._voltage, self._step_from, self._same = math.nan, None, None
+        if not first:
+            self._lose(UNKNOWN, "a new Sensor Nano stream: no valid record of it yet")
+
+    def _lose(self, validity: int, why: str) -> None:
+        if self._validity == VALID:
+            self.losses += 1
+        self._validity, self._why = validity, why
+        self._window.clear()
+        self._normal, self._same, self.frozen = False, None, False
+        for r in self._runs.values():
+            r.since = None
+
+    def _problem(self, r: Record, v: float) -> str:
+        s = self.settings
+        if not r.crc_valid:
+            return "the record's CRC was not verified"
+        if not math.isfinite(v) or not 0.0 <= r.adc_mean <= FULL_SCALE:
+            return "count outside the converter's range"
+        if r.adc_mean <= 0.0 or r.adc_mean >= FULL_SCALE:
+            return f"count at the end of the range ({r.adc_mean:g})"
+        if not s.minimum - EPS_V <= v <= s.maximum + EPS_V:
+            return f"voltage outside the plausible range {s.minimum:g} to {s.maximum:g} V"
+        return ""
+
+    def _suspicious(self, v: float, at: float) -> bool:
+        """A step larger than the loads can cause, from the latest accepted value of this stream. Off while not characterized."""
+        s = self.settings
+        if s.step is None or s.step_time is None or math.isnan(self._voltage) or abs(v - self._voltage) <= s.step + EPS_V:
+            self._step_from = None
+            return False
+        if self._step_from is None:
+            self._step_from = at
+        if at - self._step_from >= s.step_time - EPS:
+            self._lose(INVALID, "an implausible voltage step persists")
+        return True
+
+    def _freeze(self, count: float, at: float) -> None:
+        if self._same is None or self._same[0] != count:
+            self._same = count, at
+        self.frozen = self.settings.frozen_time is not None and at - self._same[1] >= self.settings.frozen_time - EPS
+
+    def _filtered(self) -> float:
+        s = self.settings
+        if not self._window or self._at - self._continuous_from < s.window * (1 - 1 / s.records) * 0.98 or 2 * len(self._window) <= s.records:
+            return math.nan
+        return median(v for _, v in self._window)
+
+    def _evaluate(self, v: float, at: float, gap: bool) -> None:
+        s, h = self.settings, self.history
+        if gap or not self._window:
+            self._window.clear()
+            self._continuous_from = at
+            for r in self._runs.values():
+                r.since = None
+        self._window.append((at, v))
+        while at - self._window[0][0] >= s.window - EPS:
+            self._window.popleft()
+        if s.basis != ACCEPTED or s.policy_problem:
+            return
+        f = self._filtered()
+        known = not math.isnan(f)
+        run = self._runs
+        deep = run["deep"].update(v <= s.critical - s.margin + EPS_V, at) >= s.deep_time - EPS
+        critical = run["critical"].update(known and f <= s.critical + EPS_V, at) >= s.critical_time - EPS
+        warning = run["warning"].update(known and f <= s.warning + EPS_V, at) >= s.warning_time - EPS
+        if run["normal"].update(known and f > s.warning + EPS_V, at) >= s.warning_time - EPS and h.established:
+            self._normal = True                      # until validity ends or a warning is latched: a short dip changes nothing
+        if (deep or critical) and not h.critical:
+            h.critical, self._critical_since = True, at
+        if warning:
+            h.warning = True
+        if h.critical and known and f <= s.shutdown + EPS_V:
+            self._shutdown = True
+
+
+def settings(snap: Mapping[str, Any]) -> Settings:
+    """From the verified snapshot. A value that must exist and does not is an error; an unresolved policy is not."""
+    values, effective = snap["shared"]["values"], snap["shared"]["effective_values"]
+    active = (snap["host"].get("override") or {}).get("active") or {}
+
+    def get(pid: str, required: bool = True) -> float | None:
+        rec, x = values.get(pid), effective.get(pid)
+        if rec is None or rec["status"] != "ESTABLISHED" or x is None:
+            if required:
+                raise ValueError(f"not established in the configuration: {pid}")
+            return None
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not (math.isfinite(x) and x > 0):
+            raise ValueError(f"{pid}: expected a finite value > 0")
+        return float(x)
+    constants = ("power.battery_divider_ratio", "power.adc_reference_voltage")
+    layers = ["temporary_override" if p in active else values[p]["layer"] for p in constants]
+    basis = ACCEPTED if set(layers) == {"accepted_calibration"} else OVERRIDE if "temporary_override" in layers and "nominal" not in layers else NOMINAL
+    policy = snap["status"].get("battery_policy") or {"state": "", "reason": "battery policy status missing from the snapshot"}
+    p = "power.policy."
+    return Settings(
+        ratio=get(constants[0]), reference=get(constants[1]), basis=basis,
+        uncertainty=get("power.uncertainty.characterized" if basis == ACCEPTED else "power.uncertainty.uncharacterized"),
+        minimum=get("power.plausible.minimum"), maximum=get("power.plausible.maximum"),
+        freshness=get("safety.freshness.power_measurement"), link_age=get("safety.freshness.sensor_status"),
+        window=get(p + "filter_window"), records=int(get(p + "filter_records")), warning_time=get(p + "warning_persistence"),
+        critical_time=get(p + "critical_persistence"), deep_time=get(p + "deep_excursion_time"),
+        warning=get(p + "warning_threshold", False), critical=get(p + "critical_threshold", False), shutdown=get(p + "shutdown_threshold", False),
+        hold=get(p + "shutdown_hold_time", False), margin=get(p + "deep_excursion_margin", False),
+        policy_problem="" if policy["state"] == "SATISFIED" else policy["reason"] or "battery policy not resolved",
+        step=get("power.plausible.maximum_step", False), step_time=get("power.plausible.step_persistence", False),
+        frozen_time=get("power.frozen_detection_time", False))
