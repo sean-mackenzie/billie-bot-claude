@@ -15,14 +15,14 @@ from billiebot_safety.settings import SafetyConfiguration
 HOST, PEER = "jetson", "pi"
 TIMING = dict(command_freshness=0.25, renewal=0.10, validity=0.30, heartbeat=2.0, base_status_age=0.5, sensor_status_age=3.0, power_status_age=2.0,
               power_measurement_age=1.0, mission_status_age=3.0, node_status_age=3.0, scan_age=0.5, dog_state_age=1.0, estimator_age=0.2,
-              pi_link_age=3.0, publisher_period=1.0, stop_confirmation=3.0, still_cpf=1.0, uncommanded_cpf=3.0)
+              pi_link_age=3.0, publisher_period=1.0, stop_confirmation=3.0, still_cpf=1.0, uncommanded_cpf=3.0, clock_offset=0.02)
 SPACE = dict(near_dog_radius=2.0, hold_enter=0.6, hold_release=0.9, hold_release_time=3.0, pose_age=2.0, sigma_xy=0.15, sigma_yaw=0.15)
 ENVELOPES = {ENV_NORMAL: Envelope(ENV_NORMAL, 0.20, 0.8, 0.25, 0.5, 1.5), ENV_NEAR_DOG: Envelope(ENV_NEAR_DOG, 0.10, 0.5, 0.25, 0.5, 1.5),
              ENV_MANUAL: Envelope(ENV_MANUAL, 0.15, 0.6, 0.25, 0.5, 1.5)}
 SQUARE = ((-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1))
 NAV, MAN = 1, 2
 GW, MM = "operator_gateway", "mission_manager"
-OWN = Identity("3.0.0", "d" * 64, "a" * 64, "b" * 64, "c" * 64, "MOCK")
+OWN = Identity("4.0.0", "d" * 64, "a" * 64, "b" * 64, "c" * 64, "MOCK")
 MOCK = msg.DataSource(value=3)
 #: producer -> period [s] at which the world publishes it
 PERIODS = dict(heartbeat=0.5, base=1 / 30, sensor=1.0, power=0.2, mission=0.5, nodes=1.0, peer=1.0, scan=0.1, dog=0.2, ekf=1 / 30,
@@ -49,7 +49,8 @@ class World:
         self.over = {k: {} for k in PERIODS}          # producer -> fields that replace the healthy ones
         self.positions = []
         self.driver = "driver-1"
-        self.arbiter = "arbiter-1"
+        self.arbiter, self.monitor, self.power_n = "arbiter-1", "monitor-1", 0
+        self.sensor_driver, self.sensor_n = "sensor-1", 0
         self.command_publishers, self.lease_publishers = ["gid-1"], 1
         self.leases = []
         self.start()
@@ -92,17 +93,22 @@ class World:
         self.s.on_base_status(self.stamp(m, self.t - age), self.t)
 
     def sensor(self):
-        m = msg.SensorNanoStatus(link_state=3)
+        self.sensor_n += 1
+        m = msg.SensorNanoStatus(link_state=3, instance_id=self.sensor_driver, status_sequence=self.sensor_n, stream_generation=1)
         m.role_verification.value = 2
         self.s.on_sensor_status(self.fields(self.stamp(m), "sensor"), self.t)
 
     def power(self):
-        m = msg.PowerStatus(validity=1, calibration_basis=1, calibrated=True, policy_established=True, policy_state=1, measurement_age=0.1,
-                            filtered_voltage=11.8)
-        self.s.on_power(self.fields(self.stamp(m), "power"), self.t)
+        """A new measurement, 0.1 s old, with every status."""
+        self.power_n += 1
+        m = msg.PowerStatus(validity=1, calibration_basis=1, calibrated=True, policy_established=True, history_established=True, policy_state=1,
+                            measurement_age=0.1, filtered_voltage=11.8, instance_id=self.monitor, status_sequence=self.power_n, measurement_known=True,
+                            measurement_instance="sensor-1", measurement_generation=1, measurement_sequence=self.power_n)
+        m = self.fields(m, "power")
+        self.s.on_power(self.stamp(m, self.t - (m.measurement_age if m.measurement_age >= 0.0 else 0.1)), self.t)
 
     def mission(self):
-        m = msg.MissionStatusV2(mission_active=self.s._session_seen, mission_id="mission-1", map_identity="map-1")
+        m = msg.MissionStatusV2(mission_active=self.s._session_seen, mission_id="mission-1", map_identity="map-1", foreign_goal=1)
         self.s.on_mission_status(self.fields(self.stamp(m), "mission"), self.t)
 
     def node(self, name, host=HOST, state=1, instance=None, **kw):

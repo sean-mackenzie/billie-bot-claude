@@ -22,7 +22,6 @@ measurement of the wheels, not of the robot. No state here isolates the motors.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
 
@@ -30,8 +29,9 @@ from billiebot_base.authorization import (ENV_MANUAL, ENV_NEAR_DOG, ENV_NONE, EN
                                           SOURCE_NONE, Envelope, Lease)
 from billiebot_base.driver_config import clamp
 
+from . import faults
 from .compatibility import Compatibility
-from .evidence import Watch, Wheels
+from .evidence import FUTURE, Watch, Wheels
 from .hold import ProximityHold, distance_to_polygon
 from .latches import Latch, LatchStore, State, StoreError
 from .settings import SafetyConfiguration
@@ -52,22 +52,9 @@ FLT_ROLE_MOTOR, FLT_ROLE_SENSOR = "FLT-ROLE-MOTOR", "FLT-ROLE-SENSOR"
 FLT_COMM, FLT_RESTART = "FLT-BASE-COMM", "FLT-BASE-RESTART"
 FLT_NO_MOTION, FLT_TRACK, FLT_UNCOMMANDED = "FLT-BASE-NOMOTION", "FLT-BASE-TRACK", "FLT-BASE-UNCMD"
 FLT_PUBLISHER, FLT_POWER, FLT_CFG = "FLT-ARB-PUBLISHER", "FLT-PWR-CRITICAL", "FLT-CFG"
-CODE_RE = re.compile(r"FLT-[A-Z0-9]+(-[A-Z0-9]+)*\Z")
-PHYSICAL_INTERVENTION = "software cannot remove motor power: physical intervention by the operator is required"
-TEXT = {
-    FLT_STOP: "software stop requested",
-    FLT_SUP_LOSS: "supervision lost while motion was authorized",
-    FLT_SUP_RESTART: "the supervisor started while motion was authorized or a mission was executing",
-    FLT_ROLE_MOTOR: "Motor Nano role not verified", FLT_ROLE_SENSOR: "Sensor Nano role not verified",
-    FLT_COMM: "communication with the motor driver or the Motor Nano failed",
-    FLT_RESTART: "the motor driver was restarted or the Motor Nano was reset",
-    FLT_NO_MOTION: "motion commanded and acknowledged, none measured; motor power is not sensed, so absent motor power, a stall, "
-                   "a broken encoder path and a dead band cannot be told apart",
-    FLT_TRACK: "measured wheel motion exceeds the target by more than the tracking bound, or opposes it",
-    FLT_UNCOMMANDED: "measured wheel motion while none is authorized or commanded, or motion that did not cease after a stop; an earlier target "
-                     f"that still runs, coasting and an outside force look alike; {PHYSICAL_INTERVENTION}",
-    FLT_PUBLISHER: "the authorized-command path does not have exactly its one publisher",
-    FLT_POWER: "battery state critical", FLT_CFG: "configuration, interface version or latch record cannot be relied on"}
+FLT_FOREIGN = "FLT-NAV-FOREIGN"
+CND_POWER, CND_EXPIRED = "CND-PWR-INVALID", "CND-CFG-EXPIRED"
+TEXT = {code: faults.CODES[code].text for code in faults.LATCHING}
 # BaseStatus and other message constants this module depends on; test_supervisor_core.py compares them.
 B_CLOSED, B_BOOT, B_VERIFYING, B_INHIBITED, B_ACTIVE, B_COMM, B_RESET, B_ROLE = range(8)
 ROLE_VERIFIED, ROLE_FAILED = 2, 3
@@ -75,8 +62,15 @@ LINK_STREAMING = 3
 POWER_VALID, BASIS_ACCEPTED, POLICY_NORMAL, POLICY_WARNING, POLICY_CRITICAL, POLICY_SHUTDOWN = 1, 1, 1, 2, 3, 4
 NODE_READY, NODE_DEGRADED = 1, 2
 PRESENCE_UNKNOWN = 0
+# A condition that failed without a code of its own: C3 and C8 without a driver status fail for the reason of C4.
+WITHOUT_CODE = {"C3": FLT_COMM, "C6": "CND-CFG-MISSING", "C7": "CND-CFG-MISSING", "C8": FLT_COMM, "C9": "CND-MISSION"}
 CESS_NONE, CESS_PENDING, CESS_CONFIRMED, CESS_CONTINUES, CESS_UNAVAILABLE = range(5)            # StopEvidence CESSATION_*
-CANCEL_UNKNOWN, CANCEL_NOT_APPLICABLE = 0, 1
+CANCEL_UNKNOWN, CANCEL_NOT_APPLICABLE, CANCEL_CONFIRMED, CANCEL_REQUESTED, CANCEL_REFUSED, CANCEL_NOT_CONFIRMED = range(6)   # StopEvidence NAVIGATION_CANCEL_*
+ANSWERS = {1: CANCEL_CONFIRMED, 2: CANCEL_REFUSED}                                              # MissionStatusV2 CANCEL_*
+FOREIGN_NONE, FOREIGN_ACTIVE = 1, 2                                                             # MissionStatusV2 FOREIGN_GOAL_*
+STORE_READY = 1
+STORE_AGE = HOST_AGE = 5.0                                   # [s] IF-ROS-40, -41 (SW §11.5); reporting only, no authority depends on them
+THERMAL, ACOUSTIC, PI_LINK = "thermal_camera", "acoustic_monitor", "CND-PI-LINK"
 
 
 @dataclass(frozen=True)
@@ -97,8 +91,13 @@ class Stop:
     """Separate evidence about the latest loss of authority (StopEvidence)."""
     revoked: float | None = None                             # [monotonic s]
     cause: str = ""
+    codes: list[str] = field(default_factory=list)           # every cause, in the order recognized
+    cls: int = 0                                             # StopEvidence CLASS_*
+    outcome: int = faults.OUTCOME_NONE
+    mission: str = ""                                        # the mission that was authorized
     zero: int = 0
     cancellation: int = CANCEL_UNKNOWN
+    request: int = 0                                         # of the navigation cancellation, asked of the mission manager
     cessation: int = CESS_NONE
     delay: float = math.nan
 
@@ -136,6 +135,11 @@ class Supervisor:
         a, s = cfg.timing, cfg.space
         self.base, self.sensor = Watch(a["base_status_age"]), Watch(a["sensor_status_age"], retained=True)
         self.power, self.missions = Watch(a["power_status_age"], retained=True), Watch(a["mission_status_age"], retained=True)
+        self.stores, self.hosts = Watch(STORE_AGE, retained=True), {}
+        self._power_at, self._power_id = -math.inf, None     # date and identity of the measurement in `power`
+        self._foreign_free = -math.inf                       # latest statement that no foreign goal is active
+        self._cancellations = 0
+        self.shutdown_id, self.shutdown_reason = 0, ""       # orderly shutdown of the hosts; the end of this process is none
         self.scan, self.dog, self.ekf = Watch(a["scan_age"]), Watch(a["dog_state_age"]), Watch(a["estimator_age"])
         self.pose, self.transform = Watch(s["pose_age"]), Watch(a["estimator_age"])
         self.location, self.costmaps = (Watch(a["node_status_age"], retained=True) for _ in (0, 1))
@@ -172,15 +176,28 @@ class Supervisor:
         return Lease(self.epoch, self.sequence, self.source, self.cfg.timing["validity"], self.envelope,
                      self.session.sid if self.session else "", self.mission, self.interruption)
 
-    def _end(self, t: float, mode: int, cause: str) -> None:
-        """Authority ends now; the caller publishes the revocation next."""
-        manual = self.source == SOURCE_MANUAL
+    def _end(self, t: float, mode: int, cause: str, codes: Sequence[str] = ()) -> None:
+        """Authority ends now; the caller publishes the revocation next. With it goes the request to the mission manager to cancel its navigation
+        goals: nothing here waits for the answer. codes: none for an end by request."""
+        manual, mission = self.source == SOURCE_MANUAL, self.mission
+        if not manual:
+            self._cancellations += 1
         self.mode, self.source, self.mission, self.envelope = mode, SOURCE_NONE, "", NO_ENVELOPE
         self.interruption += 1
         self._standby, self._granted_publisher, self._revoked_once = 0, None, True
-        self.stop = Stop(t, cause, cancellation=CANCEL_NOT_APPLICABLE if manual else CANCEL_UNKNOWN, cessation=CESS_PENDING)
+        self.stop = Stop(t, cause, cls=faults.CLASS_RELEASED, mission=mission, cancellation=CANCEL_NOT_APPLICABLE if manual else CANCEL_REQUESTED,
+                         request=0 if manual else self._cancellations, cessation=CESS_PENDING)
+        self._add_causes(codes)
         self.state.authority, self.unsaved = False, True
         self.log.append((t, f"authority ended: {cause}"))
+
+    def _add_causes(self, codes: Sequence[str]) -> None:
+        """Every cause of the latest loss of authority is kept; class A decides over class B, in whichever order they were recognized (OD-INC5-04)."""
+        s = self.stop
+        s.codes += [c for c in dict.fromkeys(codes) if c not in s.codes]
+        if s.codes:
+            s.cls = min(faults.CODES[c].cls if c in faults.CODES else faults.CLASS_A for c in s.codes)
+            s.outcome = faults.EFFECTS[s.cls].outcome if s.mission else faults.OUTCOME_NONE
 
     def latch(self, t: float, code: str, detail: str) -> None:
         new = code not in self.state.latches
@@ -189,7 +206,7 @@ class Supervisor:
             self.unsaved = True
             self.log.append((t, f"latched {code}: {detail}"))
         if self.authorized:
-            self._end(t, FAULT_LATCHED, f"{code}: {detail}")
+            self._end(t, FAULT_LATCHED, f"{code}: {detail}", (code,))
         elif self.mode != SHUTTING_DOWN:
             self.mode = FAULT_LATCHED
 
@@ -258,14 +275,40 @@ class Supervisor:
         return f"measured {[round(float(x), 1) for x in m.measured_cpf]} counts/frame (left, right), {events} event(s); {sent}{said}"
 
     def on_sensor_status(self, m: Any, t: float, held: float = 0.0) -> None:
-        self.sensor.offer(m, stamp_ns(m.header), t, held=held)
+        self.sensor.offer(m, m.status_sequence, t, instance=m.instance_id, held=held)      # not its stamp: a clock may be set
         if m.role_verification.value == ROLE_FAILED:
             self.latch(t, FLT_ROLE_SENSOR, m.role_verification.reason or "; ".join(m.reasons))
 
     def on_power(self, m: Any, t: float, held: float = 0.0) -> None:
-        self.power.offer(m, stamp_ns(m.header), t, held=held)
+        """IF-ROS-16. The status has its own identity, so that a status about the same measurement is seen; the measurement has its own, so
+        that such a status does not renew it (OD-INC5-01)."""
         if self._power_critical(m):
-            self.latch(t, FLT_POWER, f"policy state {m.policy_state}, filtered voltage {m.filtered_voltage:.2f} V")
+            self.latch(t, FLT_POWER, f"policy state {m.policy_state}, filtered voltage {m.filtered_voltage:.2f} V, uncertainty {m.voltage_uncertainty:.2f} V, "
+                                     f"validity {m.validity}, measurement {m.measurement_instance}/{m.measurement_generation}/{m.measurement_sequence}")
+        known = self.power.value
+        if known is not None and m.instance_id != known.instance_id:
+            self.power.value, self._power_at, self._power_id = None, -math.inf, None      # nothing said by the previous process counts now
+            why = "the battery monitor was restarted"
+        else:
+            why = ""
+        if self.power.offer(m, m.status_sequence, t, instance=m.instance_id, held=held):
+            self._date_measurement(m, t, held)
+            if known is not None and not why and m.validity_losses != known.validity_losses:
+                why = "the battery measurement was lost and has returned"
+        if self.authorized and (why or not self._c5(t, False).met):
+            self._judge(t, Condition("C5", NOT_SATISFIED, reason=why, code=CND_POWER) if why else None)
+        if m.policy_state == POLICY_SHUTDOWN:
+            self._request_shutdown(t, "battery policy: shutdown requested")
+
+    def _date_measurement(self, m: Any, t: float, held: float) -> None:
+        """The age the monitor states grows with the wait here; the age of the measurement's own stamp includes it. The older one counts, and
+        a later status about the same measurement can only make it older. A stamp in the future gives no date."""
+        latency = self.wall() - stamp_ns(m.header) * 1e-9
+        ident = (m.measurement_instance, m.measurement_generation, m.measurement_sequence)
+        dated = m.measurement_known and latency >= -FUTURE and m.measurement_age >= 0.0      # false for a NaN
+        at = t - max(latency, m.measurement_age + held) if dated else -math.inf
+        self._power_at = min(self._power_at, at) if ident == self._power_id else at
+        self._power_id = ident
 
     @staticmethod
     def _power_critical(m: Any) -> bool:
@@ -274,7 +317,47 @@ class Supervisor:
     def on_mission_status(self, m: Any, t: float, held: float = 0.0) -> None:
         if m.mission_active and not self._session_seen:       # no session: it cannot have been accepted since this start
             self.latch(t, FLT_SUP_RESTART, f"mission {m.mission_id!r} was executing when this supervisor started")
-        self.missions.offer(m, stamp_ns(m.header), t, held=held)
+        usable = self.missions.offer(m, stamp_ns(m.header), t, held=held)
+        if m.foreign_goal == FOREIGN_ACTIVE:
+            self.latch(t, FLT_FOREIGN, f"goal {m.foreign_goal_id or '(no identifier)'} is active and was not sent by the mission manager")
+            self._foreign_free = -math.inf
+        elif usable:
+            self._foreign_free = t if m.foreign_goal == FOREIGN_NONE else -math.inf
+        s = self.stop
+        if s.request and s.cancellation in (CANCEL_REQUESTED, CANCEL_NOT_CONFIRMED) and (m.supervisor_epoch, m.cancellation_request) == (self.epoch, s.request) \
+                and m.cancellation_result in ANSWERS:
+            s.cancellation = ANSWERS[m.cancellation_result]
+            self.log.append((t, f"navigation cancellation {s.request} {'confirmed' if s.cancellation == CANCEL_CONFIRMED else 'refused'} "
+                                f"{t - s.revoked:.3f} s after the revocation"))
+
+    def on_store_status(self, m: Any, t: float, held: float = 0.0) -> None:
+        self.stores.offer(m, stamp_ns(m.header), t, held=held)
+
+    def on_host_status(self, m: Any, t: float, held: float = 0.0) -> None:
+        self.hosts.setdefault(m.host, Watch(HOST_AGE)).offer(m, stamp_ns(m.header), t, held=held)
+
+    def degraded(self, t: float) -> list[str]:
+        """Class C: reported, without any effect on authority. A function whose status is not received is not known to be available."""
+        out = []
+        for name, code in ((THERMAL, "DEG-THERMAL"), (ACOUSTIC, "DEG-ACOUSTIC")):
+            seen = [m for (_, n), w in self.nodes.items() if n == name and (m := w.current(t)) is not None]
+            bad = f"no current status of {name}" if not seen else next(("; ".join(m.reasons) or f"node state {m.state}" for m in seen if m.state != NODE_READY), "")
+            out += [f"{code}: {bad}"] if bad else []
+        store = self.stores.current(t)
+        if store is None or store.store_state != STORE_READY:
+            out.append("DEG-STORE: " + ("no current store status" if store is None else "; ".join(store.reasons) or f"store state {store.store_state}"))
+        hosts = [m for w in self.hosts.values() if (m := w.current(t)) is not None and m.reference_host != m.host]
+        bound = self.cfg.timing["clock_offset"]
+        late = [m for m in hosts if not m.clock_offset_valid or not abs(m.clock_offset) <= bound]
+        if not hosts or late:
+            out.append("DEG-TIME: " + ("no current clock offset" if not hosts else
+                                       "; ".join(f"{m.host}: offset {m.clock_offset:.3f} s (bound {bound:g} s)" if m.clock_offset_valid else f"{m.host}: offset not valid"
+                                                 for m in late)))
+        s = self.sensor.current(t)
+        imu = [x for x in s.streams if x.record_type == "I"] if s is not None else []
+        if not imu or not imu[0].fresh or (s.self_check_valid and not s.bno_ok):
+            out.append("DEG-IMU: " + ("no current Sensor Nano status" if s is None else "the IMU self-check failed" if imu and imu[0].fresh else "no fresh IMU record"))
+        return out
 
     def on_runtime_identity(self, m: Any, t: float, held: float = 0.0) -> None:
         self.compat.on_identity(m)
@@ -414,17 +497,18 @@ class Supervisor:
         return self._row("C4", "", age)
 
     def _c5(self, t: float, new_mission: bool) -> Condition:
-        code = "CND-PWR-INVALID"
+        code = CND_POWER
         if self.cfg.power_calibration:
             return self._row("C5", f"no accepted power calibration in effect: {', '.join(self.cfg.power_calibration)}", code=code)
         if (late := self._late("C5", self.power, "power status", t, code)):
             return late
-        m, age, limit = self.power.value, self.power.age(t), self.cfg.timing["power_measurement_age"]
+        m, age, limit = self.power.value, t - self._power_at, self.cfg.timing["power_measurement_age"]
         bad = [w for w, x in (
             (f"validity state {m.validity}", m.validity != POWER_VALID),
             ("calibration basis is not an accepted calibration", m.calibration_basis != BASIS_ACCEPTED or not m.calibrated),
             ("battery policy not established", not m.policy_established),
-            (f"measurement {m.measurement_age:.2f} s old (limit {limit:g} s)", not 0.0 <= m.measurement_age <= limit),
+            ("battery history since the last service boundary not known", not m.history_established),
+            ("no usable measurement time" if math.isinf(age) else f"measurement {age:.2f} s old (limit {limit:g} s)", not age <= limit + 1e-9),
             ("no filtered voltage", not math.isfinite(m.filtered_voltage)),
             (f"policy state {m.policy_state}", m.policy_state not in (POLICY_NORMAL, POLICY_WARNING) or m.critical_latched),
             ("battery warning: no new mission", new_mission and (m.policy_state == POLICY_WARNING or m.warning_latched))) if x]
@@ -435,7 +519,7 @@ class Supervisor:
 
     def _c7(self, nav: bool) -> Condition:
         if self._expired:
-            return self._row("C7", "a motion-relevant temporary override has expired: restart with a new resolution", code="CND-CFG-EXPIRED")
+            return self._row("C7", "a motion-relevant temporary override has expired: restart with a new resolution", code=CND_EXPIRED)
         if (conflicts := self.compat.conflicts()):
             return self._row("C7", "; ".join(conflicts), code=FLT_CFG)
         return self._row("C7", "; ".join(self.compat.missing(nav)), unknown=True)
@@ -556,14 +640,38 @@ class Supervisor:
             self.mode = MONITORING
             self.log.append((t, "start-up complete, motion inhibited"))
         if self.authorized:
-            failed = [c for c in self.conditions(self.source, t) if not c.met and c.cid not in ("C2", "C13")]
-            faults = [c for c in failed if c.code.startswith("FLT-")]
-            for c in faults:
-                self.latch(t, c.code, f"{c.cid}: {c.reason}")
-            if failed and self.authorized:
-                self._end(t, MONITORING, "; ".join(f"{c.code or c.cid}: {c.reason}" for c in failed))
+            self._judge(t)
+        else:
+            self._late_role_loss(t)
         self._select(t)
         self._confirmation(t)
+
+    def _judge(self, t: float, seen: Condition | None = None) -> None:
+        """All conditions of the authority in force, at once; seen: a loss that has already passed. Class A latches, class B withdraws; every
+        cause is kept."""
+        failed = [c for c in self.conditions(self.source, t) if not c.met and c.cid not in ("C2", "C13")]
+        if seen is not None:                                 # said first: what is found of it now is only the state it left behind
+            failed = [seen] + [c for c in failed if c.cid != seen.cid]
+        codes = [(c, c.code or WITHOUT_CODE[c.cid]) for c in failed]
+        latching = [(c, code) for c, code in codes if faults.CODES[code].cls == faults.CLASS_A]
+        if not failed:
+            return
+        for c, code in latching:
+            self.latch(t, code, f"{c.cid}: {c.reason}")
+        if self.authorized:
+            self._end(t, MONITORING, "; ".join(f"{c.code or c.cid}: {c.reason}" for c in failed))
+        self._add_causes([code for _, code in codes])
+
+    def _late_role_loss(self, t: float) -> None:
+        """The battery measurement ages faster than the statement that the Sensor Nano is there. When authority ended for the battery alone and the
+        device turns out to be lost as well, within the time its status may still have looked current, that loss happened under authority: it is
+        class A (OD-INC5-04). A battery gap with a healthy device stays class B."""
+        s = self.stop
+        if s.revoked is None or s.cls != faults.CLASS_B or CND_POWER not in s.codes or t - s.revoked > self.cfg.timing["sensor_status_age"] + 2 * self.cfg.timing["renewal"]:
+            return
+        if (c := self._c3(t)).code == FLT_ROLE_SENSOR:
+            self.latch(t, FLT_ROLE_SENSOR, f"C3: {c.reason}; found {t - s.revoked:.2f} s after authority ended for the battery state")
+            self._add_causes((FLT_ROLE_SENSOR,))
 
     # -------------------------------------------------------------------- stop confirmation
     def _measured(self, m: Any) -> bool | None:
@@ -585,6 +693,9 @@ class Supervisor:
 
     def _confirmation(self, t: float) -> None:
         s = self.stop
+        if s.cancellation == CANCEL_REQUESTED and t - s.revoked >= self.cfg.timing["stop_confirmation"]:
+            s.cancellation = CANCEL_NOT_CONFIRMED
+            self.log.append((t, f"navigation cancellation {s.request} not confirmed: no answer of the mission manager"))
         if s.revoked is None or self.authorized or s.cessation not in (CESS_PENDING, CESS_UNAVAILABLE):
             return
         # A wheel reported to turn counts also when the time of the measurement is doubtful. Motion must be measured now:
@@ -700,14 +811,14 @@ class Supervisor:
             return False, ["no motion is authorized"]
         if source != self.source or self.session is None or sid != self.session.sid or mission != self.mission:
             return False, ["not the authorization in force"]
-        self._end(t, MONITORING, f"released: {reason or 'no reason given'}")
+        self._end(t, MONITORING, f"released: {reason or 'no reason given'}")     # the outcome is the mission manager's: it asked for the end
         return True, []
 
     def request_stop(self, caller: str, reason: str, code: str, t: float) -> None:
         """Always accepted, from any node."""
         self.supervise(t)
         detail = f"{caller or 'unnamed caller'}: {reason or 'no reason given'}"
-        if code and not CODE_RE.match(code):
+        if code and code not in faults.LATCHING:
             detail, code = f"{detail} (unknown code {code[:40]!r})", FLT_STOP
         self.latch(t, code or FLT_STOP, detail)
 
@@ -730,14 +841,24 @@ class Supervisor:
         if code == FLT_SUP_RESTART:
             if m is None or m.driver_state == B_ACTIVE:
                 return "the motor driver is not known to be inhibited"
+            if self.missions.value is None:                  # nothing reported since this start: C9 allows no mission, and manual motion needs none
+                return ""
             mission = self.missions.current(t)
-            return "a mission is still executing" if mission is not None and mission.mission_active else ""
+            return "the mission status is not current" if mission is None else "a mission is still executing" if mission.mission_active else ""
         if code == FLT_POWER:
             p = self.power.current(t)
-            return "no current power status" if p is None else "the battery state is still critical" if self._power_critical(p) else ""
+            return "the battery state is still critical" if p is not None and self._power_critical(p) else self._c5(t, False).reason
+        if code == FLT_FOREIGN:
+            since = self.state.latches[code].time_ns if code in self.state.latches else 0
+            m = self.missions.current(t)
+            shown = m is not None and m.foreign_goal == FOREIGN_NONE and self._foreign_free > -math.inf and stamp_ns(m.header) > since
+            return "" if shown else "no later mission status states that no foreign goal is active"
         if code == FLT_CFG:
-            return "; ".join(self.compat.conflicts())
-        return ""
+            expired = ["a motion-relevant temporary override has expired: restart with a new resolution"] if self._expired else []
+            return "; ".join(self.compat.conflicts() + expired + ([self.store_problem] if self.store_problem else []))
+        if code in (FLT_STOP, FLT_SUP_LOSS):                 # events: over; `clear` itself asks for the session and its heartbeat
+            return ""
+        return "no recovery is defined for this code"
 
     def clear(self, caller: str, sid: str, codes: Sequence[str], t: float) -> tuple[list[str], list[tuple[str, str]], list[str]]:
         """(cleared, refused with reason, general reasons)."""
@@ -783,7 +904,31 @@ class Supervisor:
         self._select(t)
         return []
 
+    def request_shutdown(self, caller: str, sid: str, evidence: str, reason: str, t: float) -> tuple[bool, list[str]]:
+        """The operator's request for an orderly software shutdown (SW §15.8). It is accepted in every mode; a repeated one changes nothing."""
+        self.supervise(t)
+        why = [] if caller == GATEWAY else [f"only {GATEWAY} requests a shutdown"]
+        if (p := self._session_problem(sid, t)):
+            why.append(p)
+        if not evidence:
+            why.append("no operator action is stated")
+        if not why:
+            self._request_shutdown(t, f"operator: {reason or 'no reason given'}")
+        return not why, why
+
+    def _request_shutdown(self, t: float, reason: str) -> None:
+        """Inhibits first, for good; the coordinator does the rest when it sees the number (IF-ROS-17)."""
+        if self.shutdown_id:
+            return
+        if self.authorized:
+            self._end(t, SHUTTING_DOWN, f"shutdown: {reason}")
+            self.stop.outcome = faults.OUTCOME_CANCELED if self.stop.mission else faults.OUTCOME_NONE
+        self.mode, self.shutdown_id, self.shutdown_reason = SHUTTING_DOWN, 1, reason
+        self.log.append((t, f"shutdown requested: {reason}"))
+
     def shutdown(self, t: float) -> None:
+        """This process ends."""
         if self.authorized:
             self._end(t, MONITORING, "supervisor shutdown")
+            self.stop.outcome = faults.OUTCOME_SYSTEM if self.stop.mission else faults.OUTCOME_NONE
         self.mode = SHUTTING_DOWN

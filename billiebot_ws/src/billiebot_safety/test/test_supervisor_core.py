@@ -150,7 +150,9 @@ def test_unknown_evidence_counts_as_failed(w):
 
 
 # ------------------------------------------------------------------ late inputs (SVO-SAF-015)
-LATE = [("heartbeat", 2.0, core.FLT_SUP_LOSS), ("base", 0.5, core.FLT_COMM), ("sensor", 3.0, core.FLT_ROLE_SENSOR), ("power", 2.0, None),
+LATE = [("heartbeat", 2.0, core.FLT_SUP_LOSS), ("base", 0.5, core.FLT_COMM), ("sensor", 3.0, core.FLT_ROLE_SENSOR),
+        ("power", 0.9, None),          # the measurement (1.0 s, 0.1 s old at receipt), before the status (2.0 s): OD-INC5-01
+       
         ("graph", 1.0, core.FLT_PUBLISHER), ("mission", 3.0, None), ("scan", 0.48, None), ("dog", 1.0, None), ("ekf", 0.19, None),
         ("transform", 0.18, None), ("peer", 3.0, None), ("pose", 1.95, None), ("location", 3.0, None), ("costmaps", 2.5, None)]
 
@@ -320,8 +322,13 @@ def test_power_conditions_withdraw_without_a_latch(w, over, source):
 
 
 def test_power_measurement_age_at_the_limit_is_valid(w):
+    """It ages from there on: at the limit when the status arrives, valid at that instant only (OD-INC5-01)."""
+    w.ready()
     w.over["power"]["measurement_age"] = 1.0
-    w.moving(MAN)
+    w.power()
+    assert "C5" not in w.failed(MAN)
+    w.t += 0.001
+    assert "C5" in w.failed(MAN)
 
 
 @pytest.mark.parametrize("over", [dict(policy_state=2), dict(warning_latched=True)])

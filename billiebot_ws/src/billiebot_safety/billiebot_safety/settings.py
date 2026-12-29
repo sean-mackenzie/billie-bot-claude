@@ -22,7 +22,8 @@ TIMING = {"command_freshness": "safety.command_freshness_limit", "renewal": "saf
               "base_status", "sensor_status", "power_status", "power_measurement", "mission_status", "node_status", "scan",
               "dog_state", "estimator", "pi_link")},
           "publisher_period": "safety.publisher_check_period", "stop_confirmation": "safety.stop_confirmation_time",
-          "still_cpf": "safety.no_motion.measured", "uncommanded_cpf": "safety.uncommanded.measured"}
+          "still_cpf": "safety.no_motion.measured", "uncommanded_cpf": "safety.uncommanded.measured",
+          "clock_offset": "timing.clock_offset_bound"}
 SPACE = {"near_dog_radius": "envelope.near_dog.radius", "hold_enter": "proximity_hold.enter_distance",
          "hold_release": "proximity_hold.release_distance", "hold_release_time": "proximity_hold.release_time",
          "pose_age": "localization.max_pose_age", "sigma_xy": "localization.max_sigma_xy", "sigma_yaw": "localization.max_sigma_yaw"}

@@ -996,7 +996,7 @@ claims:
       The mission manager of V2 does not exist yet (INC-12); its separation is inspected with it.
     tests:
       - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
-         cases: [test_two_executables_and_neither_loads_the_other,
+         cases: [test_the_executables_do_not_load_each_other,
                  test_no_dependency_on_mission_navigation_or_legacy_packages,
                  test_decision_modules_use_no_ros]}
 
