@@ -99,7 +99,7 @@ sees a lost reply, and the authorized target of that cycle reaches the restarted
 - What was commanded before the reset is no longer compared with what is measured after it, so wheels that the reset or the zero stopped are not
   reported as `FLT-BASE-NOMOTION`. A fault that is active stays active. Wheels that turn after the zero are `FLT-BASE-UNCMD`; if the zero
   could not be written, or its execution is not proven, only from the time at which a target from before must have ended by the auto-stop (0.53 s
-  after the recognition). Motion that leaves less than 0.3 s of evidence after that is not reported.
+  after the first recognition; a further reset does not move it). Motion that leaves less than 0.3 s of evidence after that is not reported.
 - The status that reports the reset follows the attempt: at most one write and one reply deadline (40 ms) later, usually 1 to 3 ms. A cycle of the
   supervisor in between sees the status of the missed poll and also latches `FLT-BASE-COMM` ("no valid wheel measurement").
 

@@ -621,6 +621,23 @@ def test_no_target_of_before_the_reset_comes_back_with_the_completion(k, speed):
     assert bool(reports[-1].events[core.FLT_UNCOMMANDED]) == (speed != (0, 0))
 
 
+def test_a_further_reset_does_not_put_off_the_time_at_which_every_target_has_ended():
+    """The zero was refused, so only that time ends the doubt. No target was sent after the first recognition: a second reset can end one
+    earlier and never later. Each reset still breaks the evidence."""
+    def detected(again):
+        rig = retained()
+        reveal(rig, (is_zero, ("short", 0)))
+        t = rig.clock.t
+        reports = imposed(rig, 45, 45, 14)                                   # 0.47 s; the time limit is 0.533 s
+        if again:
+            rig.port.restart()
+        reports += imposed(rig, 45, 45, 30)
+        assert reports[-1].resets_detected == 1 + again and rig.port.sent()[-44:] == [b"e"] * 44 and not shut_down(rig)
+        return next(r.t for r in reports if r.events[core.FLT_UNCOMMANDED]) - t
+    once, twice = detected(False), detected(True)
+    assert 0.533 + 0.3 - 0.01 <= once <= 0.533 + 0.4 and twice <= once + 0.034
+
+
 def test_a_zero_that_never_arrived_shows_in_the_measured_motion():
     """The host accepted all of it, the controller received nothing. Written is not executed: the wheels say so."""
     rig = retained()

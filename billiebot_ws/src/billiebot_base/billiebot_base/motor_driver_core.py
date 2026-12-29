@@ -86,6 +86,7 @@ then, before anything else is sent, attempts one `m 0 0` (`_stop_after_reset`):
 What was in force before is not compared with what is measured afterwards (`_forget_motion`): targets, running times and the mean
 tracking error end there, a fault that is active stays. If the attempt fails or its execution is not proven, what the controller runs is
 unknown until a target sent before the recognition must have ended by the auto-stop; motion after that is again motion without a command.
+A further reset does not move that time: no target was sent after the first recognition.
 
 Motion consistency (P-SAF-04, P-MOB-18; #73). Each accepted encoder interval is compared, per wheel, with every target
 that was in force during it:
@@ -784,7 +785,8 @@ class MotorDriver:
     def _forget_motion(self) -> None:
         """At a reset: whether a target of before it runs in the restarted controller is not known, unless the last one was zero."""
         zero = self._in_force is not None and self._in_force[0] == (0, 0)
-        self._outlived = self.clock() + (0.0 if zero else self.cfg.auto_stop + self.cfg.tf)
+        end = self.clock() + (0.0 if zero else self.cfg.auto_stop + self.cfg.tf)
+        self._outlived = min(self._outlived, end)                    # no target follows the first recognition: a further reset adds no time
         self._in_force, self._span = None, [None]
         self._errors.clear()
         for w in (w for wheels in self._faults.values() for w in wheels):
