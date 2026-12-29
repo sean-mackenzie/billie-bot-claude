@@ -464,7 +464,7 @@ claims:
       RevB's PID reference (OD-INC4B-01), which grants nothing: authority that ends during it lets no target follow.
       That includes a start by a command that arrives after the driver has computed a zero in the same cycle. A target that
       reached a controller restarted by an asynchronous reset is ended by one m 0 0 in the cycle that recognizes the reset; no
-      other motor command follows, whatever becomes of that zero (OD-INC4B4-01).
+      other motor command follows, whatever becomes of that zero (OD-INC4B4-01). Nor does one follow the zero of a communication fault.
     outstanding: >-
       By OD-INC3B-01 (approved, https://github.com/sean-mackenzie/billie-bot-claude/pull/120#issuecomment-8081700131)
       the driver makes neither the zero attempt nor the encoder polls of SW §13.4 FAULT_COMM after such a write; the text of
@@ -487,7 +487,12 @@ claims:
          cases: ["test_a_target_in_the_restarted_controller_under_a_running_mission[acknowledged]", "test_a_target_in_the_restarted_controller_under_a_running_mission[reply-lost]",
                  "test_a_target_in_the_restarted_controller_under_a_running_mission[refused]", "test_a_target_in_the_restarted_controller_under_a_running_mission[pushed]",
                  "test_motion_after_the_one_zero_of_a_reset[part-pushed]",
-                 "test_motion_after_the_one_zero_of_a_reset[part]", "test_motion_after_the_one_zero_of_a_reset[whole-pushed]"]}
+                 "test_motion_after_the_one_zero_of_a_reset[part]", "test_motion_after_the_one_zero_of_a_reset[whole-pushed]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-refused-late]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-part-late]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-whole-late]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-refused-early]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-part-early]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-refused-retained]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-part-coast]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[reset-refused-early]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[reset-refused-coast]"]}
       - {tier: E1, module: billiebot_base.test.test_reset_stop, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_tests.test.test_reset_stop_with_firmware_model, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_tests.test.test_inc4b5_review, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
@@ -600,15 +605,17 @@ claims:
       0.3 s; both latched by the supervisor. Three trials each. Onset, first interval, complete evidence, the
       driver's detection, zero, latch and its publication are separate values (OD-INC4-05); each is compared with the
       literal limit from the onset (criterion SVO-MOB-014). The same after a reset of the controller, one trial each, for a push of 0.4 s that
-      follows the driver's one zero, whether the host wrote it in full or in part and the next CR completed it (INC4B5-F01).
+      follows the driver's one zero, whether the host wrote it in full or in part and the next CR completed it (INC4B5-F01). In both terminal
+      faults the wheels stay monitored whatever became of the zero (refused, in part, in full): a push of 0.4 s soon after the fault or after the
+      stop was confirmed, and a retained target that runs on, are detected and latched (OD-INC4B6-01 Option B, OD-INC4B6-02, INC4B6-F01), one trial each.
+      A short coast and standing wheels are not.
     outstanding: >-
       The literal criterion, 1.0 s and 0.3 s plus one cycle from the onset, is NOT MET in every trial, by the driver's own
       detection as well. The evidence begins with the first encoder interval after the onset (up to one cycle), and nine
       cycles are exactly 0.300 s, so jitter can require a tenth. No other delay was found in the driver. A
-      change of the criterion is reserved for controlled review. After a reset whose zero was refused, or not provably executed, a target from
-      before can run for 0.533 s after the recognition; motion that leaves less than 0.3 s of evidence after that is not detected
-      (E1 test_what_is_missed_while_the_controller_can_still_run_the_target). In FAULT_COMM, after a zero that was not written in full, no
-      target is known and FLT-BASE-UNCMD is not raised at all; reported to the owner, not changed here. False-alarm rate on hardware (E6, #105).
+      change of the criterion is reserved for controlled review. SW §13.9 and the comment of BaseStatus.motion_while_inhibited say "with zero
+      target"; their reconciliation with OD-INC4B6-01 is proposed in the README of billiebot_base. Without valid encoder samples nothing is detected and
+      no standstill is claimed. Whether a coast on the real floor stays below 0.3 s is not known (SC-03). False-alarm rate on hardware (E6, #105).
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_stalled_wheels_raise_the_no_motion_fault]}
@@ -621,8 +628,16 @@ claims:
                  "test_wheels_that_turn_without_a_command[after-a-stop]",
                  "test_wheels_that_turn_without_a_command[never-authorized]",
                  "test_motion_after_the_one_zero_of_a_reset[part-pushed]", "test_motion_after_the_one_zero_of_a_reset[part]",
-                 "test_motion_after_the_one_zero_of_a_reset[whole-pushed]"]}
+                 "test_motion_after_the_one_zero_of_a_reset[whole-pushed]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-refused-late]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-part-late]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-whole-late]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-refused-early]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-part-early]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-refused-retained]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-part-coast]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[reset-refused-early]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[reset-refused-coast]"]}
       - {tier: E1, module: billiebot_base.test.test_reset_stop, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_base.test.test_motion_without_authority, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_base.test.test_inc4b6_review, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_tests.test.test_motion_without_authority_with_firmware_model, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_tests.test.test_reset_stop_with_firmware_model, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_tests.test.test_inc4b5_review, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_motion_consistency, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
@@ -1170,7 +1185,8 @@ claims:
     outstanding_environments: [E6]
     statement: >-
       Wheels turned from outside while inhibited, and wheels that keep turning after a stop, latch
-      FLT-BASE-UNCMD from simulated encoder counts; the alert states that software cannot remove motor power
+      FLT-BASE-UNCMD from simulated encoder counts, also after a communication fault or a reset whose zero did not arrive and after a stop that
+      was confirmed (INC4B6-F01); the alert states that software cannot remove motor power
       and that the operator must intervene.
     outstanding: >-
       Hardware (E6, #105).
@@ -1179,7 +1195,13 @@ claims:
          cases: ["test_wheels_that_turn_without_a_command[after-a-stop]",
                  "test_wheels_that_turn_without_a_command[never-authorized]",
                  "test_a_target_in_the_restarted_controller_under_a_running_mission[pushed]",
-                 "test_motion_after_the_one_zero_of_a_reset[part-pushed]", "test_motion_after_the_one_zero_of_a_reset[whole-pushed]"]}
+                 "test_motion_after_the_one_zero_of_a_reset[part-pushed]", "test_motion_after_the_one_zero_of_a_reset[whole-pushed]",
+                 "test_a_target_in_the_restarted_controller_under_a_running_mission[refused]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-refused-late]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-part-late]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-whole-late]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-refused-early]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-part-early]", "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[comm-refused-retained]",
+                 "test_motion_after_a_terminal_fault_whatever_became_of_its_zero[reset-refused-early]"]}
+      - {tier: E1, module: billiebot_safety.test.test_motion_after_a_terminal_fault, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_fault_texts_state_their_ambiguity_and_the_needed_action,
                  test_continued_motion_latches_after_three_seconds_with_the_required_text]}

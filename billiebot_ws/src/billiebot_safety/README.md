@@ -94,6 +94,8 @@ reported motion. A missing or late status, a gap, a restart, a reset or a reject
 ones are needed. A status that arrives and says that its encoder poll failed does not: the next measurement covers that time as
 well. It counts as that only if the age it states is one its stamp can have: at most 10 ms, the sampling error, more than the age of the stamp at
 receipt. A smaller one is the transport of the message. Without current measurements the result is *unavailable*; without a confirmation after 3 s, continued motion latches.
+Independently of that, `FLT-BASE-UNCMD` latches with the first status in which the driver reports motion without authority, also after a terminal fault
+and after a stop that was confirmed (OD-INC4B6-01, OD-INC4B6-02). Its detail quotes the driver's evidence and states no target where none was sent.
 
 ## What is not claimed
 
