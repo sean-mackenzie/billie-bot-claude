@@ -786,7 +786,11 @@ def test_the_one_zero_after_a_reset(motor, run_dir, evidence, case):
         assert not s.no_motion_events and not s.tracking_events and not any(s.no_motion) and not any(s.tracking_fault)
         assert not s.command_accepted and list(s.target_cpf) == [0, 0]
     assert not rows[0].measured_valid and rows[0].command_acknowledged == (want == BaseStatus.ZERO_ACKNOWLEDGED)
-    assert bool(rows[-1].uncommanded_events) == (case == "pushed") and rows[-1].measured_valid
+    # Refused: the target runs on for half a second without any authority, which is motion like the push (OD-INC4B6-01, Option B).
+    assert rows[-1].uncommanded_events == 2 * (case in ("pushed", "refused")) and rows[-1].measured_valid
+    if case == "refused":
+        first_alert = next(x for x, what in r["driver"] if what == "detected FLT-BASE-UNCMD")
+        assert r["targets_before_poll"][0][0] + 300 < first_alert < r["auto_stop_of_a_target"] + 100 and not any(rows[-1].uncommanded_motion)
     assert not [o for tt, o in m.odom if tt > t]
 
 

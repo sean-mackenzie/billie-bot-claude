@@ -1206,6 +1206,125 @@ def test_measured_motion_that_contradicts_the_target(chain, evidence, name, faul
                   ("evidence_complete", "driver_detected", "zero_executed", "supervisor_latch", "latch_published"))
 
 
+#: case -> (terminal fault, bytes of its one zero that the host accepts, target, begin of the 0.4 s pushes [ms after the fault, about])
+TERMINAL = {
+    "comm-refused-late": ("COMM", 0, 2, [1500]), "comm-part-late": ("COMM", 4, 31, [1500]), "comm-whole-late": ("COMM", None, 31, [1500]),
+    "comm-refused-early": ("COMM", 0, 2, [250]), "comm-part-early": ("COMM", 4, 2, [250]), "comm-refused-retained": ("COMM", 0, 31, [1500]),
+    "comm-part-coast": ("COMM", 4, 31, []), "reset-refused-early": ("RESET", 0, 31, [250]), "reset-refused-coast": ("RESET", 0, 31, [])}
+
+
+@pytest.mark.parametrize("case", sorted(TERMINAL))
+def test_motion_after_a_terminal_fault_whatever_became_of_its_zero(chain, run_dir, evidence, case):
+    """OD-INC4B6-01 (Option B), OD-INC4B6-02, INC4B6-F01 through the installed supervisor and arbiter. The replies to the targets are lost and the
+    controller runs them, or it resets right after it has executed one, so that nothing drives the wheels though the driver must allow for it.
+    The host refuses the driver's one zero, accepts four bytes of it, or all. A push of 0.4 s follows, soon or when the stop has long been
+    confirmed. A target of 2 counts/frame that runs on does not move the wheels of the model, so that only the push does; one of 31 that runs on
+    is qualifying motion itself. Bytes come from the host, execution, replies and wheels from the simulator, conclusions from the installed
+    processes; the record is written before any judgement."""
+    kind, accepted, target, pushes = TERMINAL[case]
+    comm = kind == "COMM"
+    host = HostFaults(run_dir, "motor-host")
+    request = f"m {target} {target}"
+    faults = [{"fault": "no_reply", "trigger": {"at_moving_frame": 90}, "params": {"request": request}} if comm else
+              {"fault": "reset", "trigger": {"at_moving_frame": 90}, "params": {"boot_silent_ms": 5, "request": request}}]
+    since = "after_no_reply_us" if comm else "after_reset_us"
+    faults += [{"fault": "external_motion", "trigger": {since: 1000 * (x + 25)}, "clear": {"duration_us": 400_000},
+                "params": {"wheel": "both", "counts_per_s": 400}} for x in pushes]
+    c = chain(motor_faults=faults, env={"motor_nano_driver": host.env})
+    c.grant(NAVIGATION, (0.006 if target == 2 else 0.10, 0.0))
+    c.until(lambda b: any(b.target_cpf) and b.command_acknowledged, 5.0, "a running target", "/base/status", after=c.windows[-1]["start"])
+    if accepted is not None:
+        host.cut_next_zero(accepted)                                         # beyond the zero of the start
+    code, state = ("FLT-BASE-COMM", BaseStatus.STATE_FAULT_COMM) if comm else ("FLT-BASE-RESTART", BaseStatus.STATE_FAULT_RESET)
+    t, _ = c.until(lambda s: code in {f.code for f in s.latched_faults}, 8.0, code)
+    c.windows[-1]["end"] = t + LATENCY
+    time.sleep(2.8)
+    s, b, codes = c.status(), c.base(), c.latched()
+    only = only_the_reset(c, *(["FLT-BASE-UNCMD"] if pushes else [])) if not comm else codes == {code, *(["FLT-BASE-UNCMD"] if pushes else [])}
+    refused = c.up.call("clear", caller=GATEWAY, session_id=c.up.session, fault_codes=sorted(codes))
+    assert not refused.accepted and code in c.latched()                      # that of the movement can be cleared: the wheels stand again
+    assert not c.request(NAVIGATION).accepted and not c.request(MANUAL).accepted
+    trace = c.finish()
+
+    # the record, before any judgement: [ms] after the driver entered the fault
+    log = c.decisions("motor_nano_driver")
+    t0 = next(x for x, d in log if d["decision"] == f"FAULT_{kind}")
+    ms = lambda x: round((x - t0) * 1e3, 1)                                                        # noqa: E731
+    sim = [(ms(x), y["kind"], y["detail"]) for x, y in events(c.motor, "COMMAND", "REPLY", "REPLY_SUPPRESSED", "AUTO_STOP", "RESET", "FAULT_ACTIVATED",
+                                                              "FAULT_CLEARED")]
+    rows = timing.intervals(replies(c.motor))
+    r = {"case": case, "driver": [(ms(x), d["decision"]) for x, d in log if ms(x) > -200],
+         "host_writes": [(ms(x["t"]), x["write"]) for x in host.log() if "write" in x and ms(x["t"]) > -0.5],
+         "replies_kept_back": [(x, d["request"]) for x, k, d in sim if k == "REPLY_SUPPRESSED"],
+         "motor_commands": [(x, " ".join(y for y in ("m", d["argv1"], d["argv2"]) if y)) for x, k, d in sim if k == "COMMAND" and d["cmd"] == "m" and x > -200],
+         "auto_stop_of_a_target": next((x for x, k, d in sim if k == "AUTO_STOP" and d["moving_before"] and x > -100), None),
+         "resets": [x for x, k, d in sim if k == "RESET" and d["reason"] == "fault"],
+         "push": [x for x, k, d in sim if k.startswith("FAULT_") and d["fault"] == "external_motion"],
+         "intervals": [(ms(x.begin), ms(x.end), round(float(x.left), 2), round(float(x.right), 2)) for x in rows if -100 < ms(x.begin) < 2300],
+         "supervisor": [(ms(x), d["decision"][:200]) for x, d in c.decisions("supervisor") if ms(x) > -100],
+         "statuses": [(ms(stamp_s(m.header)), ms(x), m.driver_state, m.zero_command, m.measured_valid, [round(float(y), 2) for y in m.measured_cpf],
+                       int(m.uncommanded_events)) for x, m in c.up.seen["/base/status"] if 0 < ms(x) < 2300],
+         "reasons": sorted({y for x, m in c.up.seen["/base/status"] if x > t0 for y in m.reasons}),
+         "latched": {f.code: [ms(f.time.sec + f.time.nanosec * 1e-9), f.detail] for f in s.latched_faults}}
+    (run_dir / "terminal.json").write_text(json.dumps(r, indent=1))
+    evidence.set(**{f"terminal_{k}": str(r[k]) for k in ("driver", "motor_commands", "auto_stop_of_a_target", "resets", "push", "latched")})
+
+    # the stimulus
+    late = [x for x, _ in r["host_writes"]]
+    wrote = [w for _, w in r["host_writes"]]
+    first = {None: ["m 0 0\r"], 0: [""], 4: ["m 0 ", "\r"]}[accepted]
+    assert wrote[:len(first)] == first and set(wrote[len(first):]) == {"e\r"} and len(late) > 60                  # one zero at most, then polls
+    before = [w for x, w in r["motor_commands"] if x < 0]
+    assert before[-1] == request and [w for x, w in r["motor_commands"] if x > 0] == {None: ["m 0 0"], 0: [], 4: ["m 0"]}[accepted]
+    ran_on = comm and accepted == 0                                          # up to the controller's own auto-stop
+    last = [x for x, w in r["motor_commands"] if w == request][-1]
+    assert (r["auto_stop_of_a_target"] is not None) == ran_on and (not ran_on or 500 < r["auto_stop_of_a_target"] - last <= 520)
+    assert (len(r["replies_kept_back"]) >= 3 and not r["resets"]) if comm else len(r["resets"]) == 1
+    # the movement, from the simulator's counts
+    turning = lambda left, right: abs(left) >= 3 or abs(right) >= 3                                # noqa: E731
+    own = timing.sustained([x for x in rows if x.begin >= t0 and ms(x.end) < (r["push"] or [1e9])[0]], t0, turning, 0.3)
+    assert (own is not None) == (case == "comm-refused-retained"), "the retained target or the wheels running out are not what the case needs"
+    if pushes:
+        on, off = (t0 + x * 1e-3 for x in r["push"])
+        pause = [x for x in rows if t0 < x.end <= on][-1]
+        assert not turning(pause.left, pause.right), "the push is not apart from what was before"
+        inside = timing.sustained([x for x in rows if x.begin >= on and x.end <= off], on, turning, 0.3)
+        assert inside is not None, "evidence gap: no 0.3 s of adjoining intervals within the push"
+        r["within_the_push_s"] = inside["evidence_lasts"]
+
+    # the conclusions
+    found = [x for x, what in r["driver"] if what == "detected FLT-BASE-UNCMD"]
+    episodes = len(pushes) + (own is not None)
+    assert len(found) == 2 * episodes == b.uncommanded_events, (r["driver"], r["push"])              # an event of each wheel per episode
+    assert only, (sorted(codes), r["driver"])
+    assert b.driver_state == state and not b.no_motion_events and not b.tracking_events
+    after = [m for x, m in c.up.seen["/base/status"] if m.driver_state == state]
+    e = s.stop_evidence
+    want = e.ZERO_NOT_ISSUED if accepted is not None else e.ZERO_ISSUED      # its reply cannot be told from those that were lost
+    assert e.authorization_revoked and e.zero_command == want == b.zero_command
+    assert not any(m.command_accepted for m in after) and len(after) > 60
+    assert not any(m.command_sent or any(m.target_cpf) for m in after[1:])   # the first can still state what that cycle sent before the fault
+    latched = {k: t0 + x * 1e-3 for k, (x, _) in r["latched"].items()}
+    leases = [m.source.value for _, m in c.up.seen["/safety/motion_authorization"] if stamp_s(m.header) > latched[code]]
+    assert len(leases) > 20 and set(leases) == {NONE}
+    if pushes:
+        text = next(f.reason for f in s.latched_faults if f.code == "FLT-BASE-UNCMD")
+        assert "software cannot remove motor power" in text and "physical intervention" in text
+        detail = r["latched"]["FLT-BASE-UNCMD"][1]
+        assert "motion authority withdrawn" in detail and "no motor command in this cycle" in detail and "0, 0" not in detail.split("driver:")[0]
+        assert accepted == 4 and not comm or accepted is None or "target of the controller not known" in detail
+        assert t0 + found[-1] * 1e-3 < off
+        if pushes == [1500]:                                                 # by then the supervisor had confirmed this stop
+            rest = [m for _, m in c.up.seen["/safety/status"] if t0 + 0.2 < stamp_s(m.header) < on]
+            assert rest[-1].stop_evidence.measured_cessation == e.CESSATION_CONFIRMED
+        onset = t0 if own is not None else on                                # the start of the movement that nothing authorizes any more
+        trial = stages(c, trace, onset, "FLT-BASE-UNCMD", turning, 0.3, only_after=own is not None)
+        r["stages"], r["onset"] = trial, ms(onset)
+        (run_dir / "terminal.json").write_text(json.dumps(r, indent=1))
+        report_stages(c, f"after a terminal fault, {case}", "SVO-MOB-014", [trial], 0.3 + CYCLE,
+                      ("evidence_complete", "driver_detected", "supervisor_latch", "latch_published"))
+
+
 @pytest.mark.parametrize("case", ["never-authorized", "after-a-stop"])
 def test_wheels_that_turn_without_a_command(chain, evidence, case):
     """SVO-SAF-012, SVO-MOB-014: the wheels are turned from outside while inhibited, or do not stop after a release; three trials. The
@@ -1319,7 +1438,8 @@ def test_a_reset_of_the_motor_nano_under_a_running_authorization(chain, evidence
 def test_a_target_in_the_restarted_controller_under_a_running_mission(chain, run_dir, evidence, case):
     """INC4B4-F01 through the installed supervisor and arbiter. The reset destroys the reply to an `e`; the target of that cycle always reaches
     the restarted controller before the driver can know. One zero ends it (OD-INC4B4-01), or, when the host refuses that write, the
-    controller's auto-stop. The supervisor latches the reset and, unless the wheels are turned by hand, nothing else."""
+    controller's auto-stop. The supervisor latches the reset and nothing else, unless the wheels are turned by hand or go on turning under the
+    target that no zero ended: both are motion without authority (OD-INC4B6-01, Option B)."""
     host = HostFaults(run_dir, "motor-host")
     at = 90 if case == "refused" else 30
     faults = [{"fault": "reset", "trigger": {"at_moving_frame": at}, "params": {"boot_silent_ms": 5, "request": "e"}}]
@@ -1335,7 +1455,8 @@ def test_a_target_in_the_restarted_controller_under_a_running_mission(chain, run
     c.windows[-1]["end"] = t + LATENCY
     time.sleep(2.8)                                                          # the old false FLT-BASE-NOMOTION came 1.8 s after the reset
     s, b, codes = c.status(), c.base(), c.latched()
-    assert only_the_reset(c, *(["FLT-BASE-UNCMD"] if case == "pushed" else [])), c.describe()
+    assert only_the_reset(c, *(["FLT-BASE-UNCMD"] if case in ("pushed", "refused") else [])), c.describe()
+    assert b.uncommanded_events == 2 * (case in ("pushed", "refused"))
     refused = c.up.call("clear", caller=GATEWAY, session_id=c.up.session, fault_codes=sorted(codes))
     assert not refused.accepted and not c.request(NAVIGATION).accepted and not c.request(MANUAL).accepted
     e = s.stop_evidence
@@ -1353,6 +1474,8 @@ def test_a_target_in_the_restarted_controller_under_a_running_mission(chain, run
     assert [x for _, x in r["targets_before_poll"]] == [(31, 31)] and not r["targets_after_poll"], r      # the stimulus, and its end
     if case == "refused":
         assert not r["zeros_after_poll"] and 500 < r["auto_stop_of_a_target"] - r["targets_before_poll"][0][0] <= 520
+        found = next(x for x, what in r["driver"] if what == "detected FLT-BASE-UNCMD")
+        assert r["targets_before_poll"][0][0] + 300 < found < r["auto_stop_of_a_target"] + 100
     else:
         assert len(r["zeros_after_poll"]) == 1 and r["zeros_after_poll"][0] - r["poll"] < (REPLY + LATENCY) * 1e3
         assert r["zeros_after_poll"][0] - r["targets_before_poll"][0][0] < 250 and r["auto_stop_of_a_target"] is None

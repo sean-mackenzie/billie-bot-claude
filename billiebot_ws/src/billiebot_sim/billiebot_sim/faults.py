@@ -10,6 +10,7 @@ schedule replays identically:
             at_moving_frame  the n-th PID frame executed under a target (Motor Nano, 1-based)
             at_record    the n-th record formed by the firmware (Sensor Nano, 1-based)
             after_reset_us  this long after the latest reset by a `reset` fault; never without one (Motor Nano) [us]
+            after_no_reply_us  this long after the latest reply that a `no_reply` fault kept back; never without one (Motor Nano) [us]
   clear     count        after the fault has been applied this many times
             duration_us  this long after activation
             (none)       stays active
@@ -30,7 +31,7 @@ from typing import Any
 
 from .events import EventLog
 
-TRIGGERS = ("at_us", "at_command", "at_frame", "at_moving_frame", "at_record", "after_reset_us")
+TRIGGERS = ("at_us", "at_command", "at_frame", "at_moving_frame", "at_record", "after_reset_us", "after_no_reply_us")
 CLEARS = ("count", "duration_us")
 PENDING, ACTIVE, CLEARED = "PENDING", "ACTIVE", "CLEARED"
 
@@ -105,7 +106,7 @@ class FaultSchedule:
         for s in self.specs:
             if s.state == PENDING:
                 (key, n), = s.trigger.items()
-                value = t_us if key == "at_us" else counters.get(key if key == "after_reset_us" else key.replace("at_", "") + "s")
+                value = t_us if key == "at_us" else counters.get(key if key.startswith("after_") else key.replace("at_", "") + "s")
                 if value is not None and value >= n:
                     s.state, s.activated_us = ACTIVE, t_us
                     self.log.add("FAULT_ACTIVATED", fault=s.fault, trigger=s.trigger, params=s.params)

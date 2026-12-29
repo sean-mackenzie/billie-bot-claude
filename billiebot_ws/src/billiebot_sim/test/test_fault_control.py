@@ -128,6 +128,23 @@ def test_a_trigger_after_a_reset_counts_from_the_latest_reset_by_a_fault():
     assert at == [550_000, 1_750_000]                          # 750 ms had not passed when the second reset began the time again
 
 
+def test_a_trigger_after_a_lost_reply_counts_from_the_latest_one_kept_back():
+    """Only `no_reply` begins that time, each further lost reply begins it again, and replies that are sent do not."""
+    push = {"fault": "external_motion", "trigger": {"after_no_reply_us": 250_000}, "clear": {"duration_us": 100_000},
+            "params": {"wheel": "both", "counts_per_s": 400}}
+    lost = {"fault": "no_reply", "trigger": {"at_us": 1_500_000}, "params": {"request": "m 2 2"}}
+    pushes = []
+    for faults in ([push], [lost, push]):
+        d = booted_motor(faults=faults)
+        for t in range(1_000_000, 3_000_000, 100_000):
+            d.advance_to(t)
+            d.write(b"m 2 2\r" if t <= 2_000_000 else b"e\r")
+        d.advance_to(3_000_000)
+        pushes.append([e.t_us for e in d.log.of_kind("FAULT_ACTIVATED") if e.detail["fault"] == "external_motion"])
+        kept = [e.t_us for e in d.log.of_kind("REPLY_SUPPRESSED")]
+    assert len(kept) == 6 and pushes[0] == [] and len(pushes[1]) == 1 and 0 <= pushes[1][0] - kept[-1] - 250_000 <= 1000
+
+
 def test_reinitialization_recovery_clears_the_fault_once():
     d = SensorNanoDevice({"boot_silent_ms": BOOT_MS}, [{"fault": "reinit_pause", "trigger": {"at_us": 2_000_000}}])
     d.advance_to(9_000_000)

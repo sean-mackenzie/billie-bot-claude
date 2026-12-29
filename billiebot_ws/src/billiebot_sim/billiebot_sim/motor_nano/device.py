@@ -61,7 +61,7 @@ class MotorNanoDevice(SimDevice):
         "external_motion": {"wheel", "counts_per_s"},
     }
     one_shot = frozenset({"reset"})
-    fault_triggers = ("at_us", "at_command", "at_frame", "at_moving_frame", "after_reset_us")
+    fault_triggers = ("at_us", "at_command", "at_frame", "at_moving_frame", "after_reset_us", "after_no_reply_us")
     # State faults are only queried, never applied: a count could not clear them.
     fault_clears = {**dict.fromkeys(("reversed_feedback_sign", "wheel_stall", "external_motion"), ("duration_us",)), "wrong_role": ()}
 
@@ -82,6 +82,7 @@ class MotorNanoDevice(SimDevice):
         self.impostor: SensorNanoFirmware | None = None
         self._reset_due = False                                      # the request a reset waits for has been executed
         self._fault_reset_us: int | None = None                      # the latest reset by a fault
+        self._no_reply_us: int | None = None                         # the latest reply kept back by a fault
         self.power_on()
 
     # ----------------------------------------------------------------------------- outputs
@@ -106,7 +107,8 @@ class MotorNanoDevice(SimDevice):
 
     def _counters(self) -> dict[str, int]:
         n = {"commands": self.fw.commands, "frames": self.fw.frames, "moving_frames": self.fw.moving_frames}
-        return n if self._fault_reset_us is None else {**n, "after_reset_us": self.clock.now_us() - self._fault_reset_us}
+        since = {"after_reset_us": self._fault_reset_us, "after_no_reply_us": self._no_reply_us}
+        return {**n, **{k: self.clock.now_us() - t for k, t in since.items() if t is not None}}
 
     # ---------------------------------------------------------------------- device hooks
     def _fault_hooks(self) -> None:
@@ -183,6 +185,7 @@ class MotorNanoDevice(SimDevice):
             self._reset_due = self._reset_due or (waiting is not None and waiting.params.get("request") == request)
             spec = self.faults.active("no_reply")
             if spec is not None and spec.params.get("request", request) == request and self.faults.apply("no_reply"):
+                self._no_reply_us = self.clock.now_us()
                 self.log.add("REPLY_SUPPRESSED", text=line.decode("latin-1"), command=number, request=request)
                 continue
             delay = 0
