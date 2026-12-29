@@ -20,14 +20,17 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import math
 import os
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 FORMAT = "billiebot.safety_latches/2"
 FILE = "safety_latches.json"
 WITNESS, WITNESS_FORMAT = "safety_latches.revision", "billiebot.safety_latches_revision/1"
+RETRY = 1.0                                         # [s] from the end of a failed write to the next attempt
 KEYS = ("format", "revision", "epoch", "latches", "base_events", "authority")
 
 
@@ -53,6 +56,22 @@ class StoreError(RuntimeError):
 
 def _digest(body: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class Spaced:
+    """Attempts to write a record from a cycle. After one that failed the next waits RETRY: writes to a slow and failing disk, one after the other,
+    would leave the process no time to answer the operator. What must be on record before it counts (a grant, a clear) is written at once."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
+        self.clock, self._next = clock, -math.inf
+
+    def __call__(self, save: Callable[[], bool]) -> bool:
+        """False: this attempt failed. True: on record, or not due."""
+        if self.clock() < self._next:
+            return True
+        ok = save()
+        self._next = -math.inf if ok else self.clock() + RETRY
+        return ok
 
 
 class LatchStore:
@@ -160,15 +179,16 @@ class Inhibited:
         self.state.latches.setdefault(code, Latch(code, wall_ns, text, detail[:500]))
         self.unsaved = True
 
-    def save(self) -> None:
+    def save(self) -> bool:
         """After the publication of what it is about."""
         if not self.unsaved:
-            return
+            return True
         if self.store is None:
             self.problem = "latch record not written: no state directory given"
-            return
+            return False
         try:
             self.store.save(self.state)
             self.unsaved, self.problem = False, ""
         except StoreError as exc:
             self.problem = str(exc)
+        return not self.unsaved

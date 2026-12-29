@@ -172,3 +172,23 @@ def test_an_invalid_start_says_when_it_cannot_record(tmp_path, monkeypatch):
     r = Inhibited(tmp_path / "file", "FLT-CFG", "text", "no snapshot", 7)
     r.save()
     assert "not written" in r.problem and r.unsaved and "not known" in r.state.latches["FLT-CFG"].detail
+
+
+def test_a_failed_write_is_not_repeated_at_once():
+    """INC-5: writes to a slow, failing disk one after the other left the supervisor no time to answer the operator."""
+    from billiebot_safety.latches import RETRY, Spaced
+    now, tried = [0.0], []
+
+    def save(ok, takes=0.4):
+        tried.append(now[0])
+        now[0] += takes
+        return ok
+    spaced = Spaced(lambda: now[0])
+    assert not spaced(lambda: save(False))
+    for _ in range(100):                                     # 0.05 s cycles
+        now[0] += 0.05
+        spaced(lambda: save(False))
+    assert all(b - a >= 0.4 + RETRY for a, b in zip(tried, tried[1:])) and len(tried) >= 4
+    now[0] += RETRY
+    n = len(tried)
+    assert spaced(lambda: save(True)) and spaced(lambda: save(True)) and len(tried) == n + 2, "after a success nothing waits"

@@ -25,6 +25,7 @@ from billiebot_interfaces.msg import BatteryRaw, NodeStatus, PowerStatus, Sensor
 from . import battery_core as core
 from .evidence import ReceiptClock
 from .node_common import PARAMETERS, parameters, run, snapshot, status_publisher
+from .latches import Spaced
 from .power_history import HistoryStore
 
 PERIOD, TICK = 0.2, 0.05                             # [s] nominal rate of both topics; evaluation
@@ -47,7 +48,7 @@ class BatteryMonitor(Node):
                 given = self.declare_parameter(name, math.nan).value
                 if given != getattr(settings, attribute):
                     raise ConfigurationInvalid(f"parameter {name} = {given} is not the value of the verified snapshot")
-            self.store = HistoryStore(p["state_dir"])
+            self.store, self._spaced = HistoryStore(p["state_dir"]), Spaced()
             history = self.store.load()
             self._expires = override_expiry(snap["host"]) if settings.basis == core.OVERRIDE else None
             self.battery = core.Battery(settings, history, time.monotonic())
@@ -108,11 +109,14 @@ class BatteryMonitor(Node):
         self._report(s, reasons)
         h = self.battery.history
         if (h.warning, h.critical) != self._saved:
-            self.storage = self.store.save(h)
-            if not self.storage:
-                self._saved = (h.warning, h.critical)
-            else:
+            if not self._spaced(lambda: self._write(h)):
                 self.get_logger().error(self.storage, throttle_duration_sec=5.0)
+
+    def _write(self, h) -> bool:
+        self.storage = self.store.save(h)
+        if not self.storage:
+            self._saved = (h.warning, h.critical)
+        return not self.storage
 
     def _message(self, s: core.Status | None, reasons: list[str]) -> PowerStatus:
         self._sequence += 1

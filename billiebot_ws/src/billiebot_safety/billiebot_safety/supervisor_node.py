@@ -36,7 +36,7 @@ from billiebot_interfaces import msg, srv
 from . import settings
 from .compatibility import Compatibility, Identity
 from .evidence import ReceiptClock
-from .latches import Inhibited, LatchStore, StoreError
+from .latches import Inhibited, LatchStore, Spaced, StoreError
 from . import faults
 from . import supervisor_core as core
 from .node_common import PARAMETERS, envelope_message, parameters, run, snapshot, status_publisher
@@ -58,6 +58,7 @@ class SafetySupervisor(Node):
         self.core: core.Supervisor | None = None
         self.invalid = ""
         self._last = None
+        self._spaced = Spaced()
         self._epoch, self._sequence = time.time_ns(), 0
         try:
             snap = snapshot(p)
@@ -181,7 +182,7 @@ class SafetySupervisor(Node):
         for t, text in s.log:
             self.get_logger().info(json.dumps({"monotonic": round(t, 6), "written": round(now, 6), "decision": text}))
         s.log.clear()
-        if not s.save():
+        if not self._spaced(s.save):
             self.get_logger().error(s.store_problem, throttle_duration_sec=5.0)
 
     def _key(self) -> tuple:
@@ -275,8 +276,7 @@ class SafetySupervisor(Node):
         m.stop_evidence.cessation_delay = math.nan
         self.status_publisher.publish(m)
         self.node_status.update(msg.NodeStatus.STATE_FAULT, [f"{core.FLT_CFG}: {self.invalid}", *([r.problem] if r.problem else [])])
-        r.save()
-        if r.problem:
+        if not self._spaced(r.save):
             self.get_logger().error(r.problem, throttle_duration_sec=5.0)
 
     # ------------------------------------------------------------------------------ services
