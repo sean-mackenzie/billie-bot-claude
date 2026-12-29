@@ -50,6 +50,19 @@ Incompatible with 2.0.0: fields were added to five types and `/motion/cmd_manual
 | `NodeStatus.host`, `.instance_id` | associates evidence with its host and process |
 | `ConfirmAreaClear.srv` (new) | explicit, session-bound release of a proximity hold |
 
+### 4.0.0 (INC-5, OD-INC5-01)
+
+Incompatible with 3.0.0. A consumer of another version or digest is not connected by DDS or is refused by its identity check.
+
+| Definition | Why the existing fields were not enough |
+|---|---|
+| `PowerStatus` | the identity and time of the measurement are separate from those of the status: a status that goes on while its measurement is old, a validity change without a new measurement, and a restarted producer can each be recognized. Validity is explicit, with the reasons; no usable voltage unless it is valid. The policy states carry whether their history is established |
+| `BatteryRaw`, `SensorNanoStatus` | producer instance, stream generation and status sequence; a reopened port or restarted driver does not look like a continuation |
+| `QualificationStatus` | stage, mission scope, supersession, hardware match, restrictions, maps, and what stands against each mode |
+| `SafetyStatus` | whether the latch record is current and why not; degraded functions; the shutdown request |
+| `StopEvidence`, `MissionStatusV2` | cancellation requested, answered, refused or not confirmed; the identity of a goal that is not the mission's |
+| `ShutdownStatus`, `RequestShutdown.srv`, `ShutdownStep.srv` (new) | the ordered shutdown (SW §29): what was asked, what each owner confirmed, what failed. They have no IF-ROS number in the design's register |
+
 A change to any V2 definition changes the digest, and the tests fail until the version changes:
 
 1. Edit the definition(s); raise `VERSION` in `InterfaceVersion.msg` and `interface_version` in

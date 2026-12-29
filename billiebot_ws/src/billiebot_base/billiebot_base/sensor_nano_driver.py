@@ -176,7 +176,7 @@ class SensorNanoDriver(Node):
         self.status = self.create_publisher(SensorNanoStatus, "/sensor_nano/status", Q_LATCHED)
         self.stream = st.SensorStream()
         self.reader: LineReader | None = None
-        self._status_key, self._status_t = None, -math.inf
+        self._status_key, self._status_t, self._status_sequence = None, -math.inf, 0
         self.invalid, self.imu_withheld = "", ""
         try:
             snap = verified_snapshot(text["effective_dir"], text["configuration_identity"], text["snapshot_identity"],
@@ -227,7 +227,8 @@ class SensorNanoDriver(Node):
         stamp = Time(nanoseconds=monotonic_to_ros(self, m.stamp)).to_msg()
         if m.type == "B":
             out = BatteryRaw(adc_mean=r.adc_mean, device_sequence=r.seq, device_time_us=r.t_us,
-                             stamp_source=BatteryRaw.STAMP_SOURCE_HOST_RECEIPT, stamp_degraded=m.stamp_degraded, crc_valid=True)
+                             stamp_source=BatteryRaw.STAMP_SOURCE_HOST_RECEIPT, stamp_degraded=m.stamp_degraded, crc_valid=True,
+                             instance_id=self.node_status.instance_id, stream_generation=self.stream.generation)
             out.header.stamp = stamp
             self.battery.publish(out)
         elif m.type == "I":
@@ -271,12 +272,13 @@ class SensorNanoDriver(Node):
         reasons = ([s.reason] if s.reason else []) + degraded + ([self.imu_withheld] if self.imu_withheld else [])
         # The reasons hold running numbers: a change is one of the state, of what is degraded, or of a stream.
         streams = s.health(now)
-        key = (s.state, s.reason, len(degraded), s.resets, tuple(h.fresh for h in streams))
+        key = (s.state, s.reason, len(degraded), s.resets, s.generation, tuple(h.fresh for h in streams))
         self.node_status.update(state, reasons, key)
         if key == self._status_key and now - self._status_t < STATUS_PERIOD_S:
             return
         self._status_key, self._status_t = key, now
-        m = SensorNanoStatus()
+        self._status_sequence += 1
+        m = SensorNanoStatus(instance_id=self.node_status.instance_id, status_sequence=self._status_sequence, stream_generation=s.generation)
         m.header.stamp = self.get_clock().now().to_msg()
         m.link_state, m.reasons = s.state, reasons
         m.role_verification.value, m.role_verification.reason = s.role, s.role_reason

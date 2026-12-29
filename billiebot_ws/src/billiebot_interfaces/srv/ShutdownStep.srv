@@ -1,0 +1,18 @@
+# One step of the orderly shutdown (SW §15.8, §29.5), asked of the service that owns it by shutdown_coordinator:
+#   /shutdown/flush_records, /shutdown/clean_marker  record store (IF-ROS-40)
+#   /shutdown/notify_operator                        operator_gateway
+#   /shutdown/stop_pi, /shutdown/stop_jetson         host services
+# The answer states what the owner did. No answer in time is a failure of the step, never a success.
+uint8 STEP_UNKNOWN=0
+uint8 STEP_FLUSH_RECORDS=1
+uint8 STEP_WRITE_CLEAN_MARKER=2
+uint8 STEP_NOTIFY_OPERATOR=3
+uint8 STEP_STOP_PI=4
+uint8 STEP_STOP_JETSON=5
+uint8 step                            # [enum] STEP_*
+string supervisor_instance            # with shutdown_request: identifies the shutdown; a repeated request is answered, not repeated
+uint64 shutdown_request               # [seq]
+string text                           # notice to the operator, or the reason
+---
+bool completed
+string[] reasons

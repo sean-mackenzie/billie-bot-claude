@@ -2,6 +2,10 @@
 # Producer: sensor_nano_driver. header.stamp = publication time.
 std_msgs/Header header
 
+string instance_id                    # process instance; a new one at every start
+uint64 status_sequence                # [seq] from 1; increases with every message of the instance
+uint32 stream_generation              # [seq] as in BatteryRaw
+
 uint8 LINK_CLOSED=0
 uint8 LINK_SETTLING=1
 uint8 LINK_VERIFYING=2

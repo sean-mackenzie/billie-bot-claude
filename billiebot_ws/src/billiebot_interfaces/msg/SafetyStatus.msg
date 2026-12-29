@@ -25,3 +25,8 @@ string session_id                     # active supervision session; empty when n
 string mission_id                     # mission the active authorization is granted for; empty otherwise
 string instance_id                    # supervisor process instance
 StopEvidence stop_evidence            # latest loss of authority
+string[] degraded_functions           # DEG-*: reason; class C, without effect on motion authority
+bool latch_record_current             # the local latch record holds what this message states; false: storage_problem says why
+string storage_problem
+uint64 shutdown_request               # [seq] 0: none; ending the supervisor process is not a request to shut the hosts down
+string shutdown_reason

@@ -1,0 +1,11 @@
+# /safety/request_shutdown: operator request for an orderly software shutdown (V2-PWR-011; SW §15.8, §29.5).
+# Accepted only from the gateway with the active session identifier. It ends motion authority at once.
+# Shutting the software down removes no motor power and no battery power.
+string caller
+string session_id
+string operator_action_evidence
+string reason
+---
+bool accepted
+uint64 shutdown_request               # [seq] SafetyStatus.shutdown_request; 0 when refused
+string[] reasons
