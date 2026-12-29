@@ -1,10 +1,13 @@
 """E1: process and package separation (SVO-SAF-001; SW §9.3, §10.3), inspected in the source and the installation metadata."""
 
 import ast
+import math
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 PKG = Path(__file__).resolve().parents[1]
 CODE = PKG / "billiebot_safety"
@@ -52,6 +55,31 @@ def test_each_safety_topic_has_one_publishing_file():
             found.setdefault(kind, []).append(f.name)
     assert found == {"MotionCommand": ["arbiter_node.py"], "MotionAuthorization": ["supervisor_node.py"], "SafetyStatus": ["supervisor_node.py"],
                      "PowerStatus": ["battery_node.py"], "BatteryState": ["battery_node.py"], "ShutdownStatus": ["shutdown_node.py"]}
+
+
+def test_the_battery_state_has_one_publisher_in_the_workspace():
+    """V2-PWR-002 by inspection: no other package publishes /battery_state, under that name or as another BatteryState on it."""
+    found = {f.name for f in PKG.parent.rglob("*.py") if not {"test", "e2", "e2_harness", "build", "install"} & set(f.parts)
+             and re.search(r"create_publisher\(\s*(sensor_msgs\.msg\.)?BatteryState,\s*['\"]/battery_state", f.read_text())}
+    assert found == {"battery_node.py"}
+    assert not [f for f in PKG.parent.rglob("*.cpp") if re.search(r"create_publisher<[\w:]*BatteryState", f.read_text())]
+
+
+@pytest.mark.parametrize("validity", [1, 2, 3, 4])
+def test_a_pack_voltage_and_nothing_else_is_stated(validity):
+    """V2-PWR-005: no cell voltage, no state of charge, no quantity that is not measured."""
+    from types import SimpleNamespace
+
+    from billiebot_safety import battery_core
+    from billiebot_safety.battery_node import BatteryMonitor
+    from builtin_interfaces.msg import Time
+    sent = []
+    volts = 11.5 if validity == battery_core.VALID else math.nan
+    BatteryMonitor._publish_state(SimpleNamespace(state_publisher=SimpleNamespace(publish=sent.append)), SimpleNamespace(voltage=volts, validity=validity), Time(sec=7))
+    m, = sent
+    assert len(m.cell_voltage) == len(m.cell_temperature) == 0 and m.header.stamp.sec == 7
+    assert all(math.isnan(x) for x in (m.percentage, m.current, m.charge, m.capacity, m.design_capacity, m.temperature))
+    assert m.present is (validity == battery_core.VALID) and (abs(m.voltage - 11.5) < 1e-6 if m.present else math.isnan(m.voltage))
 
 
 def test_there_is_no_switch_that_grants_eligibility():

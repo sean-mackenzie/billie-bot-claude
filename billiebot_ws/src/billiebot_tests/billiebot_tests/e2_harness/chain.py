@@ -70,7 +70,7 @@ class Upstream:
         from rclpy.context import Context
         from rclpy.executors import SingleThreadedExecutor
         from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-        from sensor_msgs.msg import LaserScan
+        from sensor_msgs.msg import BatteryState, LaserScan
         from tf2_msgs.msg import TFMessage
 
         from billiebot_interfaces import msg, srv
@@ -107,7 +107,7 @@ class Upstream:
         for kind, topic, durable in ((msg.MotionAuthorization, "/safety/motion_authorization", False), (msg.MotionCommand, "/motion/cmd_authorized", False),
                                      (msg.BaseStatus, "/base/status", False), (msg.SafetyStatus, "/safety/status", True),
                                      (msg.NodeStatus, "/system/node_status", True), (msg.PowerStatus, "/power/status", True),
-                                     (msg.BatteryRaw, "/sensor_nano/battery_raw", False), (msg.SensorNanoStatus, "/sensor_nano/status", True),
+                                     (msg.BatteryRaw, "/sensor_nano/battery_raw", False), (BatteryState, "/battery_state", False), (msg.SensorNanoStatus, "/sensor_nano/status", True),
                                      (msg.ShutdownStatus, "/safety/shutdown_status", True), (Odometry, "/odom", False), (msg.RuntimeIdentity, "/system/runtime_identity", True)):
             got = self.seen.setdefault(topic, [])
             n.create_subscription(kind, topic, lambda m, got=got: got.append((time.time(), m)), deep(durable))
@@ -567,9 +567,13 @@ class Chain:
             self.forbid(time.time() + 0.30 + STOP_BOUND + LATENCY)
         time.sleep(0.45)
         ids = {n: self.running[n].identity() for n in ("supervisor", "peer")}
-        for name in ("motor_nano_driver", "sensor_nano_driver", "shutdown_coordinator", "battery_monitor", "arbiter", "supervisor", "monitor", "peer"):
-            if name in self.running:
-                self.running[name].stop()
+        if "motor_nano_driver" in self.running:              # its last zero is on the wire before anything else ends
+            self.running["motor_nano_driver"].stop()
+        rest = [d for name, d in self.running.items() if name != "motor_nano_driver"]
+        for d in rest:                                       # nothing they do reaches the wire any more: no order among them
+            d.process.ask_to_stop()
+        for d in rest:
+            d.stop()
         self.motor.stop()
         self.sensor.stop()
         self.up.close()

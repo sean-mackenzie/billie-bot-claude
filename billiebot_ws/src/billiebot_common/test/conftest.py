@@ -16,13 +16,14 @@ import copy
 import datetime as dt
 import hashlib
 import os
+import pickle
 import shutil
 from pathlib import Path
 
 import pytest
 import yaml
 
-from billiebot_common.config import pqr
+from billiebot_common.config import pqr, strict_yaml
 
 NOW = dt.datetime(2027, 1, 10, 12, 0, tzinfo=dt.timezone.utc)
 TAG = "billiebot-cad-ros-baseline-v1.0.0"
@@ -55,6 +56,21 @@ def _find_repo_root() -> Path:
 @pytest.fixture(scope="session")
 def repo_root() -> Path:
     return _find_repo_root()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _each_text_is_parsed_once():
+    """Nearly every test resolves the same dozen files again. The real parser reads each text the first time; an identical text gives a fresh copy
+    of what it returned. An error is never kept."""
+    real, known = strict_yaml.loads, {}
+
+    def loads(text, where="<string>"):
+        if text not in known:
+            known[text] = pickle.dumps(real(text, where))
+        return pickle.loads(known[text])
+    strict_yaml.loads = loads
+    yield
+    strict_yaml.loads = real
 
 
 def sha256(path: Path) -> str:

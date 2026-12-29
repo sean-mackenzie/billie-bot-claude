@@ -75,6 +75,22 @@ def stays_without_motion(c, seconds=1.0):
     assert s.active_source.value == 0 and s.system_mode == S.MODE_MONITORING and not any(c.base().target_cpf)
 
 
+def pack(c) -> int:
+    """V2-PWR-004, -005: IF-ROS-15 as received. Nothing before the first valid measurement; from then on a voltage with exactly the valid states; no cell
+    voltage and no other quantity ever. Returns the number of messages."""
+    got = [m for _, m in c.up.seen["/battery_state"]]
+    first = min(stamp_s(m.header) for _, m in c.up.seen[POWER] if m.validity == P.VALIDITY_VALID)
+    records = {stamp_s(m.header): m for m in raw(c)}
+    assert got and min(stamp_s(m.header) for m in got) >= first
+    for m in got:
+        assert not m.cell_voltage and not m.cell_temperature
+        assert all(math.isnan(x) for x in (m.temperature, m.current, m.charge, m.capacity, m.design_capacity, m.percentage))
+        assert m.present is (not math.isnan(m.voltage))
+        if m.present:
+            assert abs(m.voltage - battery.volts(records[stamp_s(m.header)].adc_mean)) < 1e-4
+    return len(got)
+
+
 # ------------------------------------------------------------------------------------- the chain
 def test_records_become_a_voltage_and_carry_motion_authority(chain, evidence):
     """V2-PWR-001 to -005, V2-SYS-006: conversion, original measurement time and identity in every status, one publisher, both sources drive."""
@@ -100,7 +116,7 @@ def test_records_become_a_voltage_and_carry_motion_authority(chain, evidence):
         if m.validity == P.VALIDITY_VALID and not math.isnan(m.filtered_voltage):
             assert abs(m.filtered_voltage - battery.volts(403)) < 1e-9 and m.calibrated and m.voltage_uncertainty > 0
     assert len(ages) > 50 and max(ages) < 0.05
-    evidence.set(statuses=len(got), records=len(records), filtered_voltage_v=round(battery.volts(403), 4))
+    evidence.set(statuses=len(got), battery_states=pack(c), records=len(records), filtered_voltage_v=round(battery.volts(403), 4))
 
 
 CAUSES = {"stale": ({"fault": "rate_change", "params": {"record": "B", "period_us": 60_000_000}}, P.VALIDITY_STALE),
@@ -221,6 +237,8 @@ def test_values_and_streams_that_end_validity(chain, evidence):
     assert all(math.isnan(m.filtered_voltage) and math.isnan(m.voltage_uncertainty) for m in states if m.validity != P.VALIDITY_VALID)
     assert all(b.validity_losses >= a.validity_losses for a, b in zip(states, states[1:])) and states[-1].validity_losses == 4
     c.finish()
+    pack(c)
+    assert any(not m.present for _, m in c.up.seen["/battery_state"]), "a loss is published there as well"
     evidence.set(validity_losses=states[-1].validity_losses)
 
 

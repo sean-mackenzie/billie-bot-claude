@@ -59,6 +59,23 @@ def crash(c):
     c.start("supervisor")
 
 
+# A crash leaves the endpoint of the dead process to DDS for 10 s. One code of each producer goes through it, the others through an orderly
+# stop: the record that must survive is the same file, written when the fault was latched.
+CRASHED = {"FLT-SUP-RESTART", "FLT-SUP-LOSS", "FLT-BASE-UNCMD", "FLT-PWR-CRITICAL"}
+
+
+def restart(c, code) -> float:
+    """Returns the time after which a status is the new supervisor's."""
+    if code in CRASHED:
+        t = time.time() + 0.5
+        crash(c)
+        return t
+    c.running["supervisor"].stop()
+    t = time.time()
+    c.start("supervisor")
+    return t
+
+
 def silence_heartbeat(c):
     c.up.silent.add("heartbeat")
 
@@ -182,7 +199,7 @@ def no_motion(c, source, seconds=1.0):
 @pytest.mark.parametrize("code", sorted(MATRIX))
 def test_class_a(chain, evidence, code):
     """V2-SAF-007, -010 (SW §23.6, §23.7): trigger, revocation and outcome; stored code, time, reason and values; refusals of an unauthorized caller, a stale
-    session and a lasting cause; a crash of the supervisor in between; clearance per code by the operator; nothing moves until requested."""
+    session and a lasting cause; a crash or an orderly stop of the supervisor in between; clearance per code by the operator; nothing moves until requested."""
     x = MATRIX[code]
     c = chain(**(x.chain or {}))
     if x.source != NONE:
@@ -215,11 +232,9 @@ def test_class_a(chain, evidence, code):
     if x.refusal and code != "FLT-SUP-LOSS":                 # its heartbeat is asked for below, in a new session
         refused(c, code, x.refusal)
         assert not next(y for y in c.status().latched_faults if y.code == code).clearable
-    # A crash does not clear it, and the former session clears nothing.
-    old, t1 = c.up.session, time.time()
-    c.up.session = ""
-    crash(c)
-    g, _ = latch(c, code, t1 + 0.5, 30.0)
+    # A crash or a stop does not clear it, and the former session clears nothing.
+    old, c.up.session = c.up.session, ""
+    g, _ = latch(c, code, restart(c, code), 30.0)
     assert same(f, g), (f, g)
     session(c)
     refused(c, code, "not the active supervision session", session_id=old)
