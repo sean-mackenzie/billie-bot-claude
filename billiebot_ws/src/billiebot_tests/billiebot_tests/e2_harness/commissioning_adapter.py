@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -31,6 +32,14 @@ def main(argv: list[str]) -> int:
 
     def save() -> None:
         Path(plan["result"]).write_text(json.dumps(result), encoding="utf-8")
+
+    def saved() -> threading.Thread:
+        """A session writes its result beside the loop: a slow disk must not change when the lines are sent."""
+        text = json.dumps(result)
+        t = threading.Thread(target=lambda: Path(plan["result"]).write_text(text, encoding="utf-8"), daemon=True)
+        t.start()
+        return t
+    writer = None
     try:
         session = cm.admit(cm.Request(**{**plan["request"], "devices": tuple(plan["request"]["devices"])}), **plan["admit"])
     except cm.Refused as exc:
@@ -52,7 +61,8 @@ def main(argv: list[str]) -> int:
                     step["sent"] = True
                 except cm.Refused as exc:
                     step["reasons"] = exc.reasons
-            save()
+            if writer is None or not writer.is_alive():
+                writer = saved()
             end = time.monotonic() + seconds
             while time.monotonic() < end:
                 if session.stop_due():
@@ -64,6 +74,8 @@ def main(argv: list[str]) -> int:
         result.update(state=session.state, reason=session.reason)
         session.close()
         port.close()
+        if writer is not None:
+            writer.join()
         save()
     return 0
 

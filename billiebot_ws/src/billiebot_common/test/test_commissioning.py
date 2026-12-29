@@ -342,6 +342,39 @@ def test_a_failed_journal_admits_nothing_but_uses_the_record(world, monkeypatch)
     assert w.consumed() == ["AAR-TEST-1.consumed.json"]
 
 
+def test_a_slow_disk_delays_no_stop(world, monkeypatch):
+    """What stops the output is written and does not wait for the disk; a permission does, and brings the earlier lines with it."""
+    real, synced = cm.os.fsync, []
+    w = world(motor_entry())
+    s = w.admit()
+    monkeypatch.setattr(cm.os, "fsync", lambda fd: (synced.append(len(w.journal())), real(fd))[1])
+    assert s.authorize("m 5 5") and synced == [2], "admission and the permission"
+    refused(lambda: s.authorize("m 999 0"), "magnitude")
+    assert s.authorize("m 0 0") and synced == [2]
+    refused(lambda: s.authorize("m 999 0"), "magnitude")
+    assert synced == [2, 5], "nothing turns: a refusal is synchronized"
+    assert s.authorize("m 5 5") and synced == [2, 5, 6]
+    w.clock.step(40.0)
+    assert s.stop_due() and s.authorize("m 0 0") and synced == [2, 5, 6]
+    assert [(j["event"], j.get("line"), j.get("decision")) for j in w.journal()[-2:]] == [("END", None, None), ("COMMAND", "m 0 0", "ALLOWED")]
+    s.close()
+    assert synced == [2, 5, 6, 8] and s.unlogged == 0
+
+
+def test_a_disk_that_fails_later_ends_the_session(world, monkeypatch):
+    """The lines that did not wait fail with the next permission: it is refused, and the stop is left."""
+    s = world(motor_entry()).admit()
+    s.authorize("m 5 5")
+    s.authorize("m 0 0")
+
+    def broken(fd):
+        raise OSError("disk")
+    monkeypatch.setattr(cm.os, "fsync", broken)
+    refused(lambda: s.authorize("m 5 5"), "journal")
+    assert s.state == cm.ENDED and s.authorize("m 0 0") == "m 0 0"
+    monkeypatch.undo()
+
+
 def test_a_session_grants_no_mode(world):
     q = world(motor_entry()).ident["status"]["qualification"]
     assert q["authorized_activities"] == ["CB-6"] and not q["manual_authorized"] and not q["mission_authorized"]

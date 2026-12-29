@@ -15,8 +15,10 @@ A session ends for good when it is finished or aborted, its time is over, or any
 admission time plus the monotonic time if that is later: a clock set back does not extend it. After the end only `m 0 0` is still
 permitted, where the session listed `m`: it stops the output and resets the controller. It is no isolation (ICP §10.7).
 
-Every decision is in the journal before the caller sees it. If it cannot be written nothing is permitted, except `m 0 0`: a full
-disk must not keep a motor running. `unlogged` counts those.
+Every decision is written to the journal before the caller sees it. A permission is on disk as well by then. If it cannot be written nothing is
+permitted, except `m 0 0`: a full disk must not keep a motor running, and `unlogged` counts those. Nor must a slow one: the stop, and what ends a
+session or refuses a line while the output is non-zero, do not wait for the disk. They are on it with the next permission or with close(); until then
+a loss of power, not a crash of the tool, can lose them.
 """
 
 from __future__ import annotations
@@ -156,21 +158,32 @@ def _utc(epoch: float) -> str:
 
 
 class _Journal:
-    """Append-only JSON lines; each is on disk before write() returns."""
+    """Append-only JSON lines. With `sync` the line, and every line before it, is on disk before write() returns."""
 
     def __init__(self, path: Path):
         self.fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
         self.seq = 0
+        self.unsynced = False
 
-    def write(self, **record: Any) -> None:
+    def write(self, sync: bool = True, **record: Any) -> None:
         line = json.dumps({"format": FORMAT, "seq": self.seq, **record}, sort_keys=True).encode() + b"\n"
         if os.write(self.fd, line) != len(line):
             raise OSError("incomplete write")
-        os.fsync(self.fd)
         self.seq += 1
+        self.unsynced = True
+        if sync:
+            self._sync()
+
+    def _sync(self) -> None:
+        os.fsync(self.fd)
+        self.unsynced = False
 
     def close(self) -> None:
-        os.close(self.fd)
+        try:
+            if self.unsynced:
+                self._sync()
+        finally:
+            os.close(self.fd)
 
 
 def _consume(state_dir: Path, record_id: str, content: dict[str, Any]) -> None:
@@ -229,12 +242,12 @@ class Session:
 
     def _end(self, state: str, reason: str) -> None:
         self.state, self.reason = state, reason
-        self._log(event="END", state=state, reason=reason)
+        self._log(sync=self._output_since is None, event="END", state=state, reason=reason)
 
-    def _log(self, **record: Any) -> bool:
+    def _log(self, sync: bool, **record: Any) -> bool:
         try:
             wall, mono = self._now()
-            self._journal.write(wall=_utc(wall), monotonic=mono, record_id=self.record_id, activity=self.request.activity, **record)
+            self._journal.write(sync, wall=_utc(wall), monotonic=mono, record_id=self.record_id, activity=self.request.activity, **record)
             return True
         except (OSError, ValueError):
             if self.state == ACTIVE:
@@ -248,11 +261,11 @@ class Session:
 
     # ---- commands
     def authorize(self, line: str) -> str:
-        """The line, if it may be written to the device now; otherwise Refused. The decision is journalled first."""
+        """The line, if it may be written to the device now; otherwise Refused. The decision is journalled first; the stop does not wait for the disk."""
         self._check()
         stop = line == STOP and "m" in self.limits
         why = [] if stop else self._refusal(line)
-        logged = self._log(event="COMMAND", line=line if isinstance(line, str) else repr(line), decision="REFUSED" if why else "ALLOWED", reasons=why,
+        logged = self._log(sync=not stop and (not why or self._output_since is None), event="COMMAND", line=line if isinstance(line, str) else repr(line), decision="REFUSED" if why else "ALLOWED", reasons=why,
                            state=self.state)
         if stop:
             self.unlogged += not logged
