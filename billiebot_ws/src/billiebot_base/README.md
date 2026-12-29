@@ -81,12 +81,16 @@ sees a lost reply, and the authorized target of that cycle reaches the restarted
 - Only with a verified role and a safe line. A part of the zero that the host accepted cannot move a wheel. If it is longer than the letter, the
   CR before the next `e` executes it: the same single zero. If the accepted length is unknown nothing more is written (OD-INC3B-01);
   the state stays `FAULT_RESET` and a second reason says so.
+- What the motion monitor may conclude from that CR (INC4B5-F01) is less than an acknowledged command and more than nothing. RevB answers the
+  part with one `OK`. If only this CR can have caused it, at once or late, the part was executed after every earlier target: the target
+  is zero, and monitoring begins with the first interval between two samples after it. The interval in progress stays unknown. A lone letter,
+  a refused or lost CR, a missing, damaged or surplus reply prove nothing. `zero_command` keeps its definition: no `m 0 0` was written in full.
 - Nothing from before the recognition confirms it (OD-INC3B2-01):
 
 | Outcome | `zero_command` | Node log (`reset zero …`) |
 |---|---|---|
 | Role not verified, line not safe | `NOT_ISSUED` | `suppressed` |
-| Refused, or accepted in part | `NOT_ISSUED` | `not written`, `incomplete`; then `CR after the incomplete …` if one follows |
+| Refused, or accepted in part | `NOT_ISSUED` | `not written`, `incomplete`; then `CR after the incomplete …` if one follows, and `completed by the CR` if its `OK` proves it |
 | Written in full, no reply or one that may be another's | `ISSUED` | `written, not acknowledged` |
 | An `OK` that only a zero can have caused, for example a late one | `EXECUTED` | – |
 | Its own `OK` | `ACKNOWLEDGED` | `acknowledged` |
@@ -94,7 +98,8 @@ sees a lost reply, and the authorized target of that cycle reaches the restarted
   Below `EXECUTED` the reason "the zero command is not acknowledged" stays. No row says that the wheels stand: that is `measured_cpf`.
 - What was commanded before the reset is no longer compared with what is measured after it, so wheels that the reset or the zero stopped are not
   reported as `FLT-BASE-NOMOTION`. A fault that is active stays active. Wheels that turn after the zero are `FLT-BASE-UNCMD`; if the zero
-  could not be written, only from the time at which a target from before must have ended by the auto-stop (0.53 s after the recognition).
+  could not be written, or its execution is not proven, only from the time at which a target from before must have ended by the auto-stop (0.53 s
+  after the recognition). Motion that leaves less than 0.3 s of evidence after that is not reported.
 - The status that reports the reset follows the attempt: at most one write and one reply deadline (40 ms) later, usually 1 to 3 ms. A cycle of the
   supervisor in between sees the status of the missed poll and also latches `FLT-BASE-COMM` ("no valid wheel measurement").
 

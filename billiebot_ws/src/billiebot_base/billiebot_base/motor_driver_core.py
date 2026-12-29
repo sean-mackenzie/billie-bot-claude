@@ -78,11 +78,14 @@ then, before anything else is sent, attempts one `m 0 0` (`_stop_after_reset`):
   * only with a verified role and a line on which nothing unknown or moving is left. If the host accepts a part of the zero that
     is longer than a letter, the CR that must precede the next `e` executes that part, as the same single `m 0 0`. If the
     number of accepted bytes is unknown nothing more is written; FAULT_RESET and its reason remain;
+  * an `OK` that only this CR can have caused, its own or a late one, proves that the part was executed (INC4B5-F01). The motion monitor
+    then knows the target, zero, and begins with the first interval between two samples after it. Without that `OK`, and after a lone
+    letter, it does not. The status keeps saying what it is defined to say: no zero was written in full, none is acknowledged;
   * no zero and no `OK` from before the recognition counts for it. Not written, incomplete, written, executed and acknowledged are
     told apart in the log, and as far as BaseStatus can say it there. None of them says that the wheels stand.
 What was in force before is not compared with what is measured afterwards (`_forget_motion`): targets, running times and the mean
-tracking error end there, a fault that is active stays. If the attempt fails, what the controller runs is unknown until a target sent
-before the recognition must have ended by the auto-stop; motion after that is again motion without a command.
+tracking error end there, a fault that is active stays. If the attempt fails or its execution is not proven, what the controller runs is
+unknown until a target sent before the recognition must have ended by the auto-stop; motion after that is again motion without a command.
 
 Motion consistency (P-SAF-04, P-MOB-18; #73). Each accepted encoder interval is compared, per wheel, with every target
 that was in force during it:
@@ -175,6 +178,7 @@ class _Line:
     """A request that was written in full and may still be answered."""
     kind: str                                    # shape of its reply
     zero: bool                                   # `m 0 0`
+    completes: bool = False                      # the CR that ends, and so executes, a partly written reset zero
 
 
 @dataclass(frozen=True)
@@ -367,6 +371,7 @@ class MotorDriver:
             self.counters.malformed_replies += 1
         elif (line := self._match(kind)) is not None:
             self.counters.late_replies += 1
+            self._reset_zero_completed(line)
             if self._zero_tried and not self._unsafe() and self._proves_zero(line):
                 self._zero_pending = False
                 self._zero_level = max(self._zero_level, ZERO_EXECUTED)
@@ -374,9 +379,9 @@ class MotorDriver:
             self.counters.unexpected_replies += 1
             self._expect(kind, zero=False)                           # replies and requests have slipped
 
-    def _expect(self, kind: str, zero: bool) -> _Line:
+    def _expect(self, kind: str, zero: bool, completes: bool = False) -> _Line:
         self._order_lost = self._order_lost or len(self._unanswered) == MAX_OPEN
-        self._unanswered.append(line := _Line(kind, zero))
+        self._unanswered.append(line := _Line(kind, zero, completes))
         return line
 
     def _may_answer(self, kind: str) -> bool:
@@ -393,6 +398,15 @@ class MotorDriver:
     def _proves_zero(self, line: _Line) -> bool:
         """`line` is the earliest possible sender of an `OK`; the later ones are still open."""
         return not self._order_lost and line.zero and all(x.zero for x in self._unanswered if x.kind == mp.OK)
+
+    def _reset_zero_completed(self, line: _Line) -> None:
+        """INC4B5-F01. `line` is the earliest possible sender of an `OK`. If it is the CR that ended a partly written reset zero and no
+        other `OK` is open, the controller has executed that prefix, which is `m 0 0`, after every target: from now on the target is zero.
+        For the motion monitor only. `_span` keeps the unknown it holds, so the interval in progress stays unknown and the next one is
+        the first that counts. What the status says of the zero does not change: no `m 0 0` was written in full."""
+        if line.completes and self._in_force is None and not self._order_lost and not self._may_answer(mp.OK):
+            self._in_force = ((0, 0), True)
+            self._note("reset zero completed by the CR: target zero for the motion monitor")
 
     def _unsafe(self) -> bool:
         """A further byte could end a line that moves a wheel."""
@@ -427,7 +441,7 @@ class MotorDriver:
             failures, fragment = dict(self._fail), self._line
             r = self._transact(mp.CR, mp.OK, timeout)                # executes as `m 0 0`, with its own reply
             self._fail = failures                                    # neither a success nor a failure of its class
-            if self.state == FAULT_RESET:                            # the reset zero: its one attempt, completed
+            if self.state == FAULT_RESET:                            # the reset zero: its one attempt, ended by the CR
                 self._note(f"CR after the incomplete `{fragment.decode('ascii')}` "
                            + ("not written" if not r.written else "answered" if r.ok else "written, no certain reply"))
             if self._line != b"":                                     # refused, or its length is unknown
@@ -444,7 +458,8 @@ class MotorDriver:
             return self._failed(expect)
         t_sent = self.clock()
         deadline = t_sent + timeout
-        mine = self._expect(expect, zero=expect == mp.OK and request == ZERO_REQUEST)
+        mine = self._expect(expect, zero=expect == mp.OK and request == ZERO_REQUEST,
+                            completes=request == mp.CR and self.state == FAULT_RESET)
         got: list[tuple[tuple[int, int] | None, float]] = []
         certain = zero = False
         while (now := self.clock()) < deadline and not certain:
@@ -453,6 +468,7 @@ class MotorDriver:
                 if kind == expect and not certain:
                     line = self._match(kind)
                     certain, zero = line is mine and not self._order_lost, zero or self._proves_zero(line)
+                    self._reset_zero_completed(line)
                     got.append((counts, self.clock()))
                 else:
                     self._unmatched(kind)
