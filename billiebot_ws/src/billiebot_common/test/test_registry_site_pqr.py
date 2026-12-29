@@ -19,6 +19,8 @@ from billiebot_common.config.site import SCHEMA_PATH as SITE_SCHEMA, SiteError, 
 from conftest import (ELECTRICAL, FIRMWARE_RUNNING, HARDWARE_RUNNING, NOW, QUALIFIED_ACCEPTED, REGISTRY, acc_rec, accepted_file, add_policy_owner,
                       dump, ovr_rec, override_file, area, entry, pqr_doc, pqr_file, qualified_changes, unqualified_wheels, sha256, site_doc, site_file)
 
+pytestmark = pytest.mark.usefixtures("recorded_resolutions")
+
 PKG = Path(__file__).resolve().parents[1]
 
 

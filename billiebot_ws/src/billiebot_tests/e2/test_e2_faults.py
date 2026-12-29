@@ -239,6 +239,11 @@ def test_class_a(chain, evidence, code):
     session(c)
     refused(c, code, "not the active supervision session", session_id=old)
     if x.refusal:
+        # Until the restarted supervisor has heard every node it names what it has not heard; it refuses all the while.
+        for _ in range(30):
+            if re.search(x.refusal, refused(c, code, "")):
+                break
+            time.sleep(0.1)
         refused(c, code, x.refusal)
     assert not c.request(MANUAL).accepted
     x.resolve(c)

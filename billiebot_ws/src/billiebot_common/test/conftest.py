@@ -400,6 +400,18 @@ def configuration_evidence(record_property):
     record_property("configuration_identity", ";".join(labels))
 
 
+@pytest.fixture
+def recorded_resolutions(configuration_evidence, monkeypatch, request):
+    """Every configuration the test module resolves is noted for the evidence of the test."""
+    real = request.module.resolve_configuration
+
+    def noted(*args, **kw):
+        r = real(*args, **kw)
+        resolved(configuration_evidence, r.identity)
+        return r
+    monkeypatch.setattr(request.module, "resolve_configuration", noted)
+
+
 def resolved(configuration_evidence: list, identity: dict) -> dict:
     """Note a resolution's identity for the test's evidence; returns it unchanged."""
     configuration_evidence.append((identity["host"]["host_role"], identity["configuration_sha256"]))

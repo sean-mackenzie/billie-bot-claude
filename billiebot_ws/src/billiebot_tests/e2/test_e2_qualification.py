@@ -24,7 +24,7 @@ import yaml
 from billiebot_common.config.identity import snapshot_digest
 from billiebot_common.runtime_identity import build_info
 from billiebot_interfaces.msg import BaseStatus, NodeStatus, SafetyStatus
-from billiebot_tests.e2_harness.chain import LATENCY, MANUAL, NAVIGATION, NONE, POWER, STOP_BOUND, Chain
+from billiebot_tests.e2_harness.chain import HOST, LATENCY, MANUAL, NAVIGATION, NONE, PEER, POWER, STOP_BOUND, Chain
 from billiebot_tests.e2_harness.drivers import events, qualified_inputs, synthetic, wire
 from billiebot_tests.e2_harness.processes import wait_for
 from billiebot_tests.e2_harness.simulators import start_simulator
@@ -96,6 +96,14 @@ def test_the_installed_resolver_names_each_failing_prerequisite(run_dir, evidenc
 
 
 # --------------------------------------------------------------------------- nonphysical refusal
+def finish_refused(c, evidence):
+    """The configuration of the host is the one its host_monitor publishes. The supervisor's differs and is the one it refused: recorded apart."""
+    ids = {n: c.running[n].identity()["configuration_sha256"] for n in ("monitor", "peer", "supervisor")}
+    assert ids["supervisor"] != ids["monitor"]
+    c.finish()
+    evidence.set(configuration_identity=f"{HOST}={ids['monitor']};{PEER}={ids['peer']}", refused_configuration_identity=ids["supervisor"])
+
+
 def test_no_installed_process_runs_under_a_record_that_permits_a_mode(chain, evidence):
     """The snapshot would authorize both modes. Supervisor, arbiter and driver are nonphysical: each refuses the snapshot, says so, and nothing moves."""
     c = chain(wait=False, eligible={}, absent=("supervisor", "arbiter", "motor_nano_driver"))
@@ -114,7 +122,7 @@ def test_no_installed_process_runs_under_a_record_that_permits_a_mode(chain, evi
         assert not c.request(source).accepted
     time.sleep(1.0)
     assert c.base().driver_state == BaseStatus.STATE_CLOSED
-    c.finish()
+    finish_refused(c, evidence)
     assert not events(c.motor, "CONNECT"), "the port was opened"
 
 
@@ -377,7 +385,7 @@ def test_a_changed_record_or_a_crash_ends_the_session(bench, evidence):
     evidence.set(auto_stop_after_crash_s=round(ended[0] - last, 3))
 
 
-def test_a_commissioning_entry_permits_no_operation(chain, run_dir):
+def test_a_commissioning_entry_permits_no_operation(chain, run_dir, evidence):
     """The other direction: under a snapshot with a commissioning entry in force the operational nodes do not run in a nonphysical process, and the entry gives no mode."""
     inputs = qualified_inputs(run_dir / "entry", accept=POWER, pqr={"authorized_commissioning_activities": [basic()]})
     q = resolve(inputs, run_dir / "out")["status"]["qualification"]
@@ -388,4 +396,4 @@ def test_a_commissioning_entry_permits_no_operation(chain, run_dir):
     _, s = c.until(lambda s: any("physical operational authorization" in f.detail for f in s.latched_faults), 30.0, "the refusal")
     assert not c.request(MANUAL).accepted and c.base().driver_state == BaseStatus.STATE_CLOSED
     time.sleep(0.5)
-    c.finish()
+    finish_refused(c, evidence)

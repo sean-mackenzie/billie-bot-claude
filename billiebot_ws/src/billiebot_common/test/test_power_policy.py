@@ -9,6 +9,8 @@ from billiebot_common.config import constraints, pqr
 from billiebot_common.config.resolver import ResolutionError, ResolverInputs, resolve_configuration
 from conftest import NOW, POWER, REGISTRY, acc_rec, accepted_file, add_policy_owner, dump, override_file, ovr_rec
 
+pytestmark = pytest.mark.usefixtures("recorded_resolutions")
+
 ESTABLISHED = {"power.plausible.minimum": (7.5, "V", "P-PWR-04", "RQ"), "power.plausible.maximum": (13.2, "V", "P-PWR-04", "RQ"),
                "power.uncertainty.characterized": (0.15, "V", "AN-06", "RQ"), "power.uncertainty.uncharacterized": (0.5, "V", "AN-06", "RQ"),
                "power.policy.filter_window": (5.0, "s", "P-PWR-08", "RQ"), "power.policy.filter_records": (25, "1", "P-PWR-08", "RQ"),
