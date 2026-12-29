@@ -78,15 +78,15 @@ then, before anything else is sent, attempts one `m 0 0` (`_stop_after_reset`):
   * only with a verified role and a line on which nothing unknown or moving is left. If the host accepts a part of the zero that
     is longer than a letter, the CR that must precede the next `e` executes that part, as the same single `m 0 0`. If the
     number of accepted bytes is unknown nothing more is written; FAULT_RESET and its reason remain;
-  * an `OK` that only this CR can have caused, its own or a late one, proves that the part was executed (INC4B5-F01). The motion monitor
-    then knows the target, zero, and begins with the first interval between two samples after it. Without that `OK`, and after a lone
-    letter, it does not. The status keeps saying what it is defined to say: no zero was written in full, none is acknowledged;
+  * an `OK` that only this CR can have caused, its own or a late one, proves that the part was executed (INC4B5-F01). From then on the
+    target is known to be zero. Without that `OK`, and after a lone letter, it is not. The status keeps saying what it is defined to
+    say: no zero was written in full, none is acknowledged;
   * no zero and no `OK` from before the recognition counts for it. Not written, incomplete, written, executed and acknowledged are
     told apart in the log, and as far as BaseStatus can say it there. None of them says that the wheels stand.
 What was in force before is not compared with what is measured afterwards (`_forget_motion`): targets, running times and the mean
-tracking error end there, a fault that is active stays. If the attempt fails or its execution is not proven, what the controller runs is
-unknown until a target sent before the recognition must have ended by the auto-stop; motion after that is again motion without a command.
-A further reset does not move that time: no target was sent after the first recognition.
+tracking error end there, a fault that is active stays. If the attempt fails or its execution is not proven, the target of the controller is
+unknown until one sent before the recognition must have ended by the auto-stop. A further reset does not move that time: no target was sent
+after the first recognition. This concerns only what is known of the target. Uncommanded motion does not wait for it (below).
 
 Motion consistency (P-SAF-04, P-MOB-18; #73). Each accepted encoder interval is compared, per wheel, with every target
 that was in force during it:
@@ -94,8 +94,14 @@ that was in force during it:
                       motor power from a stall, a broken encoder path or a dead band (HF-18).
   FLT-BASE-TRACK      measured above 1.5 x target + 6 counts/frame, or of the opposite sign, for 0.3 s. One count per
                       interval has a sign (0.99 counts/frame at 30 Hz); an interval without a count has none.
-  FLT-BASE-UNCMD      measured at 3 counts/frame or more for 0.3 s while the target is zero, whether the driver is
-                      inhibited, holds, or has just stopped.
+  FLT-BASE-UNCMD      measured at 3 counts/frame or more for 0.3 s while this driver has withdrawn the motion authority (every state but
+                      ACTIVE), whatever is known of the target; or while the target is zero under an authorization (a hold).
+Authority and target are separate facts, and each part of an interval carries both (`_segment`; OD-INC4B6-01 Option B, INC4B6-F01). A stop
+whose zero was refused, cut or lost leaves the target unknown, in FAULT_COMM for good. The wheels may then turn because the controller
+still runs an earlier target, because they coast or because something turns them. The fault says that they turn without authority, not why.
+Nothing is concluded from the lack of a zero, and no zero is assumed in order to count. The interval in which authority was withdrawn
+belongs to both sides and is unknown; the next one is the first that counts. What becomes known of the target later breaks no evidence.
+Without usable measurements, as after a fragment that forbids every further byte, nothing is detected and nothing is denied.
 The times are sums of adjoining measured intervals, each between two accepted samples. An interval that spans a longer
 gap, one with targets of which some fit and some do not, and anything around a rejected sample are unknown: the evidence
 begins again after them, and they clear no fault that is active. One missed poll is no gap: the next reply measures the
@@ -129,8 +135,8 @@ CONSISTENCY = {
     FLT_NO_MOTION: "commanded and acknowledged, no measured motion; motor power is not sensed, so a missing supply, a stall, "
                    "a broken encoder path and a dead band look alike",
     FLT_TRACK: "measured wheel motion exceeds the target by more than the tracking bound, or opposes it",
-    FLT_UNCOMMANDED: "measured wheel motion without a command; software cannot remove motor power, physical intervention by "
-                     "the operator is required"}
+    FLT_UNCOMMANDED: "measured wheel motion while none is authorized or commanded; an earlier target that still runs, coasting and an "
+                     "outside force look alike; software cannot remove motor power, physical intervention by the operator is required"}
 ZERO_NOT_ISSUED, ZERO_ISSUED, ZERO_EXECUTED, ZERO_ACKNOWLEDGED = range(4)                        # BaseStatus ZERO_*
 ZERO_REQUEST = mp.motor_request(0, 0, 0)
 REPLANS = 3               # targets computed for one write; if the intent has changed after each, none is written
@@ -269,12 +275,13 @@ class MotorDriver:
         self._last_ack: float | None = None
         self._last_accepted: float | None = None
         self._errors: deque[tuple[float, float, float]] = deque()
-        self._span: list[tuple[tuple[int, int], bool] | None] = [None]   # in force since the last accepted sample
+        self._span = [self._segment()]           # what held since the last accepted sample, one entry per change
         self._outlived = math.inf                # after a reset: from when on no target of before it can still be in force
         m = config.monitor
         self._faults = {} if m is None else {code: (_Sustained(hold), _Sustained(hold)) for code, hold in (
             (FLT_NO_MOTION, m.no_motion_time), (FLT_TRACK, m.tracking_time), (FLT_UNCOMMANDED, m.uncommanded_time))}
         self.events = dict.fromkeys(CONSISTENCY, 0)
+        self._evidence = dict.fromkeys(CONSISTENCY, "")                    # what was measured when the fault was last raised
         self._zero_level = ZERO_NOT_ISSUED
         self._opened = False
         self._begin_cycle()
@@ -403,8 +410,8 @@ class MotorDriver:
     def _reset_zero_completed(self, line: _Line) -> None:
         """INC4B5-F01. `line` is the earliest possible sender of an `OK`. If it is the CR that ended a partly written reset zero and no
         other `OK` is open, the controller has executed that prefix, which is `m 0 0`, after every target: from now on the target is zero.
-        For the motion monitor only. `_span` keeps the unknown it holds, so the interval in progress stays unknown and the next one is
-        the first that counts. What the status says of the zero does not change: no `m 0 0` was written in full."""
+        For the motion monitor only. `_span` keeps the unknown it holds, so the target of the interval in progress stays unknown.
+        What the status says of the zero does not change: no `m 0 0` was written in full."""
         if line.completes and self._in_force is None and not self._order_lost and not self._may_answer(mp.OK):
             self._in_force = ((0, 0), True)
             self._note("reset zero completed by the CR: target zero for the motion monitor")
@@ -562,6 +569,7 @@ class MotorDriver:
             self._note("inhibited")
         self.state, self._zero_pending, self._previous = INHIBITED, True, (0.0, 0.0)
         self._zero_tried, self._zero_level = False, ZERO_NOT_ISSUED
+        self._span.append(self._segment())
 
     def _run(self) -> None:
         d = self._decide()
@@ -581,6 +589,7 @@ class MotorDriver:
             if self._zero_pending or not self._decide().permitted:
                 return
             self.state, self._previous = ACTIVE, (0.0, 0.0)
+            self._span.append(self._segment())
         self._settle_line(preempt=lambda: not self._decide().permitted)
         plan = self._target()
         reference = -math.inf                                        # until when the PID reference is usable for a start
@@ -685,7 +694,7 @@ class MotorDriver:
             elif self.state not in FAULTS:
                 self._enter_inhibited()                              # a zero is the next request
             self._regulated = -math.inf
-        self._span.append(self._in_force)
+        self._span.append(self._segment())
         if r.ok:
             self._last_ack = r.t_reply
             if limit:
@@ -717,6 +726,7 @@ class MotorDriver:
         self._note(STATE_NAMES[state])
         self.state, self.fault_reasons, self._previous = state, [why], (0.0, 0.0)
         self._zero_pending = True
+        self._span.append(self._segment())
         if state == FAULT_RESET:
             self._stop_after_reset()
         else:
@@ -767,11 +777,11 @@ class MotorDriver:
             if not faulted:
                 self._odom = self.odometry.integrate(s)
             self._measured = (s.delta[0] * self.cfg.tf / s.dt, s.delta[1] * self.cfg.tf / s.dt)
-            if self._in_force is None and s.t >= self._outlived:     # ended by the auto-stop; the interval up to here is still unknown
+            if self._in_force is None and s.t >= self._outlived:     # ended by the auto-stop; the target up to here is still unknown
                 self._in_force = ((0, 0), False)
             self._monitor(s.dt)
         elif s.kind != enc.AMBIGUOUS:                                # measuring begins again; an ambiguous reply is a missed one
-            self._span = [self._in_force]
+            self._span = [self._segment()]
             for w in (w for wheels in self._faults.values() for w in wheels):
                 w.update(0.0, None)
         if faulted:
@@ -787,37 +797,58 @@ class MotorDriver:
         zero = self._in_force is not None and self._in_force[0] == (0, 0)
         end = self.clock() + (0.0 if zero else self.cfg.auto_stop + self.cfg.tf)
         self._outlived = min(self._outlived, end)                    # no target follows the first recognition: a further reset adds no time
-        self._in_force, self._span = None, [None]
+        self._in_force = None
+        self._span = [self._segment()]
         self._errors.clear()
         for w in (w for wheels in self._faults.values() for w in wheels):
             w.update(0.0, None)                                      # evidence begins again; an active fault stays
 
+    def _segment(self) -> tuple[tuple[tuple[int, int], bool] | None, bool]:
+        """What holds from now on: (`_in_force`, motion authority withdrawn by this driver). Neither is derived from the other."""
+        return self._in_force, self.state != ACTIVE
+
     def _monitor(self, dt: float) -> None:
-        """One accepted interval of dt seconds against every target in force during it (module docstring)."""
-        span, self._span = self._span, [self._in_force]              # the first: in force when the interval began
+        """One accepted interval of dt seconds against everything that held during it (module docstring)."""
+        span, self._span = self._span, [self._segment()]             # the first: what held when the interval began
         m, t, limits = self._measured, self._last_accepted, self.cfg.monitor
         if limits is not None:
-            known = None not in span and dt <= self.settings.known_interval_s
             for code, wheels in self._faults.items():
                 for i in (0, 1):
-                    fits = {self._inconsistent(code, target, acked, i, m[i], limits) for target, acked in span} if known else {None}
+                    fits = {self._inconsistent(code, *(force or (None, False)), i, m[i], limits, withdrawn) for force, withdrawn in span}
+                    if dt > self.settings.known_interval_s:
+                        fits = {None}
                     if wheels[i].update(dt, fits.pop() if len(fits) == 1 else None):
                         self.events[code] += 1
                         self._note(f"detected {code}")
-                        self.gate.interrupt(f"{code}: {CONSISTENCY[code]} ({('left', 'right')[i]} wheel: measured {m[i]:.1f} "
-                                            f"counts/frame, target {span[-1][0][i]})")
+                        self._evidence[code] = self._measured_against(span[-1], [j for j in (0, 1) if wheels[j].active])
+                        self.gate.interrupt(self._alert(code))
                         self._zero_pending = self._zero_pending or self.state == INHIBITED      # once more
-        if span[-1] is not None:
-            target = span[-1][0]
+        if span[-1][0] is not None:
+            target = span[-1][0][0]
             self._errors.append((t, target[0] - m[0], target[1] - m[1]))
         while self._errors and t - self._errors[0][0] > self.settings.tracking_window_s:
             self._errors.popleft()
 
+    def _measured_against(self, segment: tuple, wheels: list[int]) -> str:
+        """The evidence of a fault: what was measured, and what was known of authority and target. No cause."""
+        force, withdrawn = segment
+        target = "target of the controller not known" if force is None else f"target {list(force[0])}" + ("" if force[1] else ", not confirmed")
+        return (", ".join(f"{('left', 'right')[i]} wheel" for i in wheels) + f" at {[round(self._measured[i], 1) for i in wheels]} counts/frame, "
+                f"motion authority {'withdrawn' if withdrawn else 'held'}, {target}")
+
+    def _alert(self, code: str) -> str:
+        return f"{code}: {CONSISTENCY[code]} ({self._evidence[code]})"
+
     @staticmethod
-    def _inconsistent(code: str, target: tuple[int, int], acked: bool, i: int, m: float, x: MonitorLimits) -> bool | None:
-        """None: no evidence either way."""
+    def _inconsistent(code: str, target: tuple[int, int] | None, acked: bool, i: int, m: float, x: MonitorLimits,
+                      withdrawn: bool = False) -> bool | None:
+        """None: no evidence either way. target None: not known, which matters to uncommanded motion only under an authorization."""
         if code == FLT_UNCOMMANDED:
-            return target == (0, 0) and abs(m) >= x.uncommanded_measured
+            if abs(m) < x.uncommanded_measured:
+                return False
+            return True if withdrawn or target == (0, 0) else None if target is None else False
+        if target is None:
+            return None
         if code == FLT_NO_MOTION:
             still = abs(target[i]) >= x.no_motion_target and abs(m) < x.no_motion_measured
             return None if still and not acked else still
@@ -829,7 +860,7 @@ class MotorDriver:
         c, now = self.cfg, self.clock()
         d = self._decide()
         if self.state in FAULTS or (self.state == CLOSED and self.fault_reasons):
-            reasons = tuple(self.fault_reasons)
+            reasons = tuple(self.fault_reasons) + tuple(self._alert(c) for c, w in self._faults.items() if any(x.active for x in w))
         elif self.state in (CLOSED, BOOT_WAIT, VERIFYING):
             reasons = (self.role_reason,)
         elif self.state == ACTIVE:

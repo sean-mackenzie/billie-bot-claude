@@ -64,7 +64,8 @@ TEXT = {
     FLT_NO_MOTION: "motion commanded and acknowledged, none measured; motor power is not sensed, so absent motor power, a stall, "
                    "a broken encoder path and a dead band cannot be told apart",
     FLT_TRACK: "measured wheel motion exceeds the target by more than the tracking bound, or opposes it",
-    FLT_UNCOMMANDED: f"measured wheel motion without a command, or motion that did not cease after a stop; {PHYSICAL_INTERVENTION}",
+    FLT_UNCOMMANDED: "measured wheel motion while none is authorized or commanded, or motion that did not cease after a stop; an earlier target "
+                     f"that still runs, coasting and an outside force look alike; {PHYSICAL_INTERVENTION}",
     FLT_PUBLISHER: "the authorized-command path does not have exactly its one publisher",
     FLT_POWER: "battery state critical", FLT_CFG: "configuration, interface version or latch record cannot be relied on"}
 # BaseStatus and other message constants this module depends on; test_supervisor_core.py compares them.
@@ -241,13 +242,20 @@ class Supervisor:
         for code, (n, flags) in counts.items():
             if n > done.get(code, 0) or any(flags):
                 what = ("a second publisher on /motion/cmd_authorized or /safety/motion_authorization, seen by the motor driver"
-                        if code == FLT_PUBLISHER else f"target {list(m.target_cpf)}, measured {[round(float(x), 1) for x in m.measured_cpf]} "
-                        f"counts/frame (left, right), {n} event(s)")
+                        if code == FLT_PUBLISHER else self._motion_detail(m, code, n))
                 self.latch(t, code, what)
         if any(n > done.get(c, 0) for c, (n, _) in counts.items()):
             self.state.base_events = {"instance": m.instance_id, **{c: int(n) for c, (n, _) in counts.items()}}
             self.unsaved = True
         self._cessation(m, t)
+
+    @staticmethod
+    def _motion_detail(m: Any, code: str, events: int) -> str:
+        """What the status shows, and the driver's own evidence while it reports the condition. `target_cpf` is what was sent in that cycle;
+        without a command it is a default and says nothing of the target the controller has (INC4B6-F01)."""
+        sent = f"sent in this cycle: target {[int(x) for x in m.target_cpf]}" if m.command_sent else "no motor command in this cycle"
+        said = next((f"; driver: {r[r.rfind('(') + 1:-1]}" for r in reversed(m.reasons) if r.startswith(code) and r.endswith(")")), "")
+        return f"measured {[round(float(x), 1) for x in m.measured_cpf]} counts/frame (left, right), {events} event(s); {sent}{said}"
 
     def on_sensor_status(self, m: Any, t: float, held: float = 0.0) -> None:
         self.sensor.offer(m, stamp_ns(m.header), t, held=held)

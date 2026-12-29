@@ -102,6 +102,13 @@ def nothing_raised(reports):
     return all(not any(r.events.values()) and not any(r.no_motion + r.tracking_fault + r.uncommanded) for r in reports)
 
 
+def ran_on_without_authority(reports):
+    """Both wheels turned for 0.3 s and more after the authority was withdrawn, because the controller still ran its target: one event each
+    (OD-INC4B6-01, Option B), found within 0.3 s and two cycles of the recognition. No missing motion and no tracking fault."""
+    n = first(reports, core.FLT_UNCOMMANDED)
+    return n in (9, 10) and reports[n].uncommanded == (True, True) and {k: v for k, v in reports[-1].events.items() if v} == {core.FLT_UNCOMMANDED: 2}
+
+
 # ------------------------------------------------------------------------------------ one zero, at once
 def test_a_target_that_ran_into_the_restarted_controller_is_ended_in_the_cycle_that_shows_the_reset():
     rig = retained()
@@ -249,7 +256,7 @@ def test_a_refused_zero_is_reported_and_not_repeated():
     assert set(written) == {b"e\r"} and not shut_down(rig) and all(r.zero_unconfirmed for r in reports)
     moving = [r.sample.t for r in reports if r.measured_cpf and max(r.measured_cpf) > 1]
     assert 0.45 < moving[-1] - t_target < 0.5 + 2 / 30                       # ended by the controller alone
-    assert nothing_raised(reports), reports[-1].events                       # unknown is not a missing motion
+    assert ran_on_without_authority(reports), reports[-1].events             # nor is what is unknown a missing motion
 
 
 @pytest.mark.parametrize("k", range(1, 6))
@@ -267,7 +274,8 @@ def test_a_partly_written_zero_is_executed_once_at_most(k):
     assert executed.count((b"m", 0, 0)) == (k > 1) and {x for x in executed if x[0] != b"e"} <= {(b"m", 0, 0)}
     assert written.count(b"\r") == (k > 1) and set(written) <= {b"\r", b"e\r"} and written[:-1].count(b"\r") == (k > 1)
     assert all(r.zero_unconfirmed and r.zero_command == core.ZERO_NOT_ISSUED for r in reports)
-    assert reports[-1].measured_cpf is not None and nothing_raised(reports) and not shut_down(rig)
+    assert reports[-1].measured_cpf is not None and not shut_down(rig)
+    assert nothing_raised(reports) if k > 1 else ran_on_without_authority(reports)                 # the letter leaves the target in force
 
 
 @pytest.mark.parametrize("k", range(1, 6))
@@ -402,25 +410,26 @@ def test_a_stall_before_the_reset_stays_a_fault():
 @pytest.mark.parametrize("before", [retained, stopped])
 @pytest.mark.parametrize("speed", [(10, 10), (0, -10)])
 def test_wheels_turned_after_the_reset_are_uncommanded_motion(before, speed):
+    """If the reset ended the authority, the first interval holds that as well and does not count; if there was none, it does."""
     rig = before()
     reveal(rig)
     reports = imposed(rig, *speed, 20)
     n = first(reports, core.FLT_UNCOMMANDED)
-    assert n is not None and 9 <= n <= 11 and reports[n].uncommanded == tuple(x != 0 for x in speed)       # the first interval holds the reset
+    assert n in ((9, 10) if before is retained else (8, 9)) and reports[n].uncommanded == tuple(x != 0 for x in speed)
     assert reports[-1].state == core.FAULT_RESET and "FLT-BASE-RESTART" in reports[-1].reasons[0]
     assert not reports[-1].events[core.FLT_NO_MOTION] and not reports[-1].events[core.FLT_TRACK]
     assert rig.port.sent()[-20:] == [b"e"] * 20
 
 
-@pytest.mark.parametrize("before, earliest", [(retained, 0.5 + 0.3), (stopped, 0.3)])
+@pytest.mark.parametrize("before, earliest", [(retained, 0.3 + 1 / 30), (stopped, 0.3)])
 def test_uncommanded_motion_is_seen_when_the_zero_was_refused(before, earliest):
-    """A target from before the detection can run until the auto-stop: until then motion is unknown, not uncommanded. After it, or if
-    the last command before the reset was a zero, no command explains it."""
+    """A target from before the detection can run until the auto-stop. That says why the wheels may turn and not that they may: the authority is
+    withdrawn, and nothing waits for the auto-stop (OD-INC4B6-01, Option B)."""
     rig = before()
     reveal(rig, (is_zero, ("short", 0)))
     reports = imposed(rig, 61, 61, 45)
     n = first(reports, core.FLT_UNCOMMANDED)
-    assert n is not None and earliest - 0.01 <= (n + 1) / 30 <= earliest + 0.15
+    assert n is not None and earliest - 0.001 <= (n + 1) / 30 <= earliest + 1 / 30 + 0.001
     assert not reports[-1].events[core.FLT_NO_MOTION] and not reports[-1].events[core.FLT_TRACK]
 
 
@@ -448,6 +457,11 @@ def said(reports):
     return [what for r in reports for _, what in r.log]
 
 
+def attributed(reports, t):
+    """Seconds after t at which the driver took the target for zero: then the measurement is compared with one again."""
+    return next((r.t for r in reports if r.tracking_error is not None), float("nan")) - t
+
+
 def pushed(rig, cycles=45, speed=10):
     """Turned by hand from now on. Returns (reports, index of the report with the first detection)."""
     first_rules, rig.port.rules = rig.port.rules, []
@@ -470,9 +484,9 @@ def reported_as_before(rig, reports):
 @pytest.mark.parametrize("before", [retained, stopped, between_cycles])
 @pytest.mark.parametrize("k", PART)
 def test_a_completed_part_ends_the_doubt_about_the_target_as_a_whole_zero_does(before, k):
-    """The motion begins at once after the recognition. The interval in which the CR executes the zero is unknown; the next one is the first
-    that counts, and all of them do. After a zero that was written in full it is the same interval. The CR makes this one 3 ms shorter, which
-    can cost one more cycle to reach 0.3 s."""
+    """The motion begins at once after the recognition. What counts is the withdrawal of the authority and not what is known of the zero: the
+    interval in which the reset ended it does not count, later ones do, also the one in which the CR executes the zero. That one is 3 ms
+    shorter, which can cost one more cycle to reach 0.3 s."""
     whole = before()
     reveal(whole)
     _, want = pushed(whole)
@@ -482,7 +496,7 @@ def test_a_completed_part_ends_the_doubt_about_the_target_as_a_whole_zero_does(b
     reports, n = pushed(rig)
     assert COMPLETED in said(reports[:1]) and said(reports).count(COMPLETED) == 1 and proven(rig)
     assert want <= n <= want + 1
-    counted = [r.sample.dt for r in reports[1:n + 1]]                        # reports[0] ends the interval that holds the CR
+    counted = [r.sample.dt for r in reports[before is not stopped:n + 1]]    # `stopped`: there was no authority to end
     assert sum(counted) >= 0.3 - 1e-9 > sum(counted[:-1])
     assert [x[1:] for x in rig.port.executed[executed:] if x[1] != b"e"] == [(b"m", 0, 0)]
     reported_as_before(rig, reports)
@@ -502,7 +516,7 @@ def test_a_completed_part_makes_no_fault_of_wheels_that_stand(k):
 @pytest.mark.parametrize("k", PART)
 @pytest.mark.parametrize("late", [0.025, 0.045, 0.09])
 def test_a_late_reply_to_the_cr_proves_the_zero_when_it_arrives(k, late):
-    """No other request can have caused it. The interval in which it arrives does not count."""
+    """No other request can have caused it. The reply to the poll waits behind it, is lost and leaves a gap: the evidence begins after that."""
     rig = retained()
     partly(rig, k, (is_part(k), ("delay", late)))
     reports, n = pushed(rig)
@@ -522,12 +536,15 @@ NOT_PROVEN = {
 @pytest.mark.parametrize("why", NOT_PROVEN)
 @pytest.mark.parametrize("k", PART)
 def test_a_completion_that_is_not_proven_leaves_the_target_unknown(k, why):
-    """Only the time after which no target can still run ends the doubt then, 0.533 s after the recognition."""
+    """Only the time after which no target can still run ends the doubt about the target, 0.533 s after the recognition. The motion is reported long
+    before and says that the target is not known (OD-INC4B6-01, Option B)."""
     rig = retained()
     partly(rig, k, *NOT_PROVEN[why](k))
+    t = rig.clock.t
     reports, n = pushed(rig)
     assert COMPLETED not in said(reports) and not proven(rig)
-    assert 0.533 + 0.3 - 0.034 <= (n + 1) / 30 <= 0.533 + 0.3 + 0.1, n
+    assert n in (9, 10) and "target of the controller not known" in reports[n].reasons[1]
+    assert 0.533 - 0.034 <= attributed(reports, t) <= 0.533 + 0.1
     reported_as_before(rig, reports)
 
 
@@ -553,8 +570,9 @@ def test_a_surplus_reply_does_not_prove_the_completion(k, answered):
     rig = retained()
     reveal(rig, (is_e, ("extra", OK)), (is_zero, ("short", k)))
     rig.port.rules = [] if answered else [(is_part(k), "drop")]
+    t = rig.clock.t
     reports, n = pushed(rig)
-    assert COMPLETED not in said(reports) and not proven(rig) and n > 20
+    assert COMPLETED not in said(reports) and not proven(rig) and attributed(reports, t) > 0.49 and n in (9, 10, 11)
     reported_as_before(rig, reports)
 
 
@@ -591,8 +609,9 @@ def test_a_lone_letter_is_not_completed():
     """The `e` replaces it: nothing was executed and the target from before runs until its auto-stop."""
     rig = retained()
     partly(rig, 1)
+    t = rig.clock.t
     reports, n = pushed(rig)
-    assert COMPLETED not in said(reports) and rig.port.executed[-1][1] == b"e" and not proven(rig) and n >= 23
+    assert COMPLETED not in said(reports) and rig.port.executed[-1][1] == b"e" and not proven(rig) and attributed(reports, t) > 0.49 and n in (9, 10)
     reported_as_before(rig, reports)
 
 
@@ -602,10 +621,10 @@ def test_a_reset_that_empties_the_line_buffer_before_the_cr_proves_nothing(k):
     rig = retained()
     partly(rig, k)
     rig.port.restart()
-    executed = len(rig.port.executed)
+    executed, t = len(rig.port.executed), rig.clock.t
     reports, n = pushed(rig)
     assert {x[1] for x in rig.port.executed[executed:]} == {b"e"}
-    assert COMPLETED not in said(reports) and not proven(rig) and n > 20
+    assert COMPLETED not in said(reports) and not proven(rig) and attributed(reports, t) > 0.49 and n in (9, 10, 11)
     reported_as_before(rig, reports)
 
 
@@ -622,9 +641,9 @@ def test_no_target_of_before_the_reset_comes_back_with_the_completion(k, speed):
 
 
 def test_a_further_reset_does_not_put_off_the_time_at_which_every_target_has_ended():
-    """The zero was refused, so only that time ends the doubt. No target was sent after the first recognition: a second reset can end one
-    earlier and never later. Each reset still breaks the evidence."""
-    def detected(again):
+    """The zero was refused, so only that time ends the doubt about the target. No target was sent after the first recognition: a second reset can end
+    one earlier and never later. The motion was reported before the second reset, which does not erase that and makes no new event of it."""
+    def known(again):
         rig = retained()
         reveal(rig, (is_zero, ("short", 0)))
         t = rig.clock.t
@@ -633,9 +652,11 @@ def test_a_further_reset_does_not_put_off_the_time_at_which_every_target_has_end
             rig.port.restart()
         reports += imposed(rig, 45, 45, 30)
         assert reports[-1].resets_detected == 1 + again and rig.port.sent()[-44:] == [b"e"] * 44 and not shut_down(rig)
-        return next(r.t for r in reports if r.events[core.FLT_UNCOMMANDED]) - t
-    once, twice = detected(False), detected(True)
-    assert 0.533 + 0.3 - 0.01 <= once <= 0.533 + 0.4 and twice <= once + 0.034
+        assert first(reports, core.FLT_UNCOMMANDED) in (9, 10) and all(r.uncommanded == (True, True) for r in reports[10:])
+        assert reports[-1].events[core.FLT_UNCOMMANDED] == 2
+        return attributed(reports, t)
+    once, twice = known(False), known(True)
+    assert 0.533 - 0.01 <= once <= 0.533 + 0.1 and twice <= once + 0.034
 
 
 def test_a_zero_that_never_arrived_shows_in_the_measured_motion():
@@ -673,7 +694,9 @@ def test_random_schedules_never_yield_a_second_motor_command_or_a_false_statemen
         rig.port.rules = [(hit(at), "reset")] + [(hit(k), "drop" if u < loss else ("delay", rng.uniform(0.0, 0.09)))
                                                  for k in range(1, 40) if (u := rng.random()) < loss + late]
         stop = rng.choice([None, rng.randint(0, 4)])
+        report = None
         for k in range(12):
+            before = report.state if report else core.ACTIVE
             if stop is not None and k >= stop:
                 rig.sup.standby()
                 report = rig.cycle()
@@ -693,13 +716,21 @@ def test_random_schedules_never_yield_a_second_motor_command_or_a_false_statemen
         assert motor in ([], [(b"m", 0, 0)]), (seed, motor)
         assert not shut_down(rig), seed
         for r in reports:
-            assert r.state == core.FAULT_RESET and "FLT-BASE-RESTART" in r.reasons[0] and not any(r.events.values()), seed
+            assert r.state == core.FAULT_RESET and "FLT-BASE-RESTART" in r.reasons[0], seed
+            assert not r.events[core.FLT_NO_MOTION] and not r.events[core.FLT_TRACK], seed
             assert r.zero_command < core.ZERO_EXECUTED or motor, (seed, "claimed, never executed")
             assert r.zero_unconfirmed == (r.zero_command < core.ZERO_EXECUTED), seed
+        # The wheels follow the controller: uncommanded motion is reported exactly if they were measured to turn on for 0.3 s.
+        longest = total = 0.0
+        for r in reports[1 + (before == core.ACTIVE):]:
+            total = total + r.sample.dt if r.measured_cpf and max(r.measured_cpf) >= 3 and r.sample.dt < 0.08 else total if r.sample is None or r.sample.kind == "AMBIGUOUS" else 0.0
+            longest = max(longest, total)
+        assert reports[-1].events[core.FLT_UNCOMMANDED] == 2 * (longest >= 0.3 - 1e-9), (seed, longest)
+        seen["ran on"] += longest >= 0.3
         completed = COMPLETED in said(reports)
         assert not completed or (motor and rig.driver._in_force == ((0, 0), True) and all(r.zero_command == core.ZERO_NOT_ISSUED for r in reports)), seed
         seen["completed"] += completed
         seen["acknowledged" if reports[0].command_acknowledged else "written" if reports[0].command_sent else "cut"] += 1
         seen["confirmed late"] += reports[0].zero_unconfirmed and not reports[-1].zero_unconfirmed
         seen["retained target"] += any(line not in (ZERO, b"e") for line in lines[n + at:shown])
-    assert min(seen[k] for k in ("acknowledged", "written", "cut", "confirmed late", "retained target", "completed")) >= 20, seen
+    assert min(seen[k] for k in ("acknowledged", "written", "cut", "confirmed late", "retained target", "completed", "ran on")) >= 20, seen

@@ -66,19 +66,22 @@ def test_a_retained_target_ends_within_one_poll_and_not_with_the_auto_stop(phase
 
 
 def test_without_the_zero_the_controller_runs_the_target_until_its_auto_stop():
-    """Control: the write of the zero is refused. The independent auto-stop ends the target, and standing wheels are no fault."""
+    """Control: the write of the zero is refused. The independent auto-stop ends the target. That the wheels turned for half a second without any
+    authority is reported (OD-INC4B6-01, Option B); that they stand afterwards is no fault."""
     r = Run([reset("e")], refuse=0)
     assert [x for _, x in r.motor] == [(31, 31)] and r.shown.zero_command == core.ZERO_NOT_ISSUED and r.shown.zero_unconfirmed
     (t, moving), *_ = [a for a in r.auto_stops if a[1]]
     assert 500 < t - r.motor[0][0] <= 503 and r.counts_after(200) > 20
-    assert r.codes == set() and r.reports[-1].zero_unconfirmed and r.reports[-1].measured_cpf == (0.0, 0.0)
+    assert r.codes == {core.FLT_UNCOMMANDED} and detected(r) < t and r.reports[-1].uncommanded == (False, False)
+    assert r.reports[-1].zero_unconfirmed and r.reports[-1].measured_cpf == (0.0, 0.0)
 
 
 @pytest.mark.parametrize("k", range(1, 6))
 def test_a_partly_written_zero_reaches_the_controller_once_at_most(k):
     r = Run([reset("e")], refuse=k)
     zeros = [x for _, x in r.motor[1:]]
-    assert zeros == ([(0, 0)] if k > 1 else []) and r.reports[-1].zero_unconfirmed and r.codes == set()
+    assert zeros == ([(0, 0)] if k > 1 else []) and r.reports[-1].zero_unconfirmed
+    assert r.codes == (set() if k > 1 else {core.FLT_UNCOMMANDED})                      # after a letter the target runs on
     assert bool([a for a in r.auto_stops if a[1]]) == (k == 1)                          # a lone letter is no zero
 
 
@@ -113,16 +116,22 @@ def test_the_coast_after_a_completed_part_is_not_uncommanded_motion(k):
     assert 0.1 < sum(fast) < 0.3 and after[-1].measured_cpf == (0.0, 0.0) and r.codes == set()
 
 
-@pytest.mark.parametrize("refuse, duration_ms, seen", [(0, 400, False), (0, 800, True), (1, 400, False), (1, 800, True)])
-def test_what_is_missed_while_the_controller_can_still_run_the_target(refuse, duration_ms, seen):
-    """The limit that stays (P-MOB-18): a zero that was refused, or a lone letter, ends nothing. The controller does run the target, until its
-    auto-stop 501 ms after it. Up to 0.533 s after the recognition the driver cannot tell which motion has no command; a push that
-    does not leave 0.3 s of evidence after that is not reported."""
+@pytest.mark.parametrize("refuse, duration_ms", [(0, 400), (0, 800), (1, 400), (1, 800)])
+def test_motion_is_reported_while_the_controller_can_still_run_the_target(refuse, duration_ms):
+    """A zero that was refused, or a lone letter, ends nothing: the controller runs the target until its auto-stop 501 ms after it, and the wheels
+    are pushed as well. Nobody has to tell these apart for the alarm: they turn without authority. It comes when the accepted samples hold 0.3 s of
+    it and says that the target is not known. (The reset itself brakes the wheels of the model: one interval at 2.95 counts/frame, just below the
+    limit, about 0.2 s after it, begins the evidence anew.) Before OD-INC4B6-01 (Option B) it came at 833 ms or, for 400 ms, never."""
     begin = Run([reset("e")], refuse=refuse)
     r = Run([reset("e"), push(begin, 250, duration_ms)], refuse=refuse)
     assert [a[0] for a in r.auto_stops if a[1]][0] == r.motor[0][0] + 501 and [x for _, x in r.motor] == [(31, 31)]
-    assert (core.FLT_UNCOMMANDED in r.codes) == seen and core.FLT_NO_MOTION not in r.codes and core.FLT_TRACK not in r.codes
-    assert not seen or 533 + 300 <= detected(r) <= 533 + 300 + 100
+    assert r.codes == {core.FLT_UNCOMMANDED}
+    total, end = 0.0, None
+    for x in r.reports[r.reports.index(r.shown) + 2:]:                       # behind the interval in which the authority ended
+        total = total + x.sample.dt if max(x.measured_cpf) >= 3 else 0.0
+        end = x.sample.t if end is None and total >= 0.3 - 1e-9 else end
+    assert 0 <= detected(r) - (r.rig.port.us(end) - r.t0) / 1e3 < 5 and detected(r) < r.motor[0][0] + 501
+    assert next(x for x in r.reports if x.events[core.FLT_UNCOMMANDED]).reasons[1].endswith("target of the controller not known)")
 
 
 def test_a_second_reset_that_empties_the_line_buffer_leaves_no_zero_to_complete():

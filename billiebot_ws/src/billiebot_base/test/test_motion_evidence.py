@@ -223,7 +223,7 @@ def test_an_interval_with_the_old_and_the_new_target_accuses_neither():
     j = core.MotorDriver._inconsistent
     assert not j(core.FLT_TRACK, (25, 25), True, 0, 36.0, LIMITS) and j(core.FLT_TRACK, (8, 8), True, 0, 36.0, LIMITS)
     rig = running(0.1)
-    rig.driver._span = [((25, 25), True), ((8, 8), True)]
+    rig.driver._span = [(((25, 25), True), False), (((8, 8), True), False)]              # under one authorization
     rig.driver._measured, rig.driver._last_accepted = (36.0, 36.0), rig.clock.t
     before = [w.measured for w in rig.driver._faults[core.FLT_TRACK]]
     rig.driver._monitor(CYCLE)
