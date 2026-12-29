@@ -331,15 +331,18 @@ def wire(sim: Simulator) -> list[tuple[float, str, tuple[int, int] | None]]:
 
 def overlapping(sim: Simulator, deadline_s: float, tolerance_s: float = 0.005) -> list[tuple[float, float]]:
     """Requests that arrived before the reply to the previous request was sent and before its reply deadline had passed:
-    (time, interval). Empty when the transactions of the stopped simulator were strictly sequential."""
+    (time, interval). Empty when the transactions of the stopped simulator were strictly sequential. Compared in the simulator's whole
+    microseconds: a reply and the next request can share one of its steps of 1 ms, and as sums of seconds since 1970 they then differ by
+    0.24 us in either direction."""
     out, previous, replied = [], None, None
     for t, e in events(sim, "COMMAND", "REPLY"):
+        now = e["t_us"]
         if e["kind"] == "REPLY":
-            replied = t + e["detail"]["delay_us"] * 1e-6
+            replied = now + e["detail"]["delay_us"]
             continue
-        if previous is not None and not (replied is not None and replied <= t) and t - previous < deadline_s - tolerance_s:
-            out.append((t, t - previous))
-        previous, replied = t, None
+        if previous is not None and not (replied is not None and replied <= now) and (now - previous) * 1e-6 < deadline_s - tolerance_s:
+            out.append((t, (now - previous) * 1e-6))
+        previous, replied = now, None
     return out
 
 

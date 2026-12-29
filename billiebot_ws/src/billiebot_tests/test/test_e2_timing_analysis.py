@@ -4,6 +4,8 @@ Times are like the recorded ones, whole milliseconds on top of a system time, wh
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from billiebot_tests.e2_harness.timing import Criteria, auto_stop, intervals, stationary, sustained
@@ -136,3 +138,15 @@ def test_a_literal_miss_stays_a_miss_whatever_the_allowance():
     assert x["within_diagnostic_bound"] and y["literal"] == "MET" and z["literal"] == "NOT MET" and not z["within_diagnostic_bound"]
     p = c.properties()
     assert p["criterion SVO-X: stage <= 0.300"].startswith("NOT MET 2/3 max 0.301") and "diagnostic only" in p["criterion SVO-X: stage <= 0.300"]
+
+
+# ------------------------------------------------------------------ one request at a time
+@pytest.mark.parametrize("early_us, reported", [(0, False), (1, True), (1000, True)])
+def test_a_request_in_the_very_step_of_the_reply_is_sequential_and_one_before_it_is_not(early_us, reported):
+    """Found in a full E2 run of INC-4B7, the first time below: as a sum of seconds the reply was 0.24 us behind the request."""
+    from billiebot_tests.e2_harness.drivers import overlapping
+    for t in range(16_936_000, 17_136_000, 1000):
+        rows = [("COMMAND", t, {}), ("REPLY", t, {"delay_us": 12_000}), ("COMMAND", t + 12_000 - early_us, {})]
+        events = [{"kind": kind, "t_us": at, "detail": detail} for kind, at, detail in rows]
+        sim = SimpleNamespace(summary=lambda: {"wall_start_epoch_s": 1798517955.509832}, events=lambda: events)                            # noqa: B023
+        assert bool(overlapping(sim, 0.020)) == reported, t
