@@ -25,8 +25,8 @@ from billiebot_interfaces.msg import BatteryRaw, NodeStatus, PowerStatus, Sensor
 from . import battery_core as core
 from .evidence import ReceiptClock
 from .node_common import PARAMETERS, parameters, run, snapshot, status_publisher
-from .latches import Spaced
 from .power_history import HistoryStore
+from .spaced import Spaced
 
 PERIOD, TICK = 0.2, 0.05                             # [s] nominal rate of both topics; evaluation
 CONSTANTS = {"battery_divider_ratio": "ratio", "adc_reference_voltage": "reference"}

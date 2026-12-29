@@ -12,6 +12,7 @@ from billiebot_interfaces import msg
 from billiebot_safety import supervisor_core as core
 from billiebot_safety.arbiter_core import Arbiter, ArbiterConfiguration
 from billiebot_safety.latches import LatchStore, StoreError
+from billiebot_safety.spaced import RETRY
 from test_decision_time import BOTH, Node
 from test_stop_confirmation import fakes
 from world import ENVELOPES, GW, HOST, MAN, MM, NAV, World, configuration
@@ -261,6 +262,10 @@ def test_a_withdrawal_of_the_record_that_fails_is_repeated_until_it_is_written(t
     n.tick()
     assert disk.record().authority and not w.s.authorized
     n.tick()
+    assert disk.record().authority                           # the next attempt waits (INC-5); until then a successor assumes the worst
+    for _ in range(2):                                       # one more is refused
+        w.t += RETRY + 0.01
+        n.tick()
     assert not disk.record().authority and not w.s.store_problem and not w.s.state.latches
     assert all(x.source == 0 for x in n.leases)
 

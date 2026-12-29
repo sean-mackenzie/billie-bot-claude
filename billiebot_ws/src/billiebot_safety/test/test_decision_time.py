@@ -13,6 +13,7 @@ from billiebot_interfaces.msg import BaseStatus, OperatorHeartbeat
 from billiebot_safety import supervisor_core as core
 from billiebot_safety import supervisor_node as node
 from billiebot_safety.evidence import ReceiptClock
+from billiebot_safety.spaced import Spaced
 from world import GW, MAN, NAV, World
 
 BOTH = pytest.mark.parametrize("source", [MAN, NAV], ids=["manual", "navigation"])
@@ -22,7 +23,7 @@ class Node(node.SafetySupervisor):
     def __init__(self, w, monkeypatch):                      # not rclpy's: there is no graph
         self.w, self.core, self.invalid, self._last = w, w.s, "", None
         self.topics, self.services_, self.leases, self.beat = {}, {}, [], 10**6
-        self.receipts = ReceiptClock(w.t, node.TICK)
+        self.receipts, self._spaced = ReceiptClock(w.t, node.TICK), Spaced(lambda: w.t)
         monkeypatch.setattr(node, "time", SimpleNamespace(monotonic=lambda: self.w.t))
         self._listen()
         self._offer_services()

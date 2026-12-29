@@ -33,7 +33,7 @@ def test_the_executables_do_not_load_each_other():
 
 
 def test_decision_modules_use_no_ros():
-    for name in ("supervisor_core", "arbiter_core", "hold", "evidence", "latches", "compatibility", "eligibility", "settings", "battery_core", "power_history", "shutdown_core"):
+    for name in ("supervisor_core", "arbiter_core", "hold", "evidence", "latches", "compatibility", "eligibility", "settings", "battery_core", "power_history", "shutdown_core", "spaced"):
         assert not {i for i in imports(CODE / f"{name}.py") if i.split(".")[0] in ("rclpy", "tf2_ros", "billiebot_interfaces")}, name
 
 

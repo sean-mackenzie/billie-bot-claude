@@ -36,10 +36,11 @@ from billiebot_interfaces import msg, srv
 from . import settings
 from .compatibility import Compatibility, Identity
 from .evidence import ReceiptClock
-from .latches import Inhibited, LatchStore, Spaced, StoreError
+from .latches import Inhibited, LatchStore, StoreError
 from . import faults
 from . import supervisor_core as core
 from .node_common import PARAMETERS, envelope_message, parameters, run, snapshot, status_publisher
+from .spaced import Spaced
 
 LEASE, COMMAND = "/safety/motion_authorization", "/motion/cmd_authorized"
 TICK = 0.05                                          # [s] of the receipt clock and of the evaluation

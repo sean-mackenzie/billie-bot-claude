@@ -176,7 +176,7 @@ def test_an_invalid_start_says_when_it_cannot_record(tmp_path, monkeypatch):
 
 def test_a_failed_write_is_not_repeated_at_once():
     """INC-5: writes to a slow, failing disk one after the other left the supervisor no time to answer the operator."""
-    from billiebot_safety.latches import RETRY, Spaced
+    from billiebot_safety.spaced import RETRY, Spaced
     now, tried = [0.0], []
 
     def save(ok, takes=0.4):
