@@ -68,6 +68,8 @@ CESS_NONE, CESS_PENDING, CESS_CONFIRMED, CESS_CONTINUES, CESS_UNAVAILABLE = rang
 CANCEL_UNKNOWN, CANCEL_NOT_APPLICABLE, CANCEL_CONFIRMED, CANCEL_REQUESTED, CANCEL_REFUSED, CANCEL_NOT_CONFIRMED = range(6)   # StopEvidence NAVIGATION_CANCEL_*
 ANSWERS = {1: CANCEL_CONFIRMED, 2: CANCEL_REFUSED}                                              # MissionStatusV2 CANCEL_*
 FOREIGN_NONE, FOREIGN_ACTIVE = 1, 2                                                             # MissionStatusV2 FOREIGN_GOAL_*
+# One device and one status: what C3, C4 and C8 find in it after one of these is the state that the fault left, not a cause of its own.
+OF_THE_DRIVER = {FLT_ROLE_MOTOR, FLT_COMM, FLT_RESTART, FLT_NO_MOTION, FLT_TRACK, FLT_UNCOMMANDED, FLT_PUBLISHER}
 STORE_READY = 1
 STORE_AGE = HOST_AGE = 5.0                                   # [s] IF-ROS-40, -41 (SW §11.5); reporting only, no authority depends on them
 THERMAL, ACOUSTIC, PI_LINK = "thermal_camera", "acoustic_monitor", "CND-PI-LINK"
@@ -95,6 +97,7 @@ class Stop:
     cls: int = 0                                             # StopEvidence CLASS_*
     outcome: int = faults.OUTCOME_NONE
     mission: str = ""                                        # the mission that was authorized
+    source: int = SOURCE_NONE
     zero: int = 0
     cancellation: int = CANCEL_UNKNOWN
     request: int = 0                                         # of the navigation cancellation, asked of the mission manager
@@ -179,36 +182,95 @@ class Supervisor:
     def _end(self, t: float, mode: int, cause: str, codes: Sequence[str] = ()) -> None:
         """Authority ends now; the caller publishes the revocation next. With it goes the request to the mission manager to cancel its navigation
         goals: nothing here waits for the answer. codes: none for an end by request."""
-        manual, mission = self.source == SOURCE_MANUAL, self.mission
+        source, manual, mission = self.source, self.source == SOURCE_MANUAL, self.mission
         if not manual:
             self._cancellations += 1
         self.mode, self.source, self.mission, self.envelope = mode, SOURCE_NONE, "", NO_ENVELOPE
         self.interruption += 1
         self._standby, self._granted_publisher, self._revoked_once = 0, None, True
-        self.stop = Stop(t, cause, cls=faults.CLASS_RELEASED, mission=mission, cancellation=CANCEL_NOT_APPLICABLE if manual else CANCEL_REQUESTED,
+        self.stop = Stop(t, cause, cls=faults.CLASS_RELEASED, mission=mission, source=source, cancellation=CANCEL_NOT_APPLICABLE if manual else CANCEL_REQUESTED,
                          request=0 if manual else self._cancellations, cessation=CESS_PENDING)
         self._add_causes(codes)
         self.state.authority, self.unsaved = False, True
         self.log.append((t, f"authority ended: {cause}"))
 
     def _add_causes(self, codes: Sequence[str]) -> None:
-        """Every cause of the latest loss of authority is kept; class A decides over class B, in whichever order they were recognized (OD-INC5-04)."""
+        """Every cause of the latest loss of authority is kept once; class A decides over class B, in whichever order they were recognized
+        (OD-INC5-04)."""
         s = self.stop
-        s.codes += [c for c in dict.fromkeys(codes) if c not in s.codes]
+        new = [c for c in dict.fromkeys(codes) if c not in s.codes]
+        s.codes += new
+        if (also := [c for c in new if c not in s.cause]):
+            s.cause += f"; also {', '.join(also)}"
         if s.codes:
             s.cls = min(faults.CODES[c].cls if c in faults.CODES else faults.CLASS_A for c in s.codes)
             s.outcome = faults.EFFECTS[s.cls].outcome if s.mission else faults.OUTCOME_NONE
 
-    def latch(self, t: float, code: str, detail: str) -> None:
+    def latch(self, t: float, code: str, detail: str, when: float | None = None) -> None:
+        """when: the date of the evidence, if it is older than its arrival."""
         new = code not in self.state.latches
         if new:
             self.state.latches[code] = Latch(code, int(self.wall() * 1e9), TEXT.get(code, "requested by a node"), detail[:500])
             self.unsaved = True
             self.log.append((t, f"latched {code}: {detail}"))
         if self.authorized:
+            others = self._coexisting(t, self.source, (code,))
             self._end(t, FAULT_LATCHED, f"{code}: {detail}", (code,))
-        elif self.mode != SHUTTING_DOWN:
+            self._include(t, others)
+            return
+        if self.mode != SHUTTING_DOWN:
             self.mode = FAULT_LATCHED
+        if self._coincident(t if when is None else when) and code != FLT_UNCOMMANDED:        # motion after a stop is not what caused the stop
+            self._add_causes((code,))
+
+    # ---------------------------------------------------------------- causes that coincide (OD-INC5-04, INC5-F05)
+    # Authority ends with the first cause, in the call that finds it. Which causes belong to that end is only a matter of the evidence and delays
+    # nothing: no cancellation is asked for again and nothing is granted. Three rules, all about the date of the evidence:
+    #   1. What fails at the instant of the end, whichever callback found the first cause.
+    #   2. What is dated up to two evaluation periods (0.2 s) after it. The supervisor looks at everything once per period and messages wait in
+    #      queues of their own; within that time the order of two events is the order of callbacks and says nothing.
+    #   3. What a time limit shows later although the evidence had stopped before the end: the battery measurement (1.0 s) and the Sensor Nano status
+    #      (3.0 s), each with the same two periods. One battery measurement taken after the end proves that device and battery were there.
+    # What comes later is another event: it latches, and the cause and outcome of the mission that had ended stay. A new grant begins a new record.
+    # An end by request has no cause, and none is added to it.
+    def _coincident(self, when: float) -> bool:
+        s = self.stop
+        return s.revoked is not None and not self.authorized and bool(s.codes) and when - s.revoked <= 2 * self.cfg.timing["renewal"] + 1e-6
+
+    def _coexisting(self, t: float, source: int, known: Sequence[str], after: bool = False) -> list[tuple[Condition, str]]:
+        """The conditions of this source that fail as well, with their codes. after: the end itself has changed the state already; what follows
+        from it (the mission is over, the wheels coast, the session was closed) is left out."""
+        skip = {"C2", "C13"} | ({"C9"} if after else set()) | ({"C1", "C10"} if self.session is None else set())
+        driver = not OF_THE_DRIVER.isdisjoint(known)
+        out = []
+        for c in self.conditions(source, t):
+            if c.met or c.cid in skip:
+                continue
+            code = c.code or WITHOUT_CODE[c.cid]
+            if code in known or (driver and code in OF_THE_DRIVER) or (after and code == FLT_UNCOMMANDED):
+                continue
+            out.append((c, code))
+        return out
+
+    def _include(self, t: float, found: Sequence[tuple[Condition, str]]) -> None:
+        for c, code in found:
+            if faults.CODES[code].cls == faults.CLASS_A:
+                self.latch(t, code, f"{c.cid}: {c.reason}", self.stop.revoked)
+            self._add_causes((code,))
+
+    def _late_causes(self, t: float) -> None:
+        s, a = self.stop, self.cfg.timing
+        if s.revoked is None or not s.codes:
+            return
+        if self._coincident(t):
+            self._include(t, self._coexisting(t, s.source, s.codes, after=True))
+        if self._power_at > s.revoked:
+            return
+        since, periods = t - s.revoked, 2 * a["renewal"] + 1e-6
+        if CND_POWER not in s.codes and since <= a["power_measurement_age"] + periods and self._c5(t, False).code == CND_POWER:
+            self._add_causes((CND_POWER,))
+        if CND_POWER in s.codes and FLT_ROLE_SENSOR not in s.codes and since <= a["sensor_status_age"] + periods and (c := self._c3(t)).code == FLT_ROLE_SENSOR:
+            self.latch(t, FLT_ROLE_SENSOR, f"C3: {c.reason}; found {since:.2f} s after authority ended for the battery state", s.revoked)
 
     def save(self) -> bool:
         """Called after the messages that follow from a decision have been published."""
@@ -237,20 +299,20 @@ class Supervisor:
     def on_base_status(self, m: Any, t: float, held: float = 0.0) -> None:
         known = self.base.value
         if known is not None and m.instance_id != known.instance_id:
-            self.latch(t, FLT_RESTART, "the motor driver process was restarted")
+            self.latch(t, FLT_RESTART, "the motor driver process was restarted", t - held)
         usable = self.base.offer(m, m.status_sequence, t, instance=m.instance_id, held=held)
         self.wheels.offer(m, stamp_ns(m.header), self._measured(m), t, self.wall() - stamp_ns(m.header) * 1e-9, held, usable)
         if not usable:
             return
         if m.driver_state == B_ACTIVE and not self._grants:
-            self.latch(t, FLT_SUP_RESTART, "the motor driver was active when this supervisor started")
+            self.latch(t, FLT_SUP_RESTART, "the motor driver was active when this supervisor started", t - held)
         if m.role_verification.value == ROLE_FAILED or m.driver_state == B_ROLE:
-            self.latch(t, FLT_ROLE_MOTOR, m.role_verification.reason or "; ".join(m.reasons))
+            self.latch(t, FLT_ROLE_MOTOR, m.role_verification.reason or "; ".join(m.reasons), t - held)
         if m.driver_state == B_COMM:
-            self.latch(t, FLT_COMM, "; ".join(m.reasons))
+            self.latch(t, FLT_COMM, "; ".join(m.reasons), t - held)
         same = known is not None and m.instance_id == known.instance_id
         if m.driver_state == B_RESET or (same and m.resets_detected > known.resets_detected):
-            self.latch(t, FLT_RESTART, "; ".join(m.reasons) or "Motor Nano reset detected")
+            self.latch(t, FLT_RESTART, "; ".join(m.reasons) or "Motor Nano reset detected", t - held)
         # Counts, so that an event between two statuses is not missed. The counts already latched are in the record.
         done = self.state.base_events or {}
         done = done if done.get("instance") == m.instance_id else {}
@@ -260,7 +322,7 @@ class Supervisor:
             if n > done.get(code, 0) or any(flags):
                 what = ("a second publisher on /motion/cmd_authorized or /safety/motion_authorization, seen by the motor driver"
                         if code == FLT_PUBLISHER else self._motion_detail(m, code, n))
-                self.latch(t, code, what)
+                self.latch(t, code, what, t - held)
         if any(n > done.get(c, 0) for c, (n, _) in counts.items()):
             self.state.base_events = {"instance": m.instance_id, **{c: int(n) for c, (n, _) in counts.items()}}
             self.unsaved = True
@@ -277,14 +339,14 @@ class Supervisor:
     def on_sensor_status(self, m: Any, t: float, held: float = 0.0) -> None:
         self.sensor.offer(m, m.status_sequence, t, instance=m.instance_id, held=held)      # not its stamp: a clock may be set
         if m.role_verification.value == ROLE_FAILED:
-            self.latch(t, FLT_ROLE_SENSOR, m.role_verification.reason or "; ".join(m.reasons))
+            self.latch(t, FLT_ROLE_SENSOR, m.role_verification.reason or "; ".join(m.reasons), t - held)
 
     def on_power(self, m: Any, t: float, held: float = 0.0) -> None:
         """IF-ROS-16. The status has its own identity, so that a status about the same measurement is seen; the measurement has its own, so
         that such a status does not renew it (OD-INC5-01)."""
         if self._power_critical(m):
             self.latch(t, FLT_POWER, f"policy state {m.policy_state}, filtered voltage {m.filtered_voltage:.2f} V, uncertainty {m.voltage_uncertainty:.2f} V, "
-                                     f"validity {m.validity}, measurement {m.measurement_instance}/{m.measurement_generation}/{m.measurement_sequence}")
+                                     f"validity {m.validity}, measurement {m.measurement_instance}/{m.measurement_generation}/{m.measurement_sequence}", t - held)
         known = self.power.value
         if known is not None and m.instance_id != known.instance_id:
             self.power.value, self._power_at, self._power_id = None, -math.inf, None      # nothing said by the previous process counts now
@@ -319,7 +381,9 @@ class Supervisor:
             self.latch(t, FLT_SUP_RESTART, f"mission {m.mission_id!r} was executing when this supervisor started")
         usable = self.missions.offer(m, stamp_ns(m.header), t, held=held)
         if m.foreign_goal == FOREIGN_ACTIVE:
-            self.latch(t, FLT_FOREIGN, f"goal {m.foreign_goal_id or '(no identifier)'} is active and was not sent by the mission manager")
+            latency = self.wall() - stamp_ns(m.header) * 1e-9
+            latency = latency if 0.0 <= latency <= self.cfg.timing["mission_status_age"] else 0.0    # an unusable stamp dates nothing back
+            self.latch(t, FLT_FOREIGN, f"goal {m.foreign_goal_id or '(no identifier)'} is active and was not sent by the mission manager", t - max(held, latency))
             self._foreign_free = -math.inf
         elif usable:
             self._foreign_free = t if m.foreign_goal == FOREIGN_NONE else -math.inf
@@ -512,6 +576,8 @@ class Supervisor:
             ("no filtered voltage", not math.isfinite(m.filtered_voltage)),
             (f"policy state {m.policy_state}", m.policy_state not in (POLICY_NORMAL, POLICY_WARNING) or m.critical_latched),
             ("battery warning: no new mission", new_mission and (m.policy_state == POLICY_WARNING or m.warning_latched))) if x]
+        if self._power_critical(m) and bad == [f"policy state {m.policy_state}"]:
+            code = FLT_POWER                                 # a good measurement of a critical battery is not a battery state that is not known
         return self._row("C5", "; ".join(bad), age, code)
 
     def _c6(self, source: int) -> Condition:
@@ -642,7 +708,7 @@ class Supervisor:
         if self.authorized:
             self._judge(t)
         else:
-            self._late_role_loss(t)
+            self._late_causes(t)
         self._select(t)
         self._confirmation(t)
 
@@ -661,17 +727,6 @@ class Supervisor:
         if self.authorized:
             self._end(t, MONITORING, "; ".join(f"{c.code or c.cid}: {c.reason}" for c in failed))
         self._add_causes([code for _, code in codes])
-
-    def _late_role_loss(self, t: float) -> None:
-        """The battery measurement ages faster than the statement that the Sensor Nano is there. When authority ended for the battery alone and the
-        device turns out to be lost as well, within the time its status may still have looked current, that loss happened under authority: it is
-        class A (OD-INC5-04). A battery gap with a healthy device stays class B."""
-        s = self.stop
-        if s.revoked is None or s.cls != faults.CLASS_B or CND_POWER not in s.codes or t - s.revoked > self.cfg.timing["sensor_status_age"] + 2 * self.cfg.timing["renewal"]:
-            return
-        if (c := self._c3(t)).code == FLT_ROLE_SENSOR:
-            self.latch(t, FLT_ROLE_SENSOR, f"C3: {c.reason}; found {t - s.revoked:.2f} s after authority ended for the battery state")
-            self._add_causes((FLT_ROLE_SENSOR,))
 
     # -------------------------------------------------------------------- stop confirmation
     def _measured(self, m: Any) -> bool | None:
