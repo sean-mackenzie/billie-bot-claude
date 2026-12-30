@@ -99,7 +99,8 @@ class Killed(BaseException):
 
 @pytest.mark.parametrize("call, survives", [(1, False), (2, True)])
 def test_a_crash_between_the_steps_leaves_a_whole_record(tmp_path, monkeypatch, call, survives):
-    """Killed at the rename of the record (1) or of the witness (2): the old or the new record, never a mixture and never a false alarm."""
+    """Killed at the rename of the record (1) or of the witness (2): never a false alarm. The new record counts in what it adds; its clear and its end of
+    authority were not confirmed and do not count (INC-5B; before, a record newer than its witness counted as a whole)."""
     import billiebot_safety.latches as module
     s = LatchStore(tmp_path)
     s.save(STATE)
@@ -115,7 +116,7 @@ def test_a_crash_between_the_steps_leaves_a_whole_record(tmp_path, monkeypatch, 
     with pytest.raises(Killed):
         s.save(new)
     monkeypatch.undo()
-    assert LatchStore(tmp_path).load() == ((new if survives else STATE), "")
+    assert LatchStore(tmp_path).load() == (State(STATE.latches, 11, None, True) if survives else STATE, "")
 
 
 def test_a_failure_after_the_rename_is_a_failure_and_no_revision_is_used_twice(tmp_path, monkeypatch):

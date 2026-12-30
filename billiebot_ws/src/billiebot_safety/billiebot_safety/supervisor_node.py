@@ -185,6 +185,8 @@ class SafetySupervisor(Node):
         s.log.clear()
         if not self._spaced(s.save):
             self.get_logger().error(s.store_problem, throttle_duration_sec=5.0)
+        if s.store_note:
+            self.get_logger().warning(s.store_note, throttle_duration_sec=5.0)
 
     def _key(self) -> tuple:
         s = self.core

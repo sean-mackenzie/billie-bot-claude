@@ -6,12 +6,16 @@ so, and the unreadable file is kept beside it. A missing file means the same, be
 the operator clears the resulting latch once (first start, new state directory).
 
 A digest shows that a record is whole, not that it is the latest. Every record therefore has a revision, one higher than the last, and a
-second file, the witness, holds the revision of the last record that was written completely. A record older than its witness was put
-back and is not trusted. A newer one is right: the process ended between the two writes, or a write after the rename failed, and no
-revision is used twice.
+second file, the witness, holds the revision of the last record that was written completely and thereby confirms it. No revision is used
+twice. A record older than its witness was put back and is not trusted. One newer than its witness was never confirmed: the process ended
+between the two writes, or a write after the rename failed and the caller was told so. What it adds holds, because it may have
+happened. What it takes away does not: every record names the latches (`removed`) and the authority (`authority_before`) that were in force
+since the last confirmed one and are not in it, and without its confirmation they are in force again. A clear therefore takes effect with
+the rename of the witness and not before. If only the flush after that rename fails, the clear stands (`save` says so); a loss of power
+may then bring the older witness and with it the latch back, never the reverse.
 
 Trust boundary: the state directory, on the local disk of one host, written by this process only. NOT detected: record and witness put
-back together (a restored disk image or directory). The critical battery alone has another record (power_history). A witness that is lost
+back together (a restored disk image or directory); latches set since that copy are then lost without a sign, and cleared ones are back. The critical battery alone has another record (power_history). A witness that is lost
 or unreadable leaves the recency open and is treated like a missing record.
 """
 
@@ -25,10 +29,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-FORMAT = "billiebot.safety_latches/2"
+FORMAT = "billiebot.safety_latches/3"
 FILE = "safety_latches.json"
 WITNESS, WITNESS_FORMAT = "safety_latches.revision", "billiebot.safety_latches_revision/1"
-KEYS = ("format", "revision", "epoch", "latches", "base_events", "authority")
+KEYS = ("format", "revision", "epoch", "latches", "base_events", "authority", "removed", "authority_before")
 
 
 @dataclass(frozen=True)
@@ -62,9 +66,16 @@ class LatchStore:
         self.directory = Path(directory)
         self.path, self.witness = self.directory / FILE, self.directory / WITNESS
         self._revision = 0                           # highest one that may be on the disk
+        self._held: dict[str, Latch] = {}            # every latch in force since the last confirmed record, that one included
+        self._authority = False                      # likewise
 
     def load(self) -> tuple[State, str]:
         """(state, problem). A problem means that earlier latches may have been lost."""
+        state, problem = self._load()
+        self._held, self._authority = dict(state.latches), state.authority
+        return state, problem
+
+    def _load(self) -> tuple[State, str]:
         noted, why = self._noted()
         self._revision = max(self._revision, noted)
         try:
@@ -78,13 +89,15 @@ class LatchStore:
             body = {k: doc[k] for k in KEYS}
             if doc["sha256"] != _digest(body) or body["format"] != FORMAT:
                 raise ValueError("digest or format mismatch")
-            latches = [Latch(**x) for x in body["latches"]]
-            if not _count(body["revision"]) or not _count(body["epoch"]) or not isinstance(body["authority"], bool) \
-                    or not all(isinstance(x.code, str) and x.code for x in latches):
+            latches, removed = ([Latch(**x) for x in body[k]] for k in ("latches", "removed"))
+            if not _count(body["revision"]) or not _count(body["epoch"]) or not all(isinstance(body[k], bool) for k in ("authority", "authority_before")) \
+                    or not all(isinstance(x.code, str) and x.code for x in latches + removed):
                 raise ValueError("malformed content")
         except (ValueError, KeyError, TypeError) as exc:
             return State({}), f"latch record not trusted ({exc}); kept as {self._keep(text)}"
-        state = State({x.code: x for x in latches}, body["epoch"], body["base_events"], body["authority"])
+        confirmed = body["revision"] == noted and not why
+        state = State({x.code: x for x in (latches if confirmed else removed + latches)}, body["epoch"], body["base_events"],
+                      body["authority"] or (body["authority_before"] and not confirmed))
         self._revision = max(self._revision, body["revision"])
         if body["revision"] < noted:                 # what it says did happen, so its latches stay; what is missing is not known
             return state, f"latch record rolled back: revision {body['revision']}, revision {noted} was written; a copy is {self._keep(text, copy=True)}"
@@ -106,16 +119,28 @@ class LatchStore:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             return 0, f"no trustworthy witness ({type(exc).__name__}: {exc})"
 
-    def save(self, state: State) -> None:
+    def save(self, state: State) -> str:
+        """Returns when the record is confirmed, with what it could not make sure of. StoreError: it is not confirmed, and nothing that it takes away
+        is gone."""
         self._revision += 1                          # also when the write fails: it may have reached the disk
+        removed = [x for c, x in sorted(self._held.items()) if c not in state.latches]
         body = {"format": FORMAT, "revision": self._revision, "epoch": state.epoch, "latches": [asdict(x) for _, x in sorted(state.latches.items())],
-                "base_events": state.base_events, "authority": state.authority}
+                "base_events": state.base_events, "authority": state.authority, "removed": [asdict(x) for x in removed],
+                "authority_before": self._authority}
+        self._held, self._authority = {**self._held, **state.latches}, self._authority or state.authority
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
             _replace(self.path, {**body, "sha256": _digest(body)})
+            _flush(self.directory)
             _replace(self.witness, {"format": WITNESS_FORMAT, "revision": self._revision, "sha256": _digest({"revision": self._revision})})
         except OSError as exc:
             raise StoreError(f"latch record not written: {type(exc).__name__}: {exc}") from None
+        self._held, self._authority = dict(state.latches), state.authority
+        try:
+            _flush(self.directory)
+        except OSError as exc:
+            return f"latch record written, but a loss of power may undo the latest clear: {type(exc).__name__}: {exc}"
+        return ""
 
 
 def _count(x: Any) -> bool:
@@ -130,15 +155,18 @@ def _replace(path: Path, doc: dict[str, Any]) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
-        fd = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
     except OSError:
         with contextlib.suppress(OSError):
             tmp.unlink()
         raise
+
+
+def _flush(directory: Path) -> None:
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 class Inhibited:

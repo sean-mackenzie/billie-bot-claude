@@ -131,7 +131,7 @@ class Supervisor:
         self.stop = Stop()
         self.log: list[tuple[float, str]] = []               # decisions since the node last took them
         self.unsaved = True                                  # the latch record is behind `state`
-        self.store_problem = ""
+        self.store_problem = self.store_note = ""            # why it is; what a record that was written could not make sure of
         a, s = cfg.timing, cfg.space
         self.base, self.sensor = Watch(a["base_status_age"]), Watch(a["sensor_status_age"], retained=True)
         self.power, self.missions = Watch(a["power_status_age"], retained=True), Watch(a["mission_status_age"], retained=True)
@@ -215,7 +215,7 @@ class Supervisor:
         if not self.unsaved:
             return True
         try:
-            self.store.save(self.state)
+            self.store_note = self.store.save(self.state) or ""
         except StoreError as exc:
             self.store_problem = str(exc)
             return False
