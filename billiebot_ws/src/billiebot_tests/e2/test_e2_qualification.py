@@ -30,6 +30,7 @@ from billiebot_tests.e2_harness.processes import wait_for
 from billiebot_tests.e2_harness.simulators import start_simulator
 
 bc, stamp = synthetic.bc, synthetic.stamp
+LATER = 6.0                                                  # hours. `stamp` counts from the import of the module, and a full pass takes more than one
 NO_IDENTITY = "no node runs: the resolver's output and the boundary's journal are the evidence"
 
 
@@ -89,12 +90,8 @@ def fw(**units):
 
 
 ALL = object()                                               # the same for both modes
-
-
 # case -> (changes of qualified_inputs; `then`: of its files), what is unmet for MANUAL, for MISSION (ALL: the same; None: more than one thing), text of a reason
-def records():
-    """Made when a test runs: in a full pass more than half an hour lies between the import of this module and its use."""
-    return {
+RECORDS = {
     # valid controls, one per stage
     "control v3": ({}, set(), set(), ""),
     "control v2": ({"pqr": stage("v2", True)}, set(), set(), ""),
@@ -122,8 +119,8 @@ def records():
     "not in the history": ({"then": history(lambda rows: rows.pop())}, {"owner_acceptance"}, ALL, "not accepted"),
     "superseded": ({"then": history(lambda rows: rows.append({**rows[-1], "record_version": 6, "supersedes": 5, "record_sha256": "1" * 64}))}, {"owner_acceptance"}, ALL,
                    "superseded by 6"),
-    "accepted in the future": ({"then": last(accepted_utc=stamp(1))}, {"owner_acceptance"}, ALL, "after the time of this evaluation"),
-    "dated in the future": ({"pqr": {"identity__date": stamp(1)}, "then": last(accepted_utc=stamp(2))}, {"owner_acceptance"}, ALL, "after the time of this evaluation"),
+    "accepted in the future": ({"then": last(accepted_utc=stamp(LATER))}, {"owner_acceptance"}, ALL, "after the time of this evaluation"),
+    "dated in the future": ({"pqr": {"identity__date": stamp(LATER)}, "then": last(accepted_utc=stamp(LATER + 1))}, {"owner_acceptance"}, ALL, "after the time of this evaluation"),
     "accepted before it was written": ({"pqr": {"identity__date": stamp(-1)}, "then": last(accepted_utc=stamp(-2))}, {"owner_acceptance"}, ALL, "after its acceptance"),
     "calibration accepted in the future": ({"ahead": True}, {"accepted_calibration_record"}, ALL, "after the time of this evaluation"),
     # applicability to what is installed
@@ -175,7 +172,7 @@ def evaluate_record(d, kw):
     then, ovr, ahead = kw.pop("then", None), kw.pop("ovr", False), kw.pop("ahead", False)
     d.mkdir()
     if ovr:
-        kw["override"] = bc.override_file(d, {"drive.wheel_radius": bc.ovr_rec(0.0345, expires=stamp(5), created_utc=stamp(-1))})
+        kw["override"] = bc.override_file(d, {"drive.wheel_radius": bc.ovr_rec(0.0345, expires=stamp(LATER), created_utc=stamp(-1))})
     if (changes := kw.get("pqr")) and "identity__date" in changes:
         kw["pqr"] = {**{k: v for k, v in changes.items() if k != "identity__date"},
                      "identity": {"record_version": 5, "date": changes["identity__date"], "accepted_by": "test", "supersedes": 4, "change_summary": bc.MARK}}
@@ -186,7 +183,7 @@ def evaluate_record(d, kw):
             p = before(*a, **k)
             doc = yaml.safe_load(p.read_text())
             for name in POWER:
-                doc["entries"][name]["accepted_utc"] = stamp(1)
+                doc["entries"][name]["accepted_utc"] = stamp(LATER)
             bc.dump(p, doc)
             return p
         synthetic.accepted = later
@@ -207,7 +204,7 @@ def test_the_installed_resolver_names_each_failing_prerequisite(run_dir, evidenc
     names exactly its prerequisite for exactly the modes it applies to; the controls of the stages authorize what the stage permits."""
     evidence.no_identity(NO_IDENTITY)
     seen, wrong = {}, {}
-    for k, (name, (kw, manual, mission, reason)) in enumerate(list(records().items())[part::3]):
+    for k, (name, (kw, manual, mission, reason)) in enumerate(list(RECORDS.items())[part::3]):
         q = evaluate_record(run_dir / f"case{k}", kw)
         want = {"manual": manual, "mission": manual if mission is ALL else mission}
         got = {m: set(q["modes"][m]["unmet"]) for m in want}
@@ -227,7 +224,7 @@ def test_the_matrix_has_every_prerequisite_of_the_evaluation(run_dir, evidence):
     evidence.no_identity(NO_IDENTITY)
     q = evaluate_record(run_dir / "control", {})
     assert q["manual_authorized"] and q["mission_authorized"]
-    alone = {x for _, manual, mission, _ in records().values() for want in (manual, mission) if want is not ALL and len(want) == 1 for x in want}
+    alone = {x for _, manual, mission, _ in RECORDS.values() for want in (manual, mission) if want is not ALL and len(want) == 1 for x in want}
     assert alone == {"record", *q["prerequisites"]}
 
 
@@ -358,7 +355,7 @@ class Bench:
                "tool": entry["tool"], "devices": list(entry["devices"]), "commands": copy.deepcopy(entry["commands"]),
                "preconditions": [{"row": p, "evidence": "synthetic"} for p in entry["preconditions"]],
                "operating_limits": {"supply_voltage": None, "supply_current": None, "speed": None}, "physical_restrictions": ["synthetic"],
-               "validity": {"not_before": stamp(-1), "not_after": stamp(1), "max_duration": {"value": 30.0, "unit": "s"}},
+               "validity": {"not_before": stamp(-1), "not_after": stamp(LATER), "max_duration": {"value": 30.0, "unit": "s"}},
                "owner_approval": {"name": "test", "date": stamp(-2), "reference": "issue #91 (synthetic, E2 only)"}, "evidence_required": ["synthetic"]}
         for path, value in (aar or {}).items():
             *up, last = path.split("__")
@@ -403,9 +400,7 @@ def bench(procs, run_dir, evidence):
     return Bench(procs, run_dir, evidence)
 
 
-def refusals():
-    """case -> (entry, arguments of session, what the refusal says). Made when a test runs, as `records`."""
-    return {
+REFUSALS = {                                                 # case -> (entry, arguments of session, what the refusal says)
     "no entry": (None, {}, "no entry for CB-2"),
     "no acceptance of the record": (basic(), dict(history=False), "not shown to be the accepted one"),
     "another activity in the AAR": (basic(), dict(aar=dict(activity="CB-1")), "the AAR is for CB-1"),
@@ -414,7 +409,7 @@ def refusals():
     "another profile": (basic(), dict(request=dict(profile="jetson_operational")), "profile"),
     "more than the entry": (basic(), dict(aar=dict(commands=[*bc.BASIC, ZERO])), "the AAR lists m, the entry does not"),
     "an AAR that is over": (basic(), dict(aar=dict(validity__not_after=stamp(-0.5))), "outside its validity"),
-    "an entry not yet valid": (basic(validity__not_before=stamp(5)), {}, "the entry is outside its validity"),
+    "an entry not yet valid": (basic(validity__not_before=stamp(LATER)), {}, "the entry is outside its validity"),
     "another configuration": (basic(), dict(aar=dict(configuration__configuration_sha256="0" * 64)), "configuration_sha256 is not the one"),
     "another software commit": (basic(), dict(aar=dict(configuration__source_commit="b" * 40)), "source_commit is not the one"),
     "an illustrative AAR": (basic(), dict(aar=dict(illustrative=True)), "illustrative"),
@@ -432,8 +427,8 @@ def refusals():
     "an entry for another configuration": (motor(applicability__motion_relevant_sha256="0" * 64), {}, "motion-relevant configuration is not the one"),
     "an entry without a prerequisite of CB-6": (motor(preconditions=["L-1"]), {}, "RECORD_INVALID"),
     "an entry that is over": (basic(validity__not_after=stamp(-0.5)), {}, "the entry is outside its validity"),
-    "an AAR not yet valid": (basic(), dict(aar=dict(validity__not_before=stamp(0.5))), "outside its validity"),
-    "an approval dated in the future": (basic(), dict(aar=dict(owner_approval__date=stamp(1))), "dated in the future"),
+    "an AAR not yet valid": (basic(), dict(aar=dict(validity__not_before=stamp(LATER - 1))), "outside its validity"),
+    "an approval dated in the future": (basic(), dict(aar=dict(owner_approval__date=stamp(LATER))), "dated in the future"),
     "an approval older than the record": (basic(), dict(aar=dict(owner_approval__date=stamp(-24 * 60))), "older than the acceptance"),
     "another harness in the AAR": (basic(), dict(aar=dict(configuration__harness_identity="another")), "harness_identity is not the one"),
     "other firmware in the AAR": (basic(), dict(aar=dict(configuration__motor_nano={"source_commit": "abc1234", "build": "another"})), "motor_nano is not the one"),
@@ -448,8 +443,9 @@ def refusals():
 def test_nothing_is_opened_without_both_authorizations(bench, evidence, part):
     """V2-SAF-023, V2-PWR-013: the entry of the record and the session's own AAR are needed, and neither replaces the other. Each refusal comes before the port is opened
     and is in the journal. Then the control, once; the same AAR a second time is refused."""
-    cases = list(refusals().items())[part::4]
-    for name, (entry, kw, why) in cases:
+    names = list(REFUSALS)[part::4]
+    for name in names:
+        entry, kw, why = REFUSALS[name]
         kw = dict(kw)
         if kw.pop("history", True) is False:
             before = synthetic.direction_record
@@ -469,7 +465,7 @@ def test_nothing_is_opened_without_both_authorizations(bench, evidence, part):
     assert not r["admitted"] and "was used before" in r["reasons"][0]
     bench.sim.stop()
     assert bench.audit() == ["e"] and len(events(bench.sim, "CONNECT")) == 1, "only the admitted session opened the port"
-    evidence.set(refusals=len(cases) + 1)
+    evidence.set(refusals=len(names) + 1)
 
 
 def test_a_session_issues_only_what_is_listed(bench, evidence):
