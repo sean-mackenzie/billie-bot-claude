@@ -126,7 +126,7 @@ def test_which_clock_decides(name, times, device, whole):
     assert math.isnan(last(Bench(), times, device).filtered) is not whole, name
 
 
-def test_without_a_device_time_in_one_record_the_host_dates_that_interval():
+def test_h1_without_a_device_time_in_one_record_the_host_dates_that_interval():
     for lost, whole in ((None, True), (12, False)):
         b = Bench()
         for k in range(26):

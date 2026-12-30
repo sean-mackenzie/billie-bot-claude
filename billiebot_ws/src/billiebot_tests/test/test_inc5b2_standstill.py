@@ -1,6 +1,7 @@
 """INC-5B2 regressions of INC5B2-V01 (#71, #91): the check of a confirmed standstill accepts only the measurements that the supervisor decided on.
 
-`h1_*` failed on the unmodified harness of 6dab631, which accepted the claim. The valid controls pass there too. Synthetic messages; no process runs."""
+`h1_*` failed on the unmodified harness of 6dab631, which accepted the claim. The valid controls of test_inc5b_confirmation pass there too; the
+other tests here read what H1 does not state, so that their failure there reproduces nothing. Synthetic messages; no process runs."""
 
 import math
 
