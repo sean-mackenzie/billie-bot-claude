@@ -105,11 +105,13 @@ class HostFaults:
     """Faults on the host side of an installed driver's port or executor: e2/host_faults/sitecustomize.py, which
     documents them. They reach the process through its environment only."""
 
-    def __init__(self, run_dir: Path, name: str, watch_targets: bool = False):
+    def __init__(self, run_dir: Path, name: str, watch_targets: bool = False, watch_wheels: bool = False):
         self.control = Path(run_dir) / f"{name}-host"
         self.control.mkdir()
         if watch_targets:
             (self.control / "watch_targets").touch()
+        if watch_wheels:
+            (self.control / "watch_wheels").touch()
         code = ROOT / "billiebot_ws/src/billiebot_tests/e2/host_faults"
         self.env = {"E2_HOST_FAULTS": str(self.control), "PYTHONPATH": f"{code}:{os.environ.get('PYTHONPATH', '')}"}
 

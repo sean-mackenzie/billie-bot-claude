@@ -403,7 +403,7 @@ def test_a_latch_record_that_cannot_be_relied_on(chain, case):
 def test_a_stop_that_cannot_be_recorded_still_stops(chain, run_dir, evidence):
     """The disk fails while motion is authorized. The stop does not wait for it; the status says that the record is behind and why, and a clear is refused
     because it could not be put on record. When the disk works again the record is written and the operator can clear."""
-    host = HostFaults(run_dir, "supervisor")
+    host = HostFaults(run_dir, "supervisor", watch_wheels=True)
     c = chain(env={"supervisor": host.env}, durable=True)
     c.drive(MANUAL)
     host.disk(0.4, "file")
@@ -423,7 +423,9 @@ def test_a_stop_that_cannot_be_recorded_still_stops(chain, run_dir, evidence):
     assert STOP in {x["code"] for x in json.loads((c.state_dir / "safety_latches.json").read_text())["latches"]}
     c.clear()
     c.settle()
-    c.timing(c.finish())
+    r, = c.timing(c.finish())["software-stop-failing-disk"]
+    assert r["supervisor_result"] == "confirmed", r          # with the record of watch_wheels nothing about it is left open (INC5B2-V01)
+    evidence.set(**{f"standstill_{k}": r[f"supervisor_{k}"] if k == "pair" else round(r[f"supervisor_{k}"], 4) for k in ("decided", "publication_latency", "adjustment", "pair")})
     failed = [x["t"] for x in host.log() if x.get("fault") == "disk" and x["failed"]]
     assert len(failed) >= 5, "the stimulus did not occur"
     evidence.set(failed_flushes=len(failed), last_gaps_s=[round(b - a, 2) for a, b in zip(failed, failed[1:])][-2:])

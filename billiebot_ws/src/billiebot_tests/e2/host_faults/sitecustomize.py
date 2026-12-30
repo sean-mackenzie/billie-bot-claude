@@ -20,6 +20,8 @@ The faults stand in for what the kernel or the scheduler can do and a PTY or the
                  command that asks for motion has reached its gate (or after 0.1 s), as when the operating system suspends it
                  there. Needs the file `watch_targets` when the process starts; with that alone the thread is only observed.
                  Recorded for every cycle in which a command reached the gate between the first target and the driver's next look.
+  watch_wheels   no fault: with this file at its start the supervisor's process records every wheel measurement it was given and how it dated it, for
+                 the judgement of a confirmed standstill (e2_harness/standstill.py).
 
 Every terminal write and each fault applied is recorded in host-<pid>.jsonl with its wall time."""
 
@@ -139,6 +141,8 @@ def _install(control: Path) -> None:
     os.fsync = disk
     if (control / "watch_targets").exists():
         watch_targets(control, note)
+    if (control / "watch_wheels").exists():
+        watch_wheels(note)
 
 
 def contradiction(m, case):
@@ -199,6 +203,23 @@ def watch_targets(control, note):
     state["received"] = 0
     MotorDriver._plan, MotorDriver._begin_cycle = planned, begun
     AuthorizationGate.evaluate, AuthorizationGate.on_command = looked, received
+
+
+def watch_wheels(note):
+    """INC5B2-V01. What `Wheels.offer` was given and the date it gave it, with the last passes of the loop that a waiting time is counted from."""
+    from billiebot_safety.evidence import ReceiptClock, Wheels
+    offer, tick, seen = Wheels.offer, ReceiptClock.tick, {"ticks": [], "gap": 0.0}
+
+    def ticked(self, t):
+        seen["ticks"], seen["gap"] = [*seen["ticks"][-2:], t], self.period + self.tolerance
+        return tick(self, t)
+
+    def offered(self, m, stamp_ns, moving, t, latency, held=0.0, usable=True):
+        taken = offer(self, m, stamp_ns, moving, t, latency, held, usable)
+        note(wheels={"t": t, "instance": m.instance_id, "sequence": m.status_sequence, "stamp": stamp_ns * 1e-9, "age": m.measurement_age, "latency": latency,
+                     "held": held, "moving": moving, "taken": taken, "at": self._at if taken else None, "ticks": seen["ticks"], "gap": seen["gap"]})
+        return taken
+    Wheels.offer, ReceiptClock.tick = offered, ticked
 
 
 if os.environ.get("E2_HOST_FAULTS"):

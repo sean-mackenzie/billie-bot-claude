@@ -29,13 +29,14 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace as N
 from typing import Any, Callable
 
 import yaml
 
 from billiebot_common.qos import NOMINAL_RATE_HZ, Q_CMD_UNTIMED, Q_LATCHED, Q_SENSOR, Q_STATE, q_cmd
 
-from . import battery, timing
+from . import battery, standstill, timing
 from .battery import POWER
 from .drivers import (MANUAL, NAVIGATION, NONE, ROOT, Driver, check_restarts, events, overlapping, qualified_inputs, replies, start_driver, unauthorized,
                       wire)
@@ -588,9 +589,11 @@ class Chain:
                      "v": m.linear_velocity, "w": m.angular_velocity, "source": m.source.value, "sequence": m.lease_sequence}
                     for _, m in seen["/motion/cmd_authorized"]]
         base = [[t, stamp_s(m.header), m.driver_state, list(map(int, m.target_cpf)), list(map(float, m.measured_cpf)), m.command_acknowledged,
-                 m.zero_command, list(m.reasons)[:2], m.instance_id, m.status_sequence, m.measured_valid, m.measurement_age] for t, m in seen["/base/status"]]
+                 m.zero_command, list(m.reasons)[:2], m.instance_id, m.status_sequence, m.measured_valid, m.measurement_age,
+                 m.rejected_samples, m.resets_detected] for t, m in seen["/base/status"]]
         status = [[t, stamp_s(m.header), m.instance_id, m.system_mode, m.interruption, m.active_envelope.envelope_id, m.proximity_hold_active,
-                   [f.code for f in m.latched_faults], m.stop_evidence.measured_cessation, m.stop_evidence.cessation_delay, m.stop_evidence.cause]
+                   [f.code for f in m.latched_faults], m.stop_evidence.measured_cessation, m.stop_evidence.cessation_delay, m.stop_evidence.cause,
+                   stamp_s(N(stamp=m.stop_evidence.revoked_at))]
                   for t, m in seen["/safety/status"]]
         (self.run_dir / "chain.json").write_text(json.dumps({
             "clock_offset_s": self.clock, "windows": [{**w, "end": min(w["end"], 1e12)} for w in self.windows], "trials": self.trials, "caps": [{**c, "end": min(c["end"], 1e12)} for c in self.caps], "wire": trace, "status": status,
@@ -639,51 +642,40 @@ class Chain:
         """(system time, record) of every decision the processes of this name logged. They state their monotonic clock, which is one
         clock for the whole host; its offset to system time is the mean of those at both ends of the run (`decision_error`)."""
         offset = sum(self.clock) / len(self.clock)
-        rows = [json.loads(x[x.index("{"):]) for p in self.procs.processes if p.name.startswith(name) for x in p.output().splitlines() if '"decision"' in x]
-        return [(r["monotonic"] + offset, r) for r in rows]
+        return [(r["monotonic"] + offset, r) for rows in self.logs(name) for r in rows]
+
+    def logs(self, name: str) -> list[list[dict[str, Any]]]:
+        """The decision records of each process of this name, as logged."""
+        return [[json.loads(x[x.index("{"):]) for x in p.output().splitlines() if '"decision"' in x] for p in self.procs.processes if p.name.startswith(name)]
 
     @property
     def decision_error(self) -> float:
         return timing.ACROSS + abs(self.clock[-1] - self.clock[0])
 
     def confirmed(self, t0: float, end: float, held_up: bool = False) -> dict[str, Any]:
-        """What the supervisor that was alive at t0 says about the wheels after a revocation in [t0, end). Asserted (INC4B-F03): the
-        driver did publish two stationary measurements after that revocation, both at most 0.5 s old then, and every status in between.
-        held_up: the test holds up the supervisor's loop. Then the status leaves later than the decision, whose time is in the log, and what waited is
-        dated to the beginning of the gap (evidence.ReceiptClock): never later than it was measured, and that is asserted."""
+        """What the supervisor that was alive at t0 says about the wheels after a revocation in [t0, end). Asserted (INC4B-F03, INC5B2-V01): that supervisor
+        decided it for this revocation, and the driver did publish the two measurements it decided on (`standstill`).
+        held_up: the test holds up the supervisor's loop. Then the status leaves later than the decision, and what waited is dated to the beginning of the gap."""
         got = self.up.seen["/safety/status"]
         me = [m.instance_id for _, m in got if stamp_s(m.header) <= t0][-1:]
         rows = [m for _, m in got if [m.instance_id] == me and t0 <= stamp_s(m.header) < end]
+        nothing = dict.fromkeys(("supervisor_confirmed_sample", "supervisor_confirmation", "supervisor_decided", "supervisor_publication_latency",
+                                 "supervisor_pair", "supervisor_adjustment"))
         for m in rows:
             e = m.stop_evidence
             revoked = e.revoked_at.sec + e.revoked_at.nanosec * 1e-9
-            if e.authorization_revoked and revoked >= t0 - 0.005 and e.measured_cessation == e.CESSATION_CONFIRMED:
-                at, sample = stamp_s(m.header), revoked + e.cessation_delay
-                then = at
-                if held_up:
-                    then = max(t for t, d in self.decisions("supervisor") if d["decision"].startswith("measured wheel cessation confirmed") and t <= at + self.decision_error)
-                assert self.pair(revoked, sample, then, held_up), f"confirmed at {at} without two adjoining stationary measurements after {revoked}"
-                return {"supervisor_confirmed_sample": sample - t0, "supervisor_confirmation": at - t0, "supervisor_result": "confirmed"}
-        return {"supervisor_confirmed_sample": None, "supervisor_confirmation": None,
-                "supervisor_result": "not confirmed before the next event" if rows else "unavailable: the supervisor had ended"}
-
-    def pair(self, revoked: float, sample: float, at: float, held_up: bool = False) -> list[int]:
-        """Sequence numbers of the driver's statuses that show it: two stationary measurements, the second one `sample`, received
-        by the test without a gap. A status in between may say that its poll failed; it may not report motion."""
-        rows = [m for _, m in self.up.seen["/base/status"] if stamp_s(m.header) <= at]
-        for k, m in enumerate(rows):
-            if not (m.measured_valid and (abs(stamp_s(m.header) - sample) < 0.012 or held_up and stamp_s(m.header) > sample) and max(map(abs, m.measured_cpf)) < 1.0):
-                continue
-            for back in range(k - 1, -1, -1):
-                b, after = rows[back], rows[back + 1]
-                if b.instance_id != m.instance_id or b.status_sequence + 1 != after.status_sequence:
-                    break
-                if b.measured_valid:
-                    still = max(map(abs, b.measured_cpf)) < 1.0 and (b.rejected_samples, b.resets_detected) == (m.rejected_samples, m.resets_detected)
-                    if still and stamp_s(b.header) > revoked and at - stamp_s(b.header) <= 0.5 + 0.002:
-                        return [b.status_sequence, m.status_sequence]
-                    break
-        return []
+            if e.authorization_revoked and t0 - 0.005 <= revoked < end and e.measured_cessation == e.CESSATION_CONFIRMED:
+                claim = standstill.Claim(stamp_s(m.header), revoked, e.cessation_delay)
+                base = [standstill.Measurement(stamp_s(b.header), b.instance_id, b.status_sequence, b.measured_valid, tuple(b.measured_cpf),
+                                               (b.rejected_samples, b.resets_detected)) for _, b in self.up.seen["/base/status"]]
+                offset = sum(self.clock) / len(self.clock)
+                logs = [[(r["monotonic"] + offset, r["decision"]) for r in rows] for rows in self.logs("supervisor")]
+                offers = [x for d in sorted(self.run_dir.glob("supervisor*-host")) for x in standstill.offers(d)]
+                found = standstill.judge(claim, base, logs, self.decision_error, offset=offset, held_up=held_up, offers=offers)
+                if found.get("supervisor_decided") is not None:
+                    found["supervisor_decided"] -= t0
+                return {**nothing, "supervisor_confirmed_sample": revoked + e.cessation_delay - t0, "supervisor_confirmation": claim.published - t0, **found}
+        return {**nothing, "supervisor_result": "not confirmed before the next event" if rows else "unavailable: the supervisor had ended"}
 
     def timing(self, trace, allowance: float = LATENCY) -> dict[str, list[dict[str, Any]]]:
         """Every trial's separate instants (e2_harness/timing.py), relative to its event, after finish(). Asserted here:
