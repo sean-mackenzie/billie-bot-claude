@@ -140,6 +140,7 @@ class Supervisor:
         self.power, self.missions = Watch(a["power_status_age"], retained=True), Watch(a["mission_status_age"], retained=True)
         self.stores, self.hosts = Watch(STORE_AGE, retained=True), {}
         self._power_at, self._power_id = -math.inf, None     # date and identity of the measurement in `power`
+        self._device_at = -math.inf                          # date of the newest record that a healthy Sensor Nano status vouches for
         self._foreign_free = -math.inf                       # latest statement that no foreign goal is active
         self._cancellations = 0
         self.shutdown_id, self.shutdown_reason = 0, ""       # orderly shutdown of the hosts; the end of this process is none
@@ -230,7 +231,9 @@ class Supervisor:
     #   2. What is dated up to two evaluation periods (0.2 s) after it. The supervisor looks at everything once per period and messages wait in
     #      queues of their own; within that time the order of two events is the order of callbacks and says nothing.
     #   3. What a time limit shows later although the evidence had stopped before the end: the battery measurement (1.0 s) and the Sensor Nano status
-    #      (3.0 s), each with the same two periods. One battery measurement taken after the end proves that device and battery were there.
+    #      (3.0 s), each with the same two periods. One battery measurement taken after the end proves that device and battery were there; one record
+    #      of any kind after it, stated by a driver with a verified role and a running stream, proves that the device was (`_device_at`). What fails
+    #      after such evidence failed by itself, however soon the time limit or the driver reports it.
     # What comes later is another event: it latches, and the cause and outcome of the mission that had ended stay. A new grant begins a new record.
     # An end by request has no cause, and none is added to it.
     def _coincident(self, when: float) -> bool:
@@ -269,7 +272,7 @@ class Supervisor:
         since, periods = t - s.revoked, 2 * a["renewal"] + 1e-6
         if CND_POWER not in s.codes and since <= a["power_measurement_age"] + periods and self._c5(t, False).code == CND_POWER:
             self._add_causes((CND_POWER,))
-        if CND_POWER in s.codes and FLT_ROLE_SENSOR not in s.codes and since <= a["sensor_status_age"] + periods and (c := self._c3(t)).code == FLT_ROLE_SENSOR:
+        if CND_POWER in s.codes and FLT_ROLE_SENSOR not in s.codes and self._device_at <= s.revoked and since <= a["sensor_status_age"] + periods and (c := self._c3(t)).code == FLT_ROLE_SENSOR:
             self.latch(t, FLT_ROLE_SENSOR, f"C3: {c.reason}; found {since:.2f} s after authority ended for the battery state", s.revoked)
 
     def save(self) -> bool:
@@ -337,9 +340,22 @@ class Supervisor:
         return f"measured {[round(float(x), 1) for x in m.measured_cpf]} counts/frame (left, right), {events} event(s); {sent}{said}"
 
     def on_sensor_status(self, m: Any, t: float, held: float = 0.0) -> None:
-        self.sensor.offer(m, m.status_sequence, t, instance=m.instance_id, held=held)      # not its stamp: a clock may be set
+        if self.sensor.offer(m, m.status_sequence, t, instance=m.instance_id, held=held):   # not its stamp: a clock may be set
+            self._date_device(m, t, held)
         if m.role_verification.value == ROLE_FAILED:
             self.latch(t, FLT_ROLE_SENSOR, m.role_verification.reason or "; ".join(m.reasons), t - held)
+
+    def _date_device(self, m: Any, t: float, held: float) -> None:
+        """When the device was last known to work: the newest record the driver has, dated back by the way of the status. The driver says streaming for
+        up to its own time limit after the last record, so that the status alone would vouch for a device that was gone already. A status without a list
+        of its streams dates itself."""
+        if m.role_verification.value != ROLE_VERIFIED or m.link_state != LINK_STREAMING:
+            return
+        latency = self.wall() - stamp_ns(m.header) * 1e-9
+        way = max(held, latency if 0.0 <= latency <= self.sensor.limit else 0.0)             # an unusable stamp dates nothing back
+        ages = [x.age for x in m.streams if x.age >= 0.0]                                    # false for a NaN: no record of that kind
+        if ages or not m.streams:
+            self._device_at = max(self._device_at, t - way - min(ages, default=0.0))
 
     def on_power(self, m: Any, t: float, held: float = 0.0) -> None:
         """IF-ROS-16. The status has its own identity, so that a status about the same measurement is seen; the measurement has its own, so

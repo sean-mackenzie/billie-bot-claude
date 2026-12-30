@@ -41,7 +41,8 @@ def evaluate(snapshot: Mapping[str, Any], data_source: str) -> Eligibility:
     for source, mode in MODE.items():
         out = []
         begins = (q.get("mode_valid_from_utc") or {}).get(mode)
-        valid_from[source] = parse_timestamp(begins).timestamp() if begins else -math.inf
+        # A mode that is authorized without that date is never eligible: it could not be told whether the clock was set back.
+        valid_from[source] = parse_timestamp(begins).timestamp() if begins else math.inf if q[f"{mode}_authorized"] is True else -math.inf
         if data_source != "PHYSICAL":
             out.append(f"a {data_source} process has no physical operational authorization")
         if q[f"{mode}_authorized"] is not True:
@@ -50,8 +51,6 @@ def evaluate(snapshot: Mapping[str, Any], data_source: str) -> Eligibility:
                        f"{', '.join(map(str, unmet)) or 'none stated'})")
         if qualified_limits(q) is None:
             out.append("no qualified operating envelope")
-        if q[f"{mode}_authorized"] is True and not begins:
-            out.append("the snapshot does not state from when the evidence is valid")
         reasons[source] = tuple(out)
     accepted = q.get("accepted_utc")
     return Eligibility(reasons, qualified_limits(q), tuple(q.get("map_ids") or ()), accepted=parse_timestamp(accepted).timestamp() if accepted else -math.inf,
