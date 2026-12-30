@@ -2,11 +2,11 @@
 
     python3 -m billiebot_tests.e2_harness.commissioning_adapter <plan.json>
 
-It decides nothing. Admission, every line, the end of a burst and the end of the session are billiebot_common.commissioning's; the port is opened by the
-driver's own Endpoint, which accepts simulator endpoints only for a nonphysical data source. It refuses to start outside the nonphysical
+It decides nothing. Admission, the device, every line, the end of a burst and the end of the session are billiebot_common.commissioning's: the port is
+opened inside `Session.open` and written inside `Session.dispatch`. It is opened by the driver's own Endpoint, for the device named in the plan, which accepts simulator endpoints only for a nonphysical data source. It refuses to start outside the nonphysical
 execution contract and for the data source PHYSICAL. It is no commissioning tool for a robot (those are #103).
 
-plan: {"request": {...}, "admit": {...}, "port", "endpoint_dir", "steps": [[line or null, seconds], ...], "result": path}
+plan: {"request": {...}, "admit": {...}, "port", "endpoint_dir", "device" (default motor_nano), "steps": [[line or null, seconds], ...], "result": path}
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from billiebot_base.motor_protocol import BAUD
-from billiebot_base.serial_port import Endpoint
+from billiebot_base.serial_port import Endpoint, PortError
 from billiebot_common import commissioning as cm
 from billiebot_common.runtime_identity.collector import NON_PHYSICAL_ENV
 
@@ -47,33 +47,48 @@ def main(argv: list[str]) -> int:
         save()
         return 3
     result["admitted"] = True
-    port = Endpoint("motor_nano", plan["request"]["data_source"], plan["port"], plan["endpoint_dir"], os.environ).open(BAUD)
+    device = plan.get("device", "motor_nano")
+    try:
+        port = session.open(device, lambda: Endpoint(device, plan["request"]["data_source"], plan["port"], plan["endpoint_dir"], os.environ).open(BAUD),
+                            endpoint=plan["port"])
+    except (cm.Refused, PortError) as exc:
+        result["reasons"] = getattr(exc, "reasons", [str(exc)])
+        session.close()
+        result.update(state=session.state, reason=session.reason)
+        save()
+        return 4
 
-    def send(line: str) -> None:
-        port.write(line.encode("ascii") + b"\r", 0.1)
+    def write(line: str) -> bool:
+        data = line.encode("ascii") + b"\r"
+        return port.write(data, 0.1) == len(data)
+
+    def stop_when_due() -> None:
+        if session.stop_due():
+            session.dispatch(cm.STOP, write)
+            result["stops"].append({"t": time.time(), "state": session.state, "reason": session.reason})
     try:
         for line, seconds in plan["steps"]:
             if line is not None:
                 step = {"t": time.time(), "line": line, "sent": False, "reasons": []}
                 result["steps"].append(step)
                 try:
-                    send(session.authorize(line))
-                    step["sent"] = True
+                    step["sent"] = session.dispatch(line, write)
                 except cm.Refused as exc:
                     step["reasons"] = exc.reasons
+                step["returned"] = time.time()
+                stop_when_due()
             if writer is None or not writer.is_alive():
                 writer = saved()
             end = time.monotonic() + seconds
             while time.monotonic() < end:
-                if session.stop_due():
-                    send(session.authorize(cm.STOP))
-                    result["stops"].append({"t": time.time(), "state": session.state, "reason": session.reason})
+                stop_when_due()
                 port.read(0.01)
         session.finish()
+        stop_when_due()                                      # a plan that ends with the output on
     finally:
-        result.update(state=session.state, reason=session.reason)
-        session.close()
         port.close()
+        session.close()
+        result.update(state=session.state, reason=session.reason, unlogged=session.unlogged, lost=len(session.lost))
         if writer is not None:
             writer.join()
         save()

@@ -79,11 +79,16 @@ def world(full_root, tmp_path, configuration_evidence):
 
         def admit(**kw):
             dump(w.aar_path, w.aar)
-            return cm.admit(kw.pop("req", w.req), **{**dict(effective_dir=w.eff, configuration_identity=w.ident["configuration_sha256"],
+            w.session = cm.admit(kw.pop("req", w.req), **{**dict(effective_dir=w.eff, configuration_identity=w.ident["configuration_sha256"],
                             snapshot_identity=snapshot_digest(w.ident), aar_path=w.aar_path, state_dir=w.state, env=w.env,
                             wall=lambda: clock.wall, mono=lambda: clock.mono), **kw})
-        w.admit = admit
-        w.journal = lambda: [json.loads(x) for x in (state / "commissioning_journal.jsonl").read_text().splitlines()]
+            return w.session
+
+        def journal():
+            """What is on the disk when the session's storage has done what it was given."""
+            assert w.session is None or w.session.settle(10.0)
+            return [json.loads(x) for x in (state / "commissioning_journal.jsonl").read_text().splitlines()]
+        w.admit, w.journal, w.session = admit, journal, None
         w.consumed = lambda: sorted(p.name for p in state.glob("*.consumed.json"))
         return w
     return build
@@ -103,7 +108,7 @@ def test_control_admits_once_and_records_it_first(world):
     first = w.journal()[0]
     assert (first["event"], first["decision"], first["record_id"]) == ("ADMISSION", "ADMITTED", "AAR-TEST-1") and w.consumed() == ["AAR-TEST-1.consumed.json"]
     assert [s.authorize(x) for x in "ber"] == ["b", "e", "r"]
-    assert [(j["line"], j["decision"]) for j in w.journal()[1:]] == [("b", "ALLOWED"), ("e", "ALLOWED"), ("r", "ALLOWED")]
+    assert [(j["line"], j["decision"]) for j in w.journal()[1:] if j["event"] == "COMMAND"] == [("b", "ALLOWED"), ("e", "ALLOWED"), ("r", "ALLOWED")]
     s.finish()
     refused(lambda: s.authorize("e"), "COMPLETED")
     reasons = refused(w.admit, "used before")
@@ -298,7 +303,8 @@ def test_after_the_end_only_the_stop_is_left(world, end):
     elif end == "aar removed":
         w.aar_path.unlink()
     elif end == "journal":
-        os.close(s._journal.fd)
+        s.settle()
+        os.close(s._store._journal.fd)
     else:
         s.finish({"completed": cm.COMPLETED, "aborted": cm.ABORTED}[end])
     for line in ("m 1 1", "e"):
@@ -306,7 +312,7 @@ def test_after_the_end_only_the_stop_is_left(world, end):
             s.authorize(line)
     assert s.stop_due() and s.state != cm.ACTIVE
     w.clock.wall = T0
-    assert s.authorize("m 0 0") == "m 0 0" and not s.stop_due() and s.unlogged == (end == "journal")
+    assert s.authorize("m 0 0") == "m 0 0" and not s.stop_due() and s.settle() and s.unlogged == (end == "journal")
     with pytest.raises(cm.Refused):
         s.authorize("m 1 1")
     if end != "journal":
@@ -342,23 +348,30 @@ def test_a_failed_journal_admits_nothing_but_uses_the_record(world, monkeypatch)
     assert w.consumed() == ["AAR-TEST-1.consumed.json"]
 
 
-def test_a_slow_disk_delays_no_stop(world, monkeypatch):
-    """What stops the output is written and does not wait for the disk; a permission does, and brings the earlier lines with it."""
+def test_what_waits_for_the_disk_and_what_does_not(world, monkeypatch):
+    """A permission is on the disk before it is given and brings the earlier lines with it; so is a refusal while nothing turns. Nothing else is
+    flushed, and nothing that stops the output waits (test_inc5b_commissioning.py)."""
     real, synced = cm.os.fsync, []
-    w = world(motor_entry())
-    s = w.admit()
-    monkeypatch.setattr(cm.os, "fsync", lambda fd: (synced.append(len(w.journal())), real(fd))[1])
-    assert s.authorize("m 5 5") and synced == [2], "admission and the permission"
+    s = (w := world(motor_entry())).admit()
+    path = w.state / "commissioning_journal.jsonl"
+    monkeypatch.setattr(cm.os, "fsync", lambda fd: (synced.append(json.loads(path.read_text().splitlines()[-1])), real(fd))[1])
+
+    def flushed():
+        assert s.settle()
+        out = [(j["event"], j.get("line"), j.get("decision")) for j in synced]
+        synced.clear()
+        return out
+    assert s.authorize("m 5 5") and flushed() == [("INTENT", "m 5 5", None)]
     refused(lambda: s.authorize("m 999 0"), "magnitude")
-    assert s.authorize("m 0 0") and synced == [2]
+    assert s.authorize("m 0 0") and flushed() == []
     refused(lambda: s.authorize("m 999 0"), "magnitude")
-    assert synced == [2, 5], "nothing turns: a refusal is synchronized"
-    assert s.authorize("m 5 5") and synced == [2, 5, 6]
+    assert flushed() == [("COMMAND", "m 999 0", "REFUSED")], "nothing turns"
+    assert s.authorize("m 5 5") and flushed() == [("INTENT", "m 5 5", None)]
     w.clock.step(40.0)
-    assert s.stop_due() and s.authorize("m 0 0") and synced == [2, 5, 6]
+    assert s.stop_due() and s.authorize("m 0 0") and flushed() == []
     assert [(j["event"], j.get("line"), j.get("decision")) for j in w.journal()[-2:]] == [("END", None, None), ("COMMAND", "m 0 0", "ALLOWED")]
     s.close()
-    assert synced == [2, 5, 6, 8] and s.unlogged == 0
+    assert len(synced) == 1 and s.unlogged == 0
 
 
 def test_a_disk_that_fails_later_ends_the_session(world, monkeypatch):
@@ -372,6 +385,7 @@ def test_a_disk_that_fails_later_ends_the_session(world, monkeypatch):
     monkeypatch.setattr(cm.os, "fsync", broken)
     refused(lambda: s.authorize("m 5 5"), "journal")
     assert s.state == cm.ENDED and s.authorize("m 0 0") == "m 0 0"
+    s.settle()
     monkeypatch.undo()
 
 
