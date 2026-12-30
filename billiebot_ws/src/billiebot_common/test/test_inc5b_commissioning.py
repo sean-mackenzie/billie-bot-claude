@@ -314,14 +314,14 @@ def test_the_journal_tells_intent_decision_and_write_apart(world):
                     ("COMMAND", "e", "ALLOWED", None), ("COMMAND", "m 7 7", "REFUSED", None)]
 
 
-def test_a_line_that_was_not_taken_whole_ends_the_session(world):
-    """What the device did with it is unknown: the output counts as on, until a whole stop was written."""
+def test_a_stop_that_was_not_taken_whole_is_given_again(world):
+    """What the device did with it is unknown: the output counts as on, until a whole stop was written. The beginning of `m 0 0` can only become `m 0 0`.
+    (Until INC-5B2 this test also gave the stop after an unfinished `m 5 5`; see test_inc5b2_commissioning.py.)"""
     s = (w := world(motor_entry())).admit()
     s.open("motor_nano", lambda: None)
-    assert not s.dispatch("m 5 5", lambda line: False)
-    assert s.state == cm.ABORTED and s.stop_due()
+    assert s.dispatch("m 5 5", lambda line: True) and not s.stop_due()
+    assert not s.dispatch(cm.STOP, lambda line: False) and s.state == cm.ABORTED and s.stop_due()
     refused(lambda: s.dispatch("m 1 1", lambda line: True), "over")
-    assert not s.dispatch(cm.STOP, lambda line: False) and s.stop_due()
 
     def lost(line):
         raise OSError("port lost")

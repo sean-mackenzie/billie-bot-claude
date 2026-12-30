@@ -16,13 +16,20 @@ mark is in `state_dir`; another state directory does not know it.
 
 A session ends for good when it is finished or aborted, its time is over, or anything it was admitted on changes. The time is the wall clock, or the
 admission time plus the monotonic time if that is later: a clock set back does not extend it. After the end only `m 0 0` is still
-permitted, where the session listed `m`: it stops the output and resets the controller. It is no isolation (ICP §10.7).
+permitted, where the session listed `m` and is not `silent` (below): it stops the output and resets the controller. It is no isolation (ICP §10.7).
 
 Storage and time (INC5-F02). All file work of a session is done by one thread of its own (`_Store`); the methods of a session only wait for it, never
 inside a lock, and only for a permission. A permission is given in this order: the intent is on disk, the snapshot and the AAR are compared with what
-was admitted, and then, in memory, clocks, duration, burst, state and limits are judged again. What has expired meanwhile is refused. A permission
-that still waits when the output has to stop, or that a stop overtook, is refused as well, so that it cannot appear after the stop. The stop itself
+was admitted, and then, in memory, clocks, duration, burst, state and limits are judged again. What has expired meanwhile is refused. The stop itself
 and `stop_due()` read, write and wait for nothing.
+
+The stop comes first. While `stop_due()` is true nothing but `m 0 0` is permitted: no target, and no diagnostic, gain or other form of zero either
+(`_stop_first`). A permission that still waits at that instant is refused at once, whatever its line, so that a tool with one thread is back in
+time to send the stop; so is one that a stop overtook. Neither appears when the storage answers again.
+
+A line the device did not take whole ends the session. If it has a digit from 1 to 9, its beginning may be in the line buffer of the Motor Nano, and
+ANY later line, `m 0 0` included, would first complete it: `m 5` and then `m 0 0` execute as `m 5 0`. Nothing more is permitted then
+(`silent`), as in the motor driver (INC3-F01); the auto-stop of the firmware ends the output, and this module cannot confirm it.
 
 The journal keeps apart what is known (`event`, `decision`):
   INTENT             a permission was asked for and is about to be decided; without a COMMAND line of the same text after it the outcome is unknown
@@ -310,6 +317,7 @@ class Session:
         self._output_since: float | None = None          # monotonic start of uninterrupted non-zero output
         self._burst = 0.0
         self._stops = 0
+        self.silent, self._unfinished = False, ""        # the start of a line that is not zero may be in the device: not one more byte
 
     # ---- state; everything here is in memory, with `_cv` held
     def _now(self) -> tuple[float, float]:
@@ -365,12 +373,19 @@ class Session:
 
     def stop_due(self) -> bool:
         """The output is non-zero and must be stopped now: the burst or the session is over. The tool then sends `m 0 0`. The files are compared
-        beside it; a change shows in one of the next calls."""
+        beside it; a change shows in one of the next calls. False when `silent`: then there is no line that stops it."""
         with self._cv:
             self._judge()
             if self.state == ACTIVE and not self._store.jobs:
                 self._store.put(_Job(None, check=True))
-            return self._output_since is not None and (self.state != ACTIVE or self._mono() - self._output_since >= self._burst - EPS_S)
+            return self._due() and not self.silent
+
+    def _due(self) -> bool:
+        return self._output_since is not None and (self.state != ACTIVE or self._mono() - self._output_since >= self._burst - EPS_S)
+
+    def _stop_first(self) -> list[str]:
+        """Why nothing but the stop is permitted now; the limit is the one of `stop_due`."""
+        return [f"the permitted burst is over; {STOP} first"] if self._due() else []
 
     # ---- permissions
     def _granted(self, problem: Callable[[], list[str]], **intent: Any) -> list[str]:
@@ -433,10 +448,13 @@ class Session:
 
     def _release(self, line: str, write: Callable[[str], bool] | None) -> bool | None:
         with self._cv:
+            if self.silent:
+                raise self._refuse([f"nothing more is written: the start of `{self._unfinished}` may be in the device, and any line would complete it"],
+                                   event="COMMAND", line=_text(line))
             if line == STOP and "m" in self.limits:
                 self._judge()
                 self._stops += 1
-            elif (why := self._granted(lambda: self._refusal(line), line=_text(line))):
+            elif (why := self._granted(lambda: self._refusal(line) or self._stop_first(), line=_text(line))):
                 raise self._refuse(why, event="COMMAND", line=_text(line))
             elif line[0] in "mo" and not line.endswith(" 0 0"):
                 burst, now = self.limits[line[0]].burst, self._mono()
@@ -451,8 +469,11 @@ class Session:
             if written is not False:
                 if line[0] in "mo" and line.endswith(" 0 0"):
                     self._output_since = None
-            elif self.state == ACTIVE:                    # what the device made of the rest is not known; the output counts as it was, or as on
-                self._end(ABORTED, "the device did not take the whole line")
+            else:                                         # what the device made of the rest is not known; the output counts as it was, or as on
+                if any(c in "123456789" for c in line):
+                    self.silent, self._unfinished = True, line
+                if self.state == ACTIVE:
+                    self._end(ABORTED, "the device did not take the whole line")
             self._note(event="COMMAND", line=line, decision="ALLOWED", reasons=[], state=self.state, written=written)
             if error is not None:
                 raise error
@@ -481,7 +502,7 @@ class Session:
             return [f"only zero {name} is permitted; a target on either wheel is not"]
         if max(map(abs, a)) > min(lim.magnitude, _INT16):
             return [f"{name} exceeds the permitted magnitude {lim.magnitude:g}"]
-        if self._output_since is not None and self._mono() - self._output_since >= min(self._burst, lim.burst) - EPS_S:
+        if self._output_since is not None and self._mono() - self._output_since >= min(self._burst, lim.burst) - EPS_S:    # its own may be shorter
             return [f"the permitted burst is over; {STOP} first"]
         return []
 
