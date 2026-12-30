@@ -151,8 +151,8 @@ class Host:
         self.dir, self.mp, self.settings = directory, monkeypatch, settings
         self.t, self.date, self.boot, self.count = 1000.0, 1.8e9, "start-1", GOOD
         self.disk = "good"                                   # "good", "failing", "hanging"
-        self.release = threading.Event()
         self.seq = 0
+        self.io = threading.Condition()                      # one write at a time, as with one process after the other; a write that hangs lets go of it
         real = ph.os.replace
 
         def rename(a, b):
@@ -161,8 +161,8 @@ class Host:
             if self.disk == "hanging":
                 if not NEW:
                     raise Killed
-                self.release.wait(20)
-                raise OSError(5, "the process is gone")
+                self.io.wait(20)
+                raise OSError(5, "the disk did not answer")
             real(a, b)
         monkeypatch.setattr(ph.os, "replace", rename)
         monkeypatch.setattr(node, "time", SimpleNamespace(monotonic=lambda: self.t, time=lambda: self.date + self.t))
@@ -204,6 +204,9 @@ class Host:
         return self.m and self.m.last
 
     def crash(self):
+        """The writer thread ends with the process: whatever it was about to do, it puts nothing on the disk any more."""
+        with self.io:
+            self.m.gone = True
         self.m = None
 
     def stop(self):
@@ -219,7 +222,15 @@ class Monitor(node.BatteryMonitor):
         self.state_publisher = SimpleNamespace(publish=lambda m: None)
         self.invalid, self.storage, self._expires, self._expired = "", "", None, False
         self._sequence, self._key, self._due, self._told = 0, None, 0.0, None
-        store = host.store()
+        store, self.gone = host.store(), False
+        if NEW:
+            write = store.write
+
+            def alone(body):
+                with host.io:
+                    host.io.wait_for(lambda: not self.gone)  # for ever, once the process has ended
+                    return write(body)
+            store.write = alone
         history = store.load()
         self.battery = bc.Battery(host.settings, history, host.t)
         if NEW:
@@ -264,7 +275,10 @@ def eligible(m) -> bool:
 def host(tmp_path, monkeypatch):
     h = Host(tmp_path, monkeypatch).service()
     yield h
-    h.release.set()
+    if h.m is not None:
+        h.crash()
+    with h.io:
+        h.io.notify_all()
 
 
 @pytest.mark.parametrize("disk", ["failing", "hanging"])
@@ -412,8 +426,9 @@ def test_nothing_is_eligible_before_the_file_is_marked(host):
     m = host.run(20.0)
     assert not m.history_established and not eligible(m)
     host.disk = "good"
-    real_time.sleep(ph.RETRY + 0.1)
-    host.settle()
+    end = real_time.monotonic() + ph.RETRY + 10.0           # the writer tries again by itself; how soon it gets the processor is not the subject
+    while host.m.recorder.problem and real_time.monotonic() < end:
+        real_time.sleep(0.01)
     assert eligible(host.run(0.4))
 
 
