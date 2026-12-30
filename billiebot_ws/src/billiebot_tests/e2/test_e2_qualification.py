@@ -89,8 +89,12 @@ def fw(**units):
 
 
 ALL = object()                                               # the same for both modes
+
+
 # case -> (changes of qualified_inputs; `then`: of its files), what is unmet for MANUAL, for MISSION (ALL: the same; None: more than one thing), text of a reason
-RECORDS = {
+def records():
+    """Made when a test runs: in a full pass more than half an hour lies between the import of this module and its use."""
+    return {
     # valid controls, one per stage
     "control v3": ({}, set(), set(), ""),
     "control v2": ({"pqr": stage("v2", True)}, set(), set(), ""),
@@ -203,7 +207,7 @@ def test_the_installed_resolver_names_each_failing_prerequisite(run_dir, evidenc
     names exactly its prerequisite for exactly the modes it applies to; the controls of the stages authorize what the stage permits."""
     evidence.no_identity(NO_IDENTITY)
     seen, wrong = {}, {}
-    for k, (name, (kw, manual, mission, reason)) in enumerate(list(RECORDS.items())[part::3]):
+    for k, (name, (kw, manual, mission, reason)) in enumerate(list(records().items())[part::3]):
         q = evaluate_record(run_dir / f"case{k}", kw)
         want = {"manual": manual, "mission": manual if mission is ALL else mission}
         got = {m: set(q["modes"][m]["unmet"]) for m in want}
@@ -223,7 +227,7 @@ def test_the_matrix_has_every_prerequisite_of_the_evaluation(run_dir, evidence):
     evidence.no_identity(NO_IDENTITY)
     q = evaluate_record(run_dir / "control", {})
     assert q["manual_authorized"] and q["mission_authorized"]
-    alone = {x for _, manual, mission, _ in RECORDS.values() for want in (manual, mission) if want is not ALL and len(want) == 1 for x in want}
+    alone = {x for _, manual, mission, _ in records().values() for want in (manual, mission) if want is not ALL and len(want) == 1 for x in want}
     assert alone == {"record", *q["prerequisites"]}
 
 
@@ -399,7 +403,9 @@ def bench(procs, run_dir, evidence):
     return Bench(procs, run_dir, evidence)
 
 
-REFUSALS = {                                                 # case -> (entry, arguments of session, what the refusal says)
+def refusals():
+    """case -> (entry, arguments of session, what the refusal says). Made when a test runs, as `records`."""
+    return {
     "no entry": (None, {}, "no entry for CB-2"),
     "no acceptance of the record": (basic(), dict(history=False), "not shown to be the accepted one"),
     "another activity in the AAR": (basic(), dict(aar=dict(activity="CB-1")), "the AAR is for CB-1"),
@@ -442,9 +448,8 @@ REFUSALS = {                                                 # case -> (entry, a
 def test_nothing_is_opened_without_both_authorizations(bench, evidence, part):
     """V2-SAF-023, V2-PWR-013: the entry of the record and the session's own AAR are needed, and neither replaces the other. Each refusal comes before the port is opened
     and is in the journal. Then the control, once; the same AAR a second time is refused."""
-    names = list(REFUSALS)[part::4]
-    for name in names:
-        entry, kw, why = REFUSALS[name]
+    cases = list(refusals().items())[part::4]
+    for name, (entry, kw, why) in cases:
         kw = dict(kw)
         if kw.pop("history", True) is False:
             before = synthetic.direction_record
@@ -464,7 +469,7 @@ def test_nothing_is_opened_without_both_authorizations(bench, evidence, part):
     assert not r["admitted"] and "was used before" in r["reasons"][0]
     bench.sim.stop()
     assert bench.audit() == ["e"] and len(events(bench.sim, "CONNECT")) == 1, "only the admitted session opened the port"
-    evidence.set(refusals=len(names) + 1)
+    evidence.set(refusals=len(cases) + 1)
 
 
 def test_a_session_issues_only_what_is_listed(bench, evidence):

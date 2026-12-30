@@ -1552,7 +1552,7 @@ claims:
       - {tier: E1, module: billiebot_safety.test.test_battery_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_a_dip_shorter_than_the_persistence_changes_nothing, test_deep_excursion_boundary_acts_before_the_filter_is_filled,
                  test_a_deep_excursion_from_normal_is_critical_after_one_second, test_gaps_are_not_continuous_evidence,
-                 test_irregular_samples_within_the_freshness_limit_are_continuous, test_the_filter_is_the_median_of_five_seconds]}
+                 test_jitter_leaves_the_records_of_five_seconds_complete_and_a_lower_rate_does_not, test_the_filter_is_the_median_of_five_seconds]}
       - {tier: E1, module: billiebot_safety.test.test_inc5b_battery, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_the_deep_path_needs_no_filter, test_h0_a_gap_counts_once_whoever_sees_it_first, test_h0_no_lower_rate_fills_it]}
 
@@ -1780,6 +1780,8 @@ claims:
          cases: [test_the_control_permits_both_modes_and_the_activity, test_h0_a_record_accepted_in_the_future_permits_nothing,
                  test_h0_the_boundary_is_exact_and_an_instant_in_every_time_zone, test_h0_inconsistent_dates_permit_nothing,
                  test_a_calibration_accepted_in_the_future_supports_no_mode_and_no_motor_entry]}
+      - {tier: E1, module: billiebot_common.test.test_inc5b_commissioning, configuration: "NOT_APPLICABLE: a record evaluated without a configuration",
+         cases: [test_a_time_that_is_not_known_judges_no_acceptance]}
 
   - svo: SVO-SAF-023
     issues: [91]
@@ -1801,7 +1803,23 @@ claims:
                  test_a_session_issues_only_what_is_listed, test_zero_only_is_not_a_target,
                  test_a_motor_session_is_limited_in_size_burst_and_time, test_a_changed_record_or_a_crash_ends_the_session,
                  test_a_commissioning_entry_permits_no_operation]}
-      - {tier: E1, module: billiebot_common.test.test_inc5b_commissioning, configuration: recorded}
+      - {tier: E1, module: billiebot_common.test.test_inc5b_commissioning, configuration: recorded,
+         cases: [test_h0_a_command_needs_its_own_device_at_every_layer, test_h0_an_entry_that_lists_commands_names_their_device,
+                 test_h0_output_without_a_permitted_stop_is_refused_at_admission, test_a_permission_is_never_added_to_repair_an_aar,
+                 test_legitimate_subsets_stay_admitted, test_only_the_devices_of_the_session_are_opened,
+                 test_nothing_is_opened_while_the_wheels_turn, test_monitoring_and_restrictions_of_both_layers_are_in_force,
+                 test_h0_a_target_is_not_released_after_its_burst, test_h0_nothing_is_released_after_the_session,
+                 test_h0_an_admission_that_outlasts_its_authorization_is_refused,
+                 test_h0_a_file_that_changes_during_the_record_is_found, test_h0_the_stop_does_no_file_work_of_its_own,
+                 test_h0_the_stop_passes_a_blocked_permission_and_nothing_follows_it,
+                 test_a_blocked_permission_returns_when_the_stop_is_due, test_the_journal_tells_intent_decision_and_write_apart,
+                 test_a_line_that_was_not_taken_whole_ends_the_session, test_what_was_not_recorded_is_counted_and_leaves_a_gap,
+                 test_close_does_not_wait_for_ever, test_clock_changes_extend_nothing,
+                 test_the_control_permits_both_modes_and_the_activity, test_h0_a_record_accepted_in_the_future_permits_nothing,
+                 test_h0_the_boundary_is_exact_and_an_instant_in_every_time_zone, test_h0_inconsistent_dates_permit_nothing,
+                 test_a_calibration_accepted_in_the_future_supports_no_mode_and_no_motor_entry,
+                 test_h0_a_clock_set_back_between_resolution_and_use_admits_nothing,
+                 test_h0_the_approval_lies_between_the_acceptance_it_names_and_now]}
       - {tier: E2, module: e2.test_e2_inc5b_review,
          cases: [test_h0_a_narrower_authorization_that_lost_what_it_needs_opens_nothing, test_a_device_that_is_not_of_the_session_is_not_opened,
                  test_h0_a_blocked_disk_delays_no_stop_and_releases_no_late_target, test_h0_a_target_whose_permission_took_longer_than_the_session]}
