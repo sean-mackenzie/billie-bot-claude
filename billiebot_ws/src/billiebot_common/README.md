@@ -100,7 +100,7 @@ mode (`prerequisites`, `modes.<mode>.unmet`) and, not decided here, the supervis
 - `manual_authorized` / `mission_authorized` are true only when the record is valid, declares the mode, applies to the running system and every applicable prerequisite is `SATISFIED`. That is condition C6 at the record level.
 - Prerequisites for both operational modes: firmware applicability, configuration identity, accepted-calibration record identity, VO-06 signs (each wheel with its signs and its negative feedback; corroborated by accepted sign calibration), hardware identity (harness, DD-01), owner acceptance, stage evidence, start-up and reset behaviour, F1, F2, F3 for the restricted, supervised envelope (ICP OD-03), battery calibration (corroborated by the accepted calibration in effect), battery policy thresholds and the qualified envelope. `MISSION` also needs at least one permitted map.
 - A prerequisite without its authoritative input never counts as satisfied. The battery policy (P-PWR-05 to -08, `billiebot_safety/config/power_policy.yaml`) has no threshold, so no record can be qualified yet.
-- **Acceptance** is shown by the history beside the record (`<record>.history.yaml`): each accepted version with its SHA-256, its predecessor and the owner's decision. A name in the record is not acceptance. A version put back, changed under the same number or without history authorizes nothing; an unchanged reload does. Record and history put back together are not recognized offline.
+- **Acceptance** is shown by the history beside the record (`<record>.history.yaml`): each accepted version with its SHA-256, its predecessor and the owner's decision. A name in the record is not acceptance. A version put back, changed under the same number or without history authorizes nothing; an unchanged reload does. So do an acceptance or a record date after the time of the evaluation (the exact instant counts, in any time zone) and dates in the wrong order; a consumer compares the acceptance with its own clock again, so a clock set back permits nothing. Record and history put back together are not recognized offline.
 - `record_version` counts accepted changes; `qualification_stage` (`v0` to `v3`, ICP §17.2) says what the evidence permits: commissioning entries only; `MANUAL`; `MISSION` for integrated verification; `MISSION` restricted to MV-01. The software never creates or raises either.
 - Unrestricted autonomous operation is never qualified by a record; this is always listed in `restrictions`.
 - Commissioning entries are structured permissions: activity, profile, tool, devices, commands with magnitude and burst, duration, monitoring, preconditions, applicability and validity. They are evaluated for every valid record, version 0 included, without the operational prerequisites (V2-SAF-023), and grant no mode.
@@ -108,8 +108,11 @@ mode (`prerequisites`, `modes.<mode>.unmet`) and, not decided here, the supervis
 ### Commissioning sessions (`billiebot_common.commissioning`)
 
 The one place where a commissioning tool obtains permission. `admit()` before the device is opened needs both an entry in force and the owner's activity authorization
-record of this session (AAR); neither replaces the other. `Session.authorize(line)` precedes every line written, `stop_due()` ends a burst. The AAR is used
-once; each decision is on disk before the caller sees it. A target on either wheel needs an explicit non-zero permission and both wheels qualified with internal negative feedback;
+record of this session (AAR); neither replaces the other. What is left after entry, AAR and request are combined must be usable by itself: commands need the Motor Nano
+in every layer, and non-zero output needs a permitted `m 0 0`. Nothing is added to repair an incomplete AAR. `Session.open()` opens the device, and
+`Session.dispatch(line, write)` writes a line; both judge everything again after the record of the intent is on disk, immediately before they act. `stop_due()` ends a burst.
+The stop never waits: files are read and written by a thread of their own, a permission that waits when a stop is due is refused, and what could not be recorded is
+counted in the journal. The AAR is used once. A target on either wheel needs an explicit non-zero permission and both wheels qualified with internal negative feedback;
 pins and servos are never permitted. After the end only `m 0 0` is left. It opens no device: the tools, their device locks and profiles are #103 (INC-6). **No AAR and no entry
 exists**, and nothing here verifies DD-01 or a row of the ladder.
 

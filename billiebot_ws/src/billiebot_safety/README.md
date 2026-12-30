@@ -80,13 +80,15 @@ voltage only while the state is `VALID`.
 | | |
 |---|---|
 | Validity | `UNKNOWN`, `VALID`, `STALE` (1.0 s), `INVALID`, `UNAVAILABLE`, with reasons. A new stream or driver ends what came before |
-| Policy | `NO_DATA`, `NORMAL`, `WARNING`, `CRITICAL`, `SHUTDOWN_REQUESTED`: median of 5 s; at or below the threshold for 10 s, 5 s, and 1 s unfiltered for a deep excursion. A gap is no evidence |
+| Policy | `NO_DATA`, `NORMAL`, `WARNING`, `CRITICAL`, `SHUTDOWN_REQUESTED`: median of 5 s, which needs its 25 records at 5 Hz (4.8 s between the first and the last by the clock of the device); one missing record empties it, and `NORMAL` needs 25 again and then 10 s; at or below the threshold for 10 s, 5 s, and 1 s unfiltered for a deep excursion. A gap is no evidence |
 | Latches | Warning and critical outlast a rebound, a gap and a restart (`power_history.json`). Only a new power-cycle or battery-service boundary ends them, and **no function establishes one**: on a robot they stay |
+| After a crash | The file is marked `open` while a monitor runs. Found open, it is not known what was latched last: the history is not established and no mode is eligible until a new boundary. A critical battery then counts as shutdown requested; the hold time runs from its first date and is not granted again. No protection waits for the disk |
 | Thresholds | `config/power_policy.yaml` states none. They need #68, #69, the cell data and the characterized hosts; the resolver checks the derivation AN-07. Until then the policy is unresolved and C5 is false |
 | Diagnostic only | Nominal or overridden constants give a voltage and no policy state. Frozen values and odd steps are reported; their limits are unset |
 
 An invalid or silent battery alone is class B (`CND-PWR-INVALID`): authority ends without grace and without a latch. A lost device or role is class A, also when the
-battery went first; both causes are kept. A critical battery is class A.
+battery went first. Causes that coincide (0.2 s, or what the later recognition of a silent role needs) are all kept in the evidence of the stop, in any order, and one of class A decides the outcome; a
+later fault is another event. A critical battery is class A.
 
 **Shutdown.** The battery policy or the operator's session requests it; the supervisor latches first. `shutdown_coordinator` then waits for the end of
 motion, has the records flushed, writes the marker, tells the operator that the battery bus remains energized, and stops the Pi before the Jetson. Each step has a
@@ -97,7 +99,8 @@ owners do not exist yet** (INC-6, INC-7, INC-10), so nothing is shut down. The b
 
 Class A faults latch in `safety_latches.json` in `state_dir` with code, time, reason and values, and survive a restart. A
 missing, damaged, rolled-back or unwritable record inhibits (`FLT-CFG`); on a first start the operator clears that latch. A second file holds the latest
-revision, so that an older record put back is recognized; both files put back together are not. A
+revision, so that an older record put back is recognized; both files put back together are not. A clear counts only when both files are written: until then the record names what was removed, and
+the next start puts it back. A
 grant is on record before the first lease exists, so a supervisor that died while authorizing latches `FLT-SUP-RESTART`. A latch is
 cleared by the operator's session, after its cause is gone, and clearing leads to `MONITORING` only. A lost class B
 condition withdraws authority without a latch and without grace. Nothing resumes by itself. A class C function is reported as degraded and moves no
@@ -142,4 +145,4 @@ and after a stop that was confirmed (OD-INC4B6-01, OD-INC4B6-02). Its detail quo
   console (INC-10), localization and Nav2 (INC-11) and the mission manager (INC-12) do not exist here. A condition whose producer is absent is
   not satisfied.
 
-Tests: `test/` (E1) and `billiebot_tests/e2/test_e2_{safety_chain,battery_chain,faults,qualification}.py` (E2, all installed processes against the simulators).
+Tests: `test/` (E1) and `billiebot_tests/e2/test_e2_{safety_chain,battery_chain,faults,qualification,inc5b_review}.py` (E2, all installed processes against the simulators).
