@@ -4,6 +4,7 @@ Each test named `h1_*` failed on the unmodified code of 6dab631. Records, entrie
 robot. Storage and clocks are the test's."""
 
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -102,11 +103,18 @@ def test_with_several_callers_every_pending_line_gives_way(world, monkeypatch):
     threads = [threading.Thread(target=tool, args=(s, wire, x, out), daemon=True) for x, out in outs.items()]
     for t in threads:
         t.start()
-    assert storage.entered.wait(5.0)
+    end = time.monotonic() + 5.0
+    while sum((j.record or {}).get("event") == "INTENT" for j in list(s._store.jobs)) < len(threads):      # one that asks after the stop makes a new request, and may wait
+        assert time.monotonic() < end
+        time.sleep(0.001)
     w.clock.step(0.510)
     try:
-        for t in threads:
-            t.join(2.0)
+        end = time.monotonic() + 1.0
+        while cm.STOP not in wire and time.monotonic() < end:
+            time.sleep(0.001)
+        assert wire[1:2] == [cm.STOP], "the zero waits for nobody"
+        for t in threads:                                    # with the wheels stopped a refused caller waits for the record of its refusal, CLOSE_S at most
+            t.join(cm.CLOSE_S + 3.0)
         assert not any(t.is_alive() for t in threads)
         assert wire[0] == "m 1 1" and set(wire[1:]) == {cm.STOP}, wire
     finally:
