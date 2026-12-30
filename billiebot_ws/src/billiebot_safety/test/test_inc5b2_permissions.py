@@ -19,6 +19,7 @@ from world import GW, MAN, NAV, World, configuration
 
 T = dt.datetime(2027, 1, 10, 12, 0, tzinfo=dt.timezone.utc)
 S = dt.timedelta(seconds=1)
+RESOLVED: list[str] = []
 
 
 def builders():
@@ -63,8 +64,21 @@ def judged(tmp_path_factory):
         doc["identity"]["date"] = "2027-01-08T00:00:00Z"
         path = bc.pqr_file(d / "pqr.yaml", doc)
         bc.pqr_file(path, doc, bc.history_doc(doc["identity"], bc.sha256(path), accepted_utc=record))
-        return lambda now: resolve_configuration(ResolverInputs(root, pqr=path, now=now, **kw)).identity
+
+        def at(now):
+            ident = resolve_configuration(ResolverInputs(root, pqr=path, now=now, **kw)).identity
+            RESOLVED.append(ident["configuration_sha256"])
+            return ident
+        return at
     return make
+
+
+@pytest.fixture(autouse=True)
+def evidence(record_property):
+    """The configuration whose record the test had evaluated last."""
+    RESOLVED.clear()
+    yield
+    record_property("configuration_identity", RESOLVED[-1] if RESOLVED else "NOT_APPLICABLE: no configuration was resolved")
 
 
 def fresh(ident):

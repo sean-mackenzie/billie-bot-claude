@@ -1449,7 +1449,7 @@ claims:
     outstanding_environments: []
     statement: >-
       NO_DATA, NORMAL, WARNING, CRITICAL and SHUTDOWN_REQUESTED follow valid measurements with the design's
-      provisional filter and persistence; the filter counts only with its 25 records over 4.8 s; every boundary is exercised at equality and at both neighbours, with
+      provisional filter and persistence; the filter counts only with its 25 records over 4.8 s, none of them missing between the first and the last; every boundary is exercised at equality and at both neighbours, with
       10.4999, 10.5000 and 10.5001 V as a stimulus. The derivation AN-07 is checked as relations between its
       inputs. Counts, accepted constants, policy and the producers other than the Sensor Nano driver are
       synthetic.
@@ -1468,6 +1468,9 @@ claims:
       - {tier: E1, module: billiebot_safety.test.test_inc5b_battery, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E2, module: e2.test_e2_inc5b_review,
          cases: [test_h0_records_at_half_the_rate_are_valid_and_never_normal]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b2_filter, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b2_review,
+         cases: [test_h1_one_lost_record_on_a_fast_clock_ends_normal]}
 
   - svo: SVO-PWR-008
     issues: [44, 90]
@@ -1479,11 +1482,14 @@ claims:
       battery revokes, ends the mission as ABORTED_SAFETY and latches. Neither ends with a rebound, a restart
       of the monitor or of the supervisor, a gap, or a crash whose latch did not reach the disk (the history is
       then not established, and a critical one counts as requested); only a new service boundary in the synthetic history ends
-      the battery's own, and the supervisor's needs the operator as well. Counts, accepted constants, policy
+      the battery's own, and the supervisor's needs the operator as well. A critical battery that only the
+      supervisor's record shows still ends in the shutdown, at the time of the uninterrupted case. Counts, accepted constants, policy
       and the producers other than the Sensor Nano driver are synthetic.
     outstanding: >-
       The operator's display of the warning (INC-10) and the mission manager (INC-12). Nothing in production
-      establishes a service boundary: there the latches stay.
+      establishes a service boundary: there the latches stay. A critical battery that reached neither record
+      before both processes crashed cannot be told from a crash of healthy ones: motion is inhibited and no
+      shutdown is requested (open, owner decision).
     tests:
       - {tier: E2, module: e2.test_e2_battery_chain,
          cases: [test_warning_and_critical_outlast_rebound_restarts_and_gaps, test_critical_first_and_the_gap_after_it]}
@@ -1494,6 +1500,11 @@ claims:
       - {tier: E2, module: e2.test_e2_inc5b_review,
          cases: [test_h0_a_warning_that_did_not_reach_the_disk_is_not_forgotten, test_critical_outlasts_the_crash_of_monitor_and_supervisor]}
       - {tier: E1, module: billiebot_safety.test.test_inc5b_battery, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b2_review,
+         cases: ["test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[monitor]",
+                 "test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[both]",
+                 test_h1_a_restarted_supervisor_repeats_its_request_and_nobody_is_asked_twice]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b2_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-PWR-009
     issues: [90, 44]
@@ -1517,6 +1528,9 @@ claims:
                  "test_a_voltage_without_its_basis_is_a_diagnostic[policy-without-derivation]", test_the_monitor_itself_falls_silent,
                  test_a_lost_device_is_class_a_although_its_battery_goes_first]}
       - {tier: E1, module: billiebot_safety.test.test_inc5_faults, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b2_review,
+         cases: [test_h1_a_device_that_fails_later_is_not_the_cause_of_the_earlier_end, test_h1_one_lost_record_on_a_fast_clock_ends_normal]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b2_causes, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-PWR-011
     issues: [44]
@@ -1537,6 +1551,11 @@ claims:
                  "test_an_operator_shutdown_with_a_failure_is_never_clean[flush-silent]",
                  "test_an_operator_shutdown_with_a_failure_is_never_clean[no-owner]"]}
       - {tier: E1, module: billiebot_safety.test.test_shutdown_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b2_review,
+         cases: ["test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[monitor]",
+                 "test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[both]",
+                 test_h1_a_restarted_supervisor_repeats_its_request_and_nobody_is_asked_twice]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b2_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-PWR-012
     issues: [44]
@@ -1782,6 +1801,7 @@ claims:
                  test_a_calibration_accepted_in_the_future_supports_no_mode_and_no_motor_entry]}
       - {tier: E1, module: billiebot_common.test.test_inc5b_commissioning, configuration: "NOT_APPLICABLE: a record evaluated without a configuration",
          cases: [test_a_time_that_is_not_known_judges_no_acceptance]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b2_permissions, configuration: recorded}
 
   - svo: SVO-SAF-023
     issues: [91]
@@ -1813,7 +1833,7 @@ claims:
                  test_h0_a_file_that_changes_during_the_record_is_found, test_h0_the_stop_does_no_file_work_of_its_own,
                  test_h0_the_stop_passes_a_blocked_permission_and_nothing_follows_it,
                  test_a_blocked_permission_returns_when_the_stop_is_due, test_the_journal_tells_intent_decision_and_write_apart,
-                 test_a_line_that_was_not_taken_whole_ends_the_session, test_what_was_not_recorded_is_counted_and_leaves_a_gap,
+                 test_a_stop_that_was_not_taken_whole_is_given_again, test_what_was_not_recorded_is_counted_and_leaves_a_gap,
                  test_close_does_not_wait_for_ever, test_clock_changes_extend_nothing,
                  test_the_control_permits_both_modes_and_the_activity, test_h0_a_record_accepted_in_the_future_permits_nothing,
                  test_h0_the_boundary_is_exact_and_an_instant_in_every_time_zone, test_h0_inconsistent_dates_permit_nothing,
@@ -1823,3 +1843,7 @@ claims:
       - {tier: E2, module: e2.test_e2_inc5b_review,
          cases: [test_h0_a_narrower_authorization_that_lost_what_it_needs_opens_nothing, test_a_device_that_is_not_of_the_session_is_not_opened,
                  test_h0_a_blocked_disk_delays_no_stop_and_releases_no_late_target, test_h0_a_target_whose_permission_took_longer_than_the_session]}
+      - {tier: E1, module: billiebot_common.test.test_inc5b2_commissioning, configuration: recorded}
+      - {tier: E2, module: e2.test_e2_inc5b2_review,
+         cases: [test_h1_a_diagnostic_that_waits_for_the_disk_delays_no_stop, test_h1_nothing_follows_a_target_that_was_written_in_part,
+                 test_h1_a_session_needs_a_date_at_which_its_calibration_was_accepted]}

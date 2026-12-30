@@ -6,7 +6,8 @@ It decides nothing. Admission, the device, every line, the end of a burst and th
 opened inside `Session.open` and written inside `Session.dispatch`. It is opened by the driver's own Endpoint, for the device named in the plan, which accepts simulator endpoints only for a nonphysical data source. It refuses to start outside the nonphysical
 execution contract and for the data source PHYSICAL. It is no commissioning tool for a robot (those are #103).
 
-plan: {"request": {...}, "admit": {...}, "port", "endpoint_dir", "device" (default motor_nano), "steps": [[line or null, seconds], ...], "result": path}
+plan: {"request": {...}, "admit": {...}, "port", "endpoint_dir", "device" (default motor_nano), "steps": [[line or null, seconds], ...], "result": path,
+"wall_shifts": [[seconds after the start of the tool, offset in s], ...] (optional: what the boundary is given as the date; the clock of the host stays as it is)}
 """
 
 from __future__ import annotations
@@ -28,6 +29,10 @@ def main(argv: list[str]) -> int:
     plan = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
     if not os.environ.get(NON_PHYSICAL_ENV) or plan["request"]["data_source"] not in ("MOCK", "SIMULATED"):
         raise SystemExit("E2 adapter refused: nonphysical execution only")
+    began = time.monotonic()
+
+    def wall() -> float:
+        return time.time() + sum(offset for after, offset in plan.get("wall_shifts", ()) if time.monotonic() - began >= after)
     result = {"admitted": False, "reasons": [], "steps": [], "stops": []}
 
     def save() -> None:
@@ -41,7 +46,7 @@ def main(argv: list[str]) -> int:
         return t
     writer = None
     try:
-        session = cm.admit(cm.Request(**{**plan["request"], "devices": tuple(plan["request"]["devices"])}), **plan["admit"])
+        session = cm.admit(cm.Request(**{**plan["request"], "devices": tuple(plan["request"]["devices"])}), **plan["admit"], wall=wall)
     except cm.Refused as exc:
         result["reasons"] = exc.reasons
         save()
@@ -88,7 +93,7 @@ def main(argv: list[str]) -> int:
     finally:
         port.close()
         session.close()
-        result.update(state=session.state, reason=session.reason, unlogged=session.unlogged, lost=len(session.lost))
+        result.update(state=session.state, reason=session.reason, unlogged=session.unlogged, lost=len(session.lost), silent=getattr(session, "silent", None))
         if writer is not None:
             writer.join()
         save()

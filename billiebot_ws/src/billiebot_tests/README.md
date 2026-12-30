@@ -56,6 +56,8 @@ The harness (`billiebot_tests.e2_harness`) provides:
   `billiebot_safety.eligibility.evaluate` in the supervisor and arbiter processes of a test, from outside, through their environment. It
   is not installed, refuses to work outside the non-physical contract or for `PHYSICAL`, and asserts that the production function refused
   every mode. The snapshot, the runtime identity and the driver keep saying that nothing is authorized;
+- `standstill`: whether the measurements of the driver show the standstill that a supervisor confirmed: the revocation, the logged decision, its delay and the two measurements must
+  belong together. What cannot be associated is `unverifiable`, never a confirmation;
 - `battery`, `owners`: the synthetic battery policy, its history and levels; the owners of the shutdown steps, which answer as a test says and shut nothing down;
 - `commissioning_adapter`: a commissioning tool for the simulated Motor Nano. It decides nothing: `billiebot_common.commissioning` admits it and every line. The simulator's
   record of what it received is the audit. It refuses `PHYSICAL` and any process outside the non-physical contract, and the boundary admits only a workspace built from a clean commit;
