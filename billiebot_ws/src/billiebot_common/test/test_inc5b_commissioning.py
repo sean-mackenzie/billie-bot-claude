@@ -376,8 +376,9 @@ def test_clock_changes_extend_nothing(world, change):
     s.authorize("m 5 5")
     w.clock.step(1.0)
     w.clock.wall += {"wall back": -3600.0, "wall forward": 3600.0, "wall back over the expiry": -86400.0 * 365}[change]
-    if change == "wall forward":
-        assert s.stop_due() and s.state == cm.ENDED
+    if change != "wall back":                                # forward past the end, or back before anything of this session was valid (INC-5B2, INC5-F07)
+        assert s.stop_due() and s.state == cm.ENDED and s.authorize(cm.STOP)
+        refused(lambda: s.authorize("m 5 5"), "expired" if change == "wall forward" else "set back")
     else:
         assert not s.stop_due() and s.authorize("m 0 0")
         w.clock.step(9.0)

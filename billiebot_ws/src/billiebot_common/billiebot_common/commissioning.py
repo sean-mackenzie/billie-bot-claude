@@ -15,7 +15,8 @@ One use. The AAR is marked consumed, durably and by its record_id, before admiss
 mark is in `state_dir`; another state directory does not know it.
 
 A session ends for good when it is finished or aborted, its time is over, or anything it was admitted on changes. The time is the wall clock, or the
-admission time plus the monotonic time if that is later: a clock set back does not extend it. After the end only `m 0 0` is still
+admission time plus the monotonic time if that is later: a clock set back does not extend it. A clock before the dates from which the entry,
+the evidence behind it, the AAR and its approval are valid ends it (INC5-F07): no permission is given at a time at which none could be obtained. After the end only `m 0 0` is still
 permitted, where the session listed `m` and is not `silent` (below): it stops the output and resets the controller. It is no isolation (ICP §10.7).
 
 Storage and time (INC5-F02). All file work of a session is done by one thread of its own (`_Store`); the methods of a session only wait for it, never
@@ -312,6 +313,8 @@ class Session:
         if overrides_end is not None:                    # an override that expires changes the configuration
             ends.append(overrides_end)
         self.expires = min(ends)
+        self.begins = max(parse_timestamp(x).timestamp() for x in (entry["valid_from_utc"], entry["validity"]["not_before"], aar["validity"]["not_before"],
+                                                                   aar["owner_approval"]["date"]))
         self.max_duration = min(_seconds(aar["validity"]["max_duration"]), _seconds(entry["max_duration"]))
         self._opened: set[str] = set()
         self._output_since: float | None = None          # monotonic start of uninterrupted non-zero output
@@ -333,6 +336,8 @@ class Session:
             self._end(ENDED, "the permitted duration is over")
         elif wall >= self.expires - EPS_S:
             self._end(ENDED, "the authorization has expired")
+        elif self._wall() < self.begins:                 # the clock itself, not the time of the session
+            self._end(ENDED, "the clock was set back before the evidence of this session was valid")
         elif self._store.lost:
             self._end(ENDED, "the journal cannot be written")
         elif self._store.changed:
@@ -591,6 +596,8 @@ def admit(req: Request, *, effective_dir: Path, configuration_identity: str, sna
         begins, ends = entry["validity"]["not_before"], entry["validity"]["not_after"]
         if now < parse_timestamp(begins).timestamp() or (ends is not None and now >= parse_timestamp(ends).timestamp()):
             why.append("the entry is outside its validity")
+        if entry["valid_from_utc"] is None or now < parse_timestamp(entry["valid_from_utc"]).timestamp():
+            why.append(f"the evidence of the entry is valid from {entry['valid_from_utc']}, after the present time {_utc(now)}")
     if aar is not None:
         if aar["illustrative"]:
             why.append("the activity authorization record is illustrative")

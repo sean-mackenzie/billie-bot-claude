@@ -40,7 +40,7 @@ def test_a_clock_set_back_under_authority_withdraws_it_without_a_latch(w):
 
 
 def test_the_acceptance_comes_from_the_snapshot():
-    q = {"manual_authorized": True, "mission_authorized": True, "record_status": "RECORD_VALID", "modes": {}, "qualified_envelope":
+    q = {"manual_authorized": True, "mission_authorized": True, "record_status": "RECORD_VALID", "modes": {}, "mode_valid_from_utc": dict.fromkeys(("manual", "mission"), "2027-01-10T12:00:00+00:00"), "qualified_envelope":
          {"linear": 0.1, "angular": 0.1, "linear_acceleration": 0.1, "angular_acceleration": 0.1}, "accepted_utc": "2027-01-10T12:00:00+00:00"}
     e = eligibility.evaluate({"status": {"qualification": q}}, "PHYSICAL")
     assert e.accepted == 1799582400.0 and not e.problems(NAV, e.accepted) and e.problems(NAV, e.accepted - 1e-3)

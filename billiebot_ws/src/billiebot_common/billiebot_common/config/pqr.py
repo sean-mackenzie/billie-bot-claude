@@ -277,7 +277,17 @@ def _supersession(record: Path, sha: str, ident: dict[str, Any], now: dt.datetim
     return SUPERSESSION_CONSISTENT, "", entry
 
 
-def _activity(a: dict[str, Any], motion_sha: str, firmware: dict[str, Any] | None, hardware: dict[str, Any] | None, nonzero_m: list[str]) -> dict[str, Any]:
+def _latest(*dates: str | None) -> str | None:
+    known = [parse_timestamp(d) for d in dates if d is not None]
+    return max(known).isoformat() if known else None
+
+
+def _nonzero_m(a: dict[str, Any]) -> bool:
+    return any(c["command"] == "m" and c["target"] == "NONZERO" for c in a["commands"])
+
+
+def _activity(a: dict[str, Any], motion_sha: str, firmware: dict[str, Any] | None, hardware: dict[str, Any] | None, nonzero_m: list[str],
+              valid_from: str | None) -> dict[str, Any]:
     """An accepted entry against the running system. Its dates, the session and every command are checked when it is used (commissioning.py)."""
     why, ap = [], a["applicability"]
     for unit in ("motor_nano", "sensor_nano"):
@@ -288,10 +298,10 @@ def _activity(a: dict[str, Any], motion_sha: str, firmware: dict[str, Any] | Non
             why.append(f"{key} is not established as the one the entry applies to")
     if ap["motion_relevant_sha256"] is not None and ap["motion_relevant_sha256"] != motion_sha:
         why.append("the motion-relevant configuration is not the one the entry applies to")
-    if any(c["command"] == "m" and c["target"] == "NONZERO" for c in a["commands"]):
+    if _nonzero_m(a):
         why += [f"non-zero m: {x}" for x in nonzero_m]
     dates = {k: None if v is None else parse_timestamp(v).isoformat() for k, v in a["validity"].items()}
-    return {**{k: v for k, v in a.items() if k != "validity"}, "validity": dates, "in_force": not why, "reasons": why}
+    return {**{k: v for k, v in a.items() if k != "validity"}, "validity": dates, "valid_from_utc": valid_from, "in_force": not why, "reasons": why}
 
 
 def _prereq(status: str, applies_to: tuple[str, ...], basis: str, reason: str = "") -> dict[str, Any]:
@@ -336,6 +346,7 @@ def _status(record: str, **kw: Any) -> dict[str, Any]:
            "mission_scope": MISSION_NOT_PERMITTED,
            "declared_modes": {m: None for m in MODES}, "prerequisites": {},
            "modes": {m: {"declared": None, "qualified": False, "unmet": ["record"]} for m in MODES},
+           "mode_valid_from_utc": {m: None for m in MODES},
            "manual_authorized": False, "mission_authorized": False, "qualified_envelope": None, "map_ids": [],
            "restrictions": [UNRESTRICTED_AUTONOMY],
            "authorized_activities": [], "activities": [], "reasons": []}
@@ -380,7 +391,7 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
              policy_parameters: tuple[str, str] = (NOT_EVALUATED, "battery policy parameters not given"),
              running_hardware: dict[str, Any] | None = None,
              effective_signs: tuple[Any, Any] = (None, None), now: dt.datetime | None = None,
-             calibration_accepted_utc: str | None = None) -> dict[str, Any]:
+             calibration_accepted_utc: str | None = None, overrides_created_utc: str | None = None) -> dict[str, Any]:
     """Record-level qualification status of the PQR against the running system.
 
     running_firmware: {"motor_nano": {source_commit, build} | None, "sensor_nano": ...} from the
@@ -393,6 +404,11 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
     effective_signs: (motor signs, encoder signs) in effect, each (left, right).
     now: the one time all dates are compared with, timezone-aware. None: not known, and then no acceptance is established.
     calibration_accepted_utc: latest acceptance of an accepted-calibration value in effect.
+    overrides_created_utc: latest creation of a temporary override; before it the resolver refuses the override itself.
+
+    Every permission carries the time from which its evidence is valid (`mode_valid_from_utc`, and `valid_from_utc` of each activity; INC5-F07). A process that uses
+    the snapshot later compares it with its own clock, so that a clock set back finds the same as a new evaluation would. The calibration counts
+    where the permission needs it: for the modes, and for an activity with non-zero `m`.
     """
     gates = calibration_gates or {}
     if pqr_file is None:
@@ -527,6 +543,8 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
         NOT_SATISFIED if area else SATISFIED, ("mission",), "SW §23.9 environmental restrictions; ICP §17.2 v2, v3",
         f"the record names no {' and no '.join(area)} for navigation" if area else "")
 
+    basis = _latest(accepted["accepted_utc"] if accepted else None, overrides_created_utc)
+    with_calibration = _latest(basis, calibration_accepted_utc)
     modes: dict[str, dict[str, Any]] = {}
     for m in MODES:
         unmet = sorted(k for k, v in p.items() if m in v["applies_to"] and v["status"] != SATISFIED)
@@ -558,12 +576,13 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
     unproven = [f"{k} {p[k]['status']}" for k in ("motor_direction_encoder_sign", "internal_negative_feedback", "wheel_signs", "hardware_applicability",
                                                   "firmware_applicability") if p[k]["status"] != SATISFIED] + (["accepted calibration dated after this evaluation"] if cal_ahead else [])
     acts = [] if order != SUPERSESSION_CONSISTENT else [
-        _activity(a, motion_relevant_sha256, running_firmware, running_hardware, unproven) for a in doc["authorized_commissioning_activities"]]
+        _activity(a, motion_relevant_sha256, running_firmware, running_hardware, unproven, with_calibration if _nonzero_m(a) else basis) for a in doc["authorized_commissioning_activities"]]
     reasons += [f"{a['activity']} not in force: {'; '.join(a['reasons'])}" for a in acts if not a["in_force"]]
     return _status(RECORD_VALID, supersession=order, acceptance_decision=accepted["decision"] if accepted else None,
                    accepted_utc=parse_timestamp(accepted["accepted_utc"]).isoformat() if accepted else None, hardware_match=hw, record_version=version, record_sha256=sha, qualification_stage=stage,
                    mission_scope=MISSION_SCOPE[stage], firmware_match=fw, configuration_match=cfg,
                    accepted_calibration_match=cal, declared_modes=declared, prerequisites=p, modes=modes,
+                   mode_valid_from_utc={m: with_calibration for m in MODES},
                    manual_authorized=modes["manual"]["qualified"], mission_authorized=modes["mission"]["qualified"],
                    qualified_envelope=_qualified_limits(doc["qualified_operating_envelope"]), map_ids=sorted(maps),
                    restrictions=restrictions, authorized_activities=[a["activity"] for a in acts if a["in_force"]], activities=acts,

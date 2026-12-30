@@ -9,7 +9,7 @@ replayed source, no mode is eligible.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from billiebot_base.authorization import SOURCE_MANUAL, SOURCE_NAVIGATION, Envelope
@@ -26,18 +26,22 @@ class Eligibility:
     map_ids: tuple[str, ...] = ()
     basis: str = "physical qualification record"
     accepted: float = -math.inf                      # [epoch s] acceptance of that record: before it no mode is eligible
+    valid_from: Mapping[int, float] = field(default_factory=dict)      # [epoch s] per source: when all evidence of the permission is valid, as the resolver states it
 
     def problems(self, source: int, wall: float) -> tuple[str, ...]:
-        """C6 at this wall-clock time. The resolver compared the acceptance with its own time; a clock set back since then is found here (INC5-F07)."""
-        early = ("the clock is before the acceptance of the physical qualification record",) if not wall >= self.accepted else ()
+        """C6 at this wall-clock time. The resolver compared every date with its own time; a clock set back since then is found here (INC5-F07)."""
+        early = ("the clock is before the acceptance of the physical qualification record",) if not wall >= self.accepted else \
+            ("the clock is before the acceptance of the calibration, or of other evidence, that this mode needs",) if not wall >= self.valid_from.get(source, -math.inf) else ()
         return tuple(self.reasons.get(source, ("source not evaluated",))) + early
 
 
 def evaluate(snapshot: Mapping[str, Any], data_source: str) -> Eligibility:
     q = snapshot["status"]["qualification"]
-    reasons = {}
+    reasons, valid_from = {}, {}
     for source, mode in MODE.items():
         out = []
+        begins = (q.get("mode_valid_from_utc") or {}).get(mode)
+        valid_from[source] = parse_timestamp(begins).timestamp() if begins else -math.inf
         if data_source != "PHYSICAL":
             out.append(f"a {data_source} process has no physical operational authorization")
         if q[f"{mode}_authorized"] is not True:
@@ -46,6 +50,9 @@ def evaluate(snapshot: Mapping[str, Any], data_source: str) -> Eligibility:
                        f"{', '.join(map(str, unmet)) or 'none stated'})")
         if qualified_limits(q) is None:
             out.append("no qualified operating envelope")
+        if q[f"{mode}_authorized"] is True and not begins:
+            out.append("the snapshot does not state from when the evidence is valid")
         reasons[source] = tuple(out)
     accepted = q.get("accepted_utc")
-    return Eligibility(reasons, qualified_limits(q), tuple(q.get("map_ids") or ()), accepted=parse_timestamp(accepted).timestamp() if accepted else -math.inf)
+    return Eligibility(reasons, qualified_limits(q), tuple(q.get("map_ids") or ()), accepted=parse_timestamp(accepted).timestamp() if accepted else -math.inf,
+                       valid_from=valid_from)
