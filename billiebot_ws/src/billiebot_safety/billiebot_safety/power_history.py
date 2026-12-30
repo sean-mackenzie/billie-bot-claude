@@ -11,7 +11,9 @@ How a restart recognizes that something may be missing. A write that fails, or n
 file and no trace. So the trace is made beforehand: the monitor marks the file `open`, on the disk, before it says that the history is known,
 and only an orderly end that has written everything closes it. A file found open was in use when its monitor ended:
   - without a critical latch: what was latched last is not known. The history is not established, now and after every further restart, until
-    a new boundary. A crash, a kill and a cut of the power all do this; nothing tells them from a lost warning.
+    a new boundary. A crash, a kill and a cut of the power all do this; nothing tells them from a lost warning, or from a critical battery whose
+    record was not finished. This file alone then says nothing about a shutdown. The supervisor's record may: it has the latch and the time, and sees to the
+    request (supervisor_core, INC5-F04). If that record was not finished either, the two cases cannot be told apart.
   - with a critical latch: nothing stronger can be missing but the request for the shutdown. It counts as made.
 The time in CRITICAL is kept as a point on the clock that runs since the start of the host, with the identity of that start. No restart gives a
 new hold time, and the date plays no part. After another start of the host, or if the point is missing or ahead, it is not known and counts as passed.
@@ -33,13 +35,15 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from . import host_clock
 from .battery_core import History
+from .faults import NOT_MARKED
 from .spaced import RETRY
 
 FORMAT, FILE = "billiebot.power_history/2", "power_history.json"
 FLAGS = ("warning", "critical", "shutdown", "open")
 KEYS = ("format", "boundary", *FLAGS, "critical_since", "host_start")
-NOT_CLOSED = "the previous battery monitor did not close its power history: what it latched last is not known"
+NOT_CLOSED = "the previous battery monitor did not close its power history: what it latched last is not known, a critical battery included"
 LATE = 1.0                                           # [s] a write that takes longer is reported
 CLOSE = 2.0                                          # [s] an orderly end waits this long
 
@@ -48,22 +52,9 @@ def _digest(body: dict) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _since_start() -> float:
-    """[s] since the start of this host, suspension included; no setting of the date changes it."""
-    return time.clock_gettime(getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC))
-
-
-def _host_start() -> str:
-    """Identity of the start of this host; '' when there is none, and then no time of another process is comparable."""
-    try:
-        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
-    except (OSError, UnicodeDecodeError):
-        return ""
-
-
 class HistoryStore:
-    def __init__(self, directory: str | Path, clock: Callable[[], float] = time.monotonic, since_start: Callable[[], float] = _since_start,
-                 host_start: Callable[[], str] = _host_start):
+    def __init__(self, directory: str | Path, clock: Callable[[], float] = time.monotonic, since_start: Callable[[], float] = host_clock.since_start,
+                 host_start: Callable[[], str] = host_clock.host_start):
         """clock: the one on which History.critical_since is given."""
         self.path = Path(directory) / FILE
         self.clock, self.since_start, self.host_start = clock, since_start, host_start
@@ -92,16 +83,12 @@ class HistoryStore:
                        critical and (body["shutdown"] or unfinished), self._local(since, body["host_start"]) if critical else None)
 
     def _local(self, since: float | None, host_start: str) -> float | None:
-        now = self.since_start()
-        if since is None or not host_start or host_start != self.host_start() or since > now:
-            return None
-        return self.clock() - (now - since)
+        return host_clock.from_record(since, host_start, self.clock(), self.since_start(), self.host_start())
 
     def body(self, h: History, in_use: bool = False) -> dict:
         """What the file says of a history. One that is not known is written without a boundary: it stays unknown."""
-        since = h.critical_since
         return {"format": FORMAT, "boundary": h.boundary if h.established else "", "warning": h.warning, "critical": h.critical, "shutdown": h.shutdown,
-                "open": in_use, "critical_since": None if since is None else self.since_start() - (self.clock() - since), "host_start": self.host_start()}
+                "open": in_use, "critical_since": host_clock.to_record(h.critical_since, self.clock(), self.since_start()), "host_start": self.host_start()}
 
     def save(self, h: History, in_use: bool = False) -> str:
         """'' or why it is not on record."""
@@ -159,7 +146,7 @@ class Recorder:
             if self._failed:
                 return self._failed
             if self._done is None:
-                return "the power history is not marked as in use yet"
+                return NOT_MARKED
             return f"power history not written within {LATE:g} s" if time.monotonic() - self._since > LATE else ""
 
     @property

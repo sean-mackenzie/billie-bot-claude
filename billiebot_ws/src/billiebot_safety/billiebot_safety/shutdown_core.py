@@ -6,6 +6,9 @@ the gateway still runs; Pi; Jetson. Each step is asked once of its owner. A refu
 reported and never read as success, a late answer included. The hosts are stopped nevertheless: with a battery at its shutdown limit, waiting for a dead
 record store would only discharge it further.
 
+A request is one by its number, which the supervisor never gives twice (`latches`). The same number from another supervisor process is the same request: it was
+restarted. Nothing is asked again then, during the sequence or after it (INC5-F04).
+
 It says nothing about physical power. The one sentence it does say is the opposite (NOTICE).
 """
 
@@ -63,6 +66,8 @@ class Shutdown:
             return
         if self.phase not in (NONE, ENDED):
             return                                      # one at a time: a restarted supervisor does not start it over
+        if request <= self.key[1]:
+            return                                      # carried out already, for whichever process of the supervisor
         self.key, self.reason, self._stop = (supervisor, request), reason, stop
         self.flushed = self.clean = self.notified = False
         self.failures = []

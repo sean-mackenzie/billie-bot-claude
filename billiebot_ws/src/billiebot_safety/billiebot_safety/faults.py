@@ -15,6 +15,7 @@ from dataclasses import dataclass
 CLASS_A, CLASS_B, CLASS_C = 1, 2, 3                          # LatchedFault CLASS_*
 CLASS_RELEASED = 3                                           # StopEvidence only: ended by request
 OUTCOME_NONE, OUTCOME_CANCELED, OUTCOME_SAFETY, OUTCOME_SYSTEM = 0, 4, 6, 7                      # MissionOutcome
+NOT_MARKED = "the power history is not marked as in use yet"      # PowerStatus reason: the start of the battery monitor, not a lost history; the supervisor waits for the next word
 PHYSICAL_INTERVENTION = "software cannot remove motor power: physical intervention by the operator is required"
 
 

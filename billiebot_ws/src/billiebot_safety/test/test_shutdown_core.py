@@ -101,6 +101,8 @@ def test_after_the_end_only_another_request_begins_again():
     s.on_status(*KEY, "test", READY, t)
     assert s.phase == sc.ENDED
     s.on_status("restarted", 1, "again", READY, t)
+    assert s.phase == sc.ENDED and s.step(t) is None, "the supervisor was restarted: the same request (INC-5B2, INC5-F04; until then it began again)"
+    s.on_status("restarted", 2, "again", READY, t)
     assert s.phase == sc.WAIT and s.failures == [] and not s.clean
 
 

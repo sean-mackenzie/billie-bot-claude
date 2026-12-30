@@ -4,8 +4,8 @@ Runs on the Jetson beside the Sensor Nano driver. IF-ROS-11 is its only source o
 at 5 Hz and at once on a change; IF-ROS-15 only after the first valid record, and with NaN and `present` false whenever the state
 is not VALID. The time stamp of both is the original measurement time, however often they are repeated (OD-INC5-01).
 
-A change is published before it is written to the history file, and no publication waits for the file: the supervisor latches a critical battery on
-its own record. The history counts as established only while the file is marked as in use and has followed every change (power_history).
+A change is handed to the writer of the history file and published in the same call, and no publication waits for the file: the supervisor latches a critical
+battery on its own record. The history counts as established only while the file is marked as in use and has followed every change (power_history).
 """
 
 from __future__ import annotations
@@ -98,6 +98,7 @@ class BatteryMonitor(Node):
                 self.node_status.update(NodeStatus.STATE_FAULT, [self.invalid])
             return
         s = self.battery.status(now)
+        self.recorder.update()                               # returns at once: a thread of its own writes
         self.storage = self.recorder.problem
         key = (*s.key(), self._expired, self.storage)
         if key == self._key and now < self._due:
@@ -110,7 +111,6 @@ class BatteryMonitor(Node):
         if s.record is not None:
             self._publish_state(s, m.header.stamp)
         self._report(s, reasons)
-        self.recorder.update()
         if self.recorder.failing:
             self.get_logger().error(self.storage, throttle_duration_sec=5.0)
 

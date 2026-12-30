@@ -276,6 +276,8 @@ class SafetySupervisor(Node):
         m.latched_faults = [msg.LatchedFault(code=x.code, fault_class=msg.LatchedFault.CLASS_A_LATCHING, time=Time(nanoseconds=x.time_ns).to_msg(),
                                              clearable=False, reason=x.reason, detail=x.detail) for _, x in sorted(r.state.latches.items())]
         m.latch_record_current, m.storage_problem = not r.unsaved, r.problem
+        if r.state.shutdown_reason:                          # requested before, on this start of the host
+            m.shutdown_request, m.shutdown_reason = r.state.shutdown_number, r.state.shutdown_reason
         m.stop_evidence.cessation_delay = math.nan
         self.status_publisher.publish(m)
         self.node_status.update(msg.NodeStatus.STATE_FAULT, [f"{core.FLT_CFG}: {self.invalid}", *([r.problem] if r.problem else [])])

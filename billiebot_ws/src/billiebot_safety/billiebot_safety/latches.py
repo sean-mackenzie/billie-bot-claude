@@ -14,6 +14,10 @@ since the last confirmed one and are not in it, and without its confirmation the
 the rename of the witness and not before. If only the flush after that rename fails, the clear stands (`save` says so); a loss of power
 may then bring the older witness and with it the latch back, never the reverse.
 
+Beside the latches the record keeps what the shutdown after a critical battery needs (INC5-F04): since when the battery is critical, as a point on the clock
+that runs since the start of the host, and the request for a shutdown, with its number. Both mean something only for the same start of the host; the number is
+never used again.
+
 Trust boundary: the state directory, on the local disk of one host, written by this process only. NOT detected: record and witness put
 back together (a restored disk image or directory); latches set since that copy are then lost without a sign, and cleared ones are back. The critical battery alone has another record (power_history). A witness that is lost
 or unreadable leaves the recency open and is treated like a missing record.
@@ -24,15 +28,20 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import math
 import os
-from dataclasses import asdict, dataclass
+import time
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-FORMAT = "billiebot.safety_latches/3"
+from . import host_clock
+
+FORMAT = "billiebot.safety_latches/4"
 FILE = "safety_latches.json"
 WITNESS, WITNESS_FORMAT = "safety_latches.revision", "billiebot.safety_latches_revision/1"
-KEYS = ("format", "revision", "epoch", "latches", "base_events", "authority", "removed", "authority_before")
+KEYS = ("format", "revision", "epoch", "latches", "base_events", "authority", "removed", "authority_before", "host_start", "critical_since", "critical_by_name",
+        "shutdown_number", "shutdown_reason")
 
 
 @dataclass(frozen=True)
@@ -49,6 +58,10 @@ class State:
     epoch: int = 0                                   # last epoch used
     base_events: dict[str, Any] | None = None        # driver instance and the event counts already latched
     authority: bool = False                          # motion was authorized when this was written
+    critical_since: float | None = field(default=None, compare=False)        # of FLT-PWR-CRITICAL, on this host's monotonic clock; None: not known
+    critical_by_name: bool = False                   # that latch rests on nothing but the word of a node that asked for a stop
+    shutdown_number: int = 0                         # of the latest request ever; none has it again
+    shutdown_reason: str = ""                        # of a request made since the start of this host; '': there is none
 
 
 class StoreError(RuntimeError):
@@ -68,6 +81,9 @@ class LatchStore:
         self._revision = 0                           # highest one that may be on the disk
         self._held: dict[str, Latch] = {}            # every latch in force since the last confirmed record, that one included
         self._authority = False                      # likewise
+        self.clock: Callable[[], float] = time.monotonic                     # the one on which State.critical_since is given
+        self.since_start: Callable[[], float] = host_clock.since_start
+        self.host_start: Callable[[], str] = host_clock.host_start
 
     def load(self) -> tuple[State, str]:
         """(state, problem). A problem means that earlier latches may have been lost."""
@@ -91,13 +107,19 @@ class LatchStore:
                 raise ValueError("digest or format mismatch")
             latches, removed = ([Latch(**x) for x in body[k]] for k in ("latches", "removed"))
             if not _count(body["revision"]) or not _count(body["epoch"]) or not all(isinstance(body[k], bool) for k in ("authority", "authority_before")) \
-                    or not all(isinstance(x.code, str) and x.code for x in latches + removed):
+                    or not all(isinstance(x.code, str) and x.code for x in latches + removed) or not _count(body["shutdown_number"]) \
+                    or not all(isinstance(body[k], str) for k in ("host_start", "shutdown_reason")) or not isinstance(body["critical_by_name"], bool) \
+                    or not (body["critical_since"] is None or type(body["critical_since"]) in (int, float) and math.isfinite(body["critical_since"])):
                 raise ValueError("malformed content")
         except (ValueError, KeyError, TypeError) as exc:
             return State({}), f"latch record not trusted ({exc}); kept as {self._keep(text)}"
         confirmed = body["revision"] == noted and not why
         state = State({x.code: x for x in (latches if confirmed else removed + latches)}, body["epoch"], body["base_events"],
                       body["authority"] or (body["authority_before"] and not confirmed))
+        start = self.host_start()
+        state.critical_since = host_clock.from_record(body["critical_since"], body["host_start"], self.clock(), self.since_start(), start)
+        state.critical_by_name, state.shutdown_number = body["critical_by_name"], body["shutdown_number"]
+        state.shutdown_reason = body["shutdown_reason"] if start and body["host_start"] == start else ""
         self._revision = max(self._revision, body["revision"])
         if body["revision"] < noted:                 # what it says did happen, so its latches stay; what is missing is not known
             return state, f"latch record rolled back: revision {body['revision']}, revision {noted} was written; a copy is {self._keep(text, copy=True)}"
@@ -126,7 +148,9 @@ class LatchStore:
         removed = [x for c, x in sorted(self._held.items()) if c not in state.latches]
         body = {"format": FORMAT, "revision": self._revision, "epoch": state.epoch, "latches": [asdict(x) for _, x in sorted(state.latches.items())],
                 "base_events": state.base_events, "authority": state.authority, "removed": [asdict(x) for x in removed],
-                "authority_before": self._authority}
+                "authority_before": self._authority, "host_start": self.host_start(),
+                "critical_since": host_clock.to_record(state.critical_since, self.clock(), self.since_start()), "critical_by_name": state.critical_by_name,
+                "shutdown_number": state.shutdown_number, "shutdown_reason": state.shutdown_reason}
         self._held, self._authority = {**self._held, **state.latches}, self._authority or state.authority
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
@@ -185,6 +209,8 @@ class Inhibited:
         self.latch(code, text, detail, wall_ns)
 
     def latch(self, code: str, text: str, detail: str, wall_ns: int) -> None:
+        if code == "FLT-PWR-CRITICAL" and code not in self.state.latches:        # it receives no battery status: a node has named the code
+            self.state.critical_since, self.state.critical_by_name = None, True
         self.state.latches.setdefault(code, Latch(code, wall_ns, text, detail[:500]))
         self.unsaved = True
 

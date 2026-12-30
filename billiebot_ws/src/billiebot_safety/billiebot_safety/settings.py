@@ -15,6 +15,7 @@ from billiebot_common.config import strict_yaml
 
 from . import eligibility
 
+HOLD = "power.policy.shutdown_hold_time"
 GATE = "motion.operational"                          # accepted power calibration (V2-PWR-003, -013)
 TIMING = {"command_freshness": "safety.command_freshness_limit", "renewal": "safety.lease_renewal_period",
           "validity": "safety.lease_validity", "heartbeat": "safety.heartbeat_timeout",
@@ -88,6 +89,7 @@ class SafetyConfiguration:
     power_calibration: tuple[str, ...]               # why power calibration is not accepted; empty: it is
     override_expires: float | None                   # [epoch s]
     qualification: Mapping[str, Any]
+    power_hold: float | None = None                  # [s] longest time in the critical battery state before the shutdown; None: the policy is not resolved
 
 
 def load(snap: Mapping[str, Any], data_source: str, geometry_file: Path) -> SafetyConfiguration:
@@ -100,4 +102,5 @@ def load(snap: Mapping[str, Any], data_source: str, geometry_file: Path) -> Safe
     return SafetyConfiguration(
         snap["configuration_sha256"], snap["shared_sha256"], snap["motion_relevant_sha256"], data_source, t, s,
         envelopes(snap, e.limits), footprint(snap, geometry_file), e, missing, dc.override_expiry(snap["host"]),
-        snap["status"]["qualification"])
+        snap["status"]["qualification"],
+        values(snap, {"hold": HOLD})["hold"] if (snap["status"].get("battery_policy") or {}).get("state") == "SATISFIED" else None)

@@ -72,6 +72,7 @@ FOREIGN_NONE, FOREIGN_ACTIVE = 1, 2                                             
 OF_THE_DRIVER = {FLT_ROLE_MOTOR, FLT_COMM, FLT_RESTART, FLT_NO_MOTION, FLT_TRACK, FLT_UNCOMMANDED, FLT_PUBLISHER}
 STORE_READY = 1
 STORE_AGE = HOST_AGE = 5.0                                   # [s] IF-ROS-40, -41 (SW §11.5); reporting only, no authority depends on them
+RECONCILE = 10.0                                             # [s] a supervisor that does not know the time left waits this long for the monitor's word; engineering judgement
 THERMAL, ACOUSTIC, PI_LINK = "thermal_camera", "acoustic_monitor", "CND-PI-LINK"
 
 
@@ -158,8 +159,12 @@ class Supervisor:
         self.hold = ProximityHold(s["hold_enter"], s["hold_release"], s["hold_release_time"], a["dog_state_age"])
         authority = self.state.authority
         self.state.epoch, self.state.authority = self.epoch, False
+        self._unanswered: float | None = None                # since when nobody says what became of a critical battery
         if self.state.latches:
             self.mode = FAULT_LATCHED
+        if self.state.shutdown_reason:                       # requested since the start of this host: the same request, for good
+            self.mode, self.shutdown_id, self.shutdown_reason = SHUTTING_DOWN, self.state.shutdown_number, self.state.shutdown_reason
+            self.log.append((t, f"shutdown {self.shutdown_id} was requested before this start: {self.shutdown_reason}"))
         if problem:
             self.latch(t, FLT_CFG, f"earlier latches are not known: {problem}")
         if authority:
@@ -361,6 +366,7 @@ class Supervisor:
         """IF-ROS-16. The status has its own identity, so that a status about the same measurement is seen; the measurement has its own, so
         that such a status does not renew it (OD-INC5-01)."""
         if self._power_critical(m):
+            self._date_critical(m, t, held)
             self.latch(t, FLT_POWER, f"policy state {m.policy_state}, filtered voltage {m.filtered_voltage:.2f} V, uncertainty {m.voltage_uncertainty:.2f} V, "
                                      f"validity {m.validity}, measurement {m.measurement_instance}/{m.measurement_generation}/{m.measurement_sequence}", t - held)
         known = self.power.value
@@ -377,6 +383,40 @@ class Supervisor:
             self._judge(t, Condition("C5", NOT_SATISFIED, reason=why, code=CND_POWER) if why else None)
         if m.policy_state == POLICY_SHUTDOWN:
             self._request_shutdown(t, "battery policy: shutdown requested")
+        self._critical_duty(t)
+
+    def _date_critical(self, m: Any, t: float, held: float) -> None:
+        """Before the latch is set. The time in the critical state is known only to a supervisor that saw it begin: the status before this one, of the same
+        monitor and still current, was not critical. Anything else may have begun long ago."""
+        before, state = self.power.value, self.state
+        if FLT_POWER in state.latches and not state.critical_by_name:
+            return
+        seen = before is not None and self.power.fresh(t) and before.instance_id == m.instance_id and not self._power_critical(before)
+        age = m.measurement_age if 0.0 <= m.measurement_age <= self.cfg.timing["power_measurement_age"] else 0.0     # the monitor counts from the measurement
+        state.critical_since, state.critical_by_name, self.unsaved = t - held - age if seen else None, False, True
+
+    def _critical_duty(self, t: float) -> None:
+        """A critical battery ends in a shutdown, whichever process survives (INC5-F04; OD-INC5B2-03). The monitor asks for it while it knows. This is for
+        the time when it does not: it is gone, or was restarted and found a history that does not show what this supervisor has on record. Then
+          * the time in the critical state is known, also from before a restart on the same start of the host: the request comes when the hold time is over;
+          * it is not known: the hold time counts as over, once the monitor has had its word. A monitor that states a lost history has given it; one that
+            says nothing, or is still marking its file, gets RECONCILE.
+        A monitor that states a known history without a critical battery stands on a new boundary. Then there is no duty, and the latch waits for the operator.
+        A latch that rests on a node's word alone is none either."""
+        state = self.state
+        if FLT_POWER not in state.latches or state.critical_by_name or self.shutdown_id:
+            return
+        m, hold = self.power.current(t), self.cfg.power_hold
+        if m is not None and (self._power_critical(m) or m.history_established):
+            self._unanswered = None
+            return
+        if state.critical_since is not None and hold is not None:
+            if t - state.critical_since >= hold - 1e-6:
+                self._request_shutdown(t, f"battery critical for {hold:g} s; the battery monitor no longer says so")
+            return
+        self._unanswered = t if self._unanswered is None else self._unanswered
+        if (m is not None and faults.NOT_MARKED not in m.reasons) or t - self._unanswered >= RECONCILE:
+            self._request_shutdown(t, "battery critical before a restart; how long is not known, and the battery monitor does not know of it")
 
     def _date_measurement(self, m: Any, t: float, held: float) -> None:
         """The age the monitor states grows with the wait here; the age of the measurement's own stamp includes it. The older one counts, and
@@ -727,6 +767,7 @@ class Supervisor:
             self._late_causes(t)
         self._select(t)
         self._confirmation(t)
+        self._critical_duty(t)
 
     def _judge(self, t: float, seen: Condition | None = None) -> None:
         """All conditions of the authority in force, at once; seen: a loss that has already passed. Class A latches, class B withdraws; every
@@ -891,6 +932,8 @@ class Supervisor:
         detail = f"{caller or 'unnamed caller'}: {reason or 'no reason given'}"
         if code and code not in faults.LATCHING:
             detail, code = f"{detail} (unknown code {code[:40]!r})", FLT_STOP
+        if code == FLT_POWER and code not in self.state.latches:
+            self.state.critical_since, self.state.critical_by_name = None, True
         self.latch(t, code or FLT_STOP, detail)
 
     def cause(self, code: str, t: float) -> str:
@@ -945,11 +988,14 @@ class Supervisor:
         for code in dict.fromkeys(codes):
             problem = "not latched" if code not in self.state.latches else self.cause(code, t)
             (refused.append((code, problem)) if problem else cleared.append(code))
-        kept = {c: self.state.latches.pop(c) for c in cleared}
+        kept, power = {c: self.state.latches.pop(c) for c in cleared}, (self.state.critical_since, self.state.critical_by_name)
         if cleared:
             self.unsaved = True
+            if FLT_POWER in cleared:
+                self.state.critical_since, self.state.critical_by_name = None, False
             if not self.save():                              # a clear that is not on record did not happen
                 self.state.latches.update(kept)
+                self.state.critical_since, self.state.critical_by_name = power
                 return [], refused + [(c, self.store_problem) for c in cleared], [self.store_problem]
             self.log.append((t, f"cleared {', '.join(cleared)}"))
         if self.mode == FAULT_LATCHED and not self.state.latches:
@@ -988,13 +1034,16 @@ class Supervisor:
         return not why, why
 
     def _request_shutdown(self, t: float, reason: str) -> None:
-        """Inhibits first, for good; the coordinator does the rest when it sees the number (IF-ROS-17)."""
+        """Inhibits first, for good; the coordinator does the rest when it sees the number (IF-ROS-17). The request is on record after it has been
+        published, and a later supervisor on the same start of the host repeats it with its number, so that nobody takes it for a second one."""
         if self.shutdown_id:
             return
+        self.state.shutdown_number += 1
+        self.state.shutdown_reason, self.unsaved = reason, True
         if self.authorized:
             self._end(t, SHUTTING_DOWN, f"shutdown: {reason}")
             self.stop.outcome = faults.OUTCOME_CANCELED if self.stop.mission else faults.OUTCOME_NONE
-        self.mode, self.shutdown_id, self.shutdown_reason = SHUTTING_DOWN, 1, reason
+        self.mode, self.shutdown_id, self.shutdown_reason = SHUTTING_DOWN, self.state.shutdown_number, reason
         self.log.append((t, f"shutdown requested: {reason}"))
 
     def shutdown(self, t: float) -> None:
