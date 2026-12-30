@@ -100,6 +100,18 @@ def test_only_the_devices_of_the_session_are_opened(world):
     assert [(j["decision"], j.get("endpoint")) for j in w.journal() if j["event"] == "OPEN" and j["device"] == "motor_nano"][0] == ("OPENED", "/dev/pts/7")
 
 
+def test_nothing_is_opened_while_the_wheels_turn(world):
+    """An opener can block for any time, and the stop would wait behind it."""
+    w = world(motor_entry(devices=BOTH))
+    s, opened = w.admit(req=asks(w, devices=tuple(BOTH))), []
+    s.open("motor_nano", lambda: opened.append("motor_nano"))
+    s.dispatch("m 5 5", lambda line: True)
+    refused(lambda: s.open("sensor_nano", lambda: opened.append("too early")), "output is not zero")
+    assert s.dispatch(cm.STOP, lambda line: True)
+    s.open("sensor_nano", lambda: opened.append("sensor_nano"))
+    assert opened == ["motor_nano", "sensor_nano"]
+
+
 def test_monitoring_and_restrictions_of_both_layers_are_in_force(world):
     s = (w := world()).admit()
     assert s.monitoring == ("synthetic monitoring",) and s.restrictions == ("synthetic restriction", "synthetic")

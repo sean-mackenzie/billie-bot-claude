@@ -401,6 +401,8 @@ class Session:
                 return [f"the session is over ({self.state}: {self.reason})"]
             if device not in self.request.devices:
                 return [f"{device!r} is not a device of this session"]
+            if self._output_since is not None:            # opening can take any time, and a stop would wait for it
+                return [f"no device is opened while the output is not zero; {STOP} first"]
             return [f"{device} is already open"] if device in self._opened else []
         with self._cv:
             what = {"device": device, "endpoint": endpoint}
