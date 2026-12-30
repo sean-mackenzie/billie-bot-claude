@@ -21,17 +21,25 @@ partial power (SW §15.5). A value that does not change is reported as a suspici
 Order of events: before a record is looked at, the time that has passed is. A gap ends validity once, whichever of the record, the link status
 and the timer is handled first after it.
 
-Filter: the median of the latest 25 records, which must be the 25 consecutive ones of the last 5 s (OD-INC5-01, OD-INC5B-03). From the first to
-the last of them are 24 intervals, 4.8 s. The clock of the Sensor Nano shows whether one is missing: a record that was lost, damaged or refused
-makes it 5.0 s, and half an interval (0.1 s, 2 % for the deviation of that clock and its schedule) is the limit. Dated by this host the same
-25 lie within 5.0 s, limit included, and span at least 4.6 s: one interval for the delay of the transport at either end. Records without a device
-time have only the host's dates, and then half an interval is the limit for these. Otherwise the filter is not filled: no filtered voltage, no
-NORMAL, and every persistence that needs it starts again.
+Filter: the median of the latest 25 records, which must be the 25 consecutive ones of the last 5 s (OD-INC5-01, OD-INC5B-03, OD-INC5B2-02). Two
+rules, and both must hold.
+  Every interval is 0.2 s, give or take half of it (0.1 to 0.3 s, limits included). The Sensor Nano sends a record at the first pass of its loop at which
+    0.2 s have gone since the last one, and counts from there (sensor_nano.ino, loop()): on its own clock the interval is 0.2 s and the
+    rest of that pass, never two of them that make up for each other. Its clock is taken to deviate by 2 % at most. A lost, damaged or refused record therefore
+    makes 0.39 s or more and is always outside; an interval below 0.1 s is no schedule of that device. The sequence number cannot show it, because all
+    kinds of records share it.
+  The whole, 24 intervals of 0.2 s: within half an interval on the clock of the device (2 % for its deviation), so that a small deviation of every
+    interval does not add up; and within one interval by the dates of this host, for the delay of the transport at either end.
+The clock of the device decides, 32 bits with its wrap; a delay on the way to this host changes nothing in it. Where one of two records has no device
+time this host's dates decide, with the same half interval; a stamp marked as degraded changes nothing here, because its device time is good.
+A broken interval ends the filter at once: no filtered voltage, no NORMAL, and every persistence that needs it starts again. The window begins anew with the
+record after the gap: 25 of them, then the full time of the state, about 15 s until NORMAL. The latest reading stays valid and no loss is
+counted: whether a voltage is known and whether nothing is missing from the last 5 s are two questions.
 
 Policy (Figure SW-14). Evaluated at records, never between them. Every condition below is inclusive (<=) and must hold at every
 record of its time without a gap longer than the freshness limit; the time runs from the measurement time of the first record
 that meets it, and a gap, a loss of validity or a new stream starts it again.
-  filtered voltage   median of the records of the last 5 s; exists once they span the window and no fewer than half are there
+  filtered voltage   median of the 25 records of the last 5 s; exists only while none of them is missing (above)
   NORMAL             filtered > warning for the warning persistence time
   WARNING            filtered <= warning for 10 s; latched
   CRITICAL           filtered <= critical for 5 s, or unfiltered <= critical - margin for 1 s, also before the filter is filled; latched
@@ -175,6 +183,12 @@ class Counters:
     undated: int = 0                                 # stamp in the future, or older than a record may be
     implausible: int = 0
     suspicious_steps: int = 0
+    breaks: int = 0                                  # intervals that ended a filter window; the readings were valid
+
+
+def _between(a: tuple[float, int | None, float], b: tuple[float, int | None, float]) -> tuple[float, float | None]:
+    """[s] from one record to a later one: by the dates of this host, and on the clock of the device, None when one of them has none."""
+    return b[0] - a[0], None if a[1] is None or b[1] is None else (b[1] - a[1]) % 2**32 * 1e-6
 
 
 class Battery:
@@ -237,7 +251,7 @@ class Battery:
         self._record, self._at, self._voltage = r, at, v
         self._validity, self._why = VALID, ""
         self._freeze(r.adc_mean, at)
-        self._window.append((t - max(latency, 0.0), r.device_time_us, v))
+        self._extend((t - max(latency, 0.0), r.device_time_us, v))
         self._evaluate(v, at)
         self.tick(t)
         return self._validity == VALID
@@ -346,18 +360,27 @@ class Battery:
             self._same = count, at
         self.frozen = self.settings.frozen_time is not None and at - self._same[1] >= self.settings.frozen_time - EPS
 
+    def _extend(self, new: tuple[float, int | None, float]) -> None:
+        """One more record of the window, or the first one of a new window when the interval before it is not one of the schedule."""
+        interval = self.settings.window / self.settings.records
+        if self._window:
+            took, device = _between(self._window[-1], new)
+            if abs((took if device is None else device) - interval) > interval / 2 + EPS:
+                self._window.clear()                 # `_evaluate` finds no filtered voltage and starts the persistence times again
+                self.counters.breaks += 1
+        self._window.append(new)
+
     def _filtered(self) -> float:
-        """The median, or NaN: not the complete set of records of the window."""
+        """The median, or NaN: not the complete set of records of the window. Its single intervals have been judged by `_extend`."""
         s, w = self.settings, self._window
         if len(w) < s.records:
             return math.nan
         interval = s.window / s.records
         nominal = s.window - interval
-        (first, device_first, _), (last, device_last, _) = w[0], w[-1]
-        known = device_first is not None and device_last is not None
-        if known and abs((device_last - device_first) % 2**32 * 1e-6 - nominal) > interval / 2 + EPS:
+        took, device = _between(w[0], w[-1])
+        if device is not None and abs(device - nominal) > interval / 2 + EPS:
             return math.nan
-        if abs(last - first - nominal) > interval * (1.0 if known else 0.5) + EPS:
+        if abs(took - nominal) > interval * (0.5 if device is None else 1.0) + EPS:
             return math.nan
         return median(v for *_, v in w)
 

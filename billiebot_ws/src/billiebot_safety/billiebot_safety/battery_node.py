@@ -147,7 +147,7 @@ class BatteryMonitor(Node):
         ready = s.validity == core.VALID and s.policy in (core.NORMAL, core.WARNING)
         state = NodeStatus.STATE_READY if ready else NodeStatus.STATE_STARTING if s.validity == core.UNKNOWN else NodeStatus.STATE_DEGRADED
         n = self.battery.counters
-        counts = f"records: {n.accepted} accepted, {n.repeated} repeated, {n.undated} without a usable date, {n.implausible} implausible, {n.suspicious_steps} odd steps"
+        counts = f"records: {n.accepted} accepted, {n.repeated} repeated, {n.undated} without a usable date, {n.implausible} implausible, {n.suspicious_steps} odd steps; {n.breaks} breaks of the filter"
         what = (core.VALIDITY_NAMES[s.validity], core.POLICY_NAMES[s.policy], *reasons)
         self.node_status.update(state, [*what, counts], what)
         if (told := what[:2]) != self._told:
