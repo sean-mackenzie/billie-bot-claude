@@ -345,7 +345,8 @@ def test_an_unknown_history_is_never_normal_but_still_latches(history):
     b = Bench(history=history)
     s = b.feed(30.0)
     assert (s.validity, s.policy) == (VALID, NO_DATA) and s.filtered == pytest.approx(10.0)
-    assert b.feed(1.2, 860.0).policy == CRITICAL
+    s = b.feed(1.2, 860.0)
+    assert s.critical and s.policy == SHUTDOWN, "since when is not known: no new hold time (OD-INC5B2-03; CRITICAL until INC-5B2)"
 
 
 # --------------------------------------------------------------- calibration basis and an unresolved policy

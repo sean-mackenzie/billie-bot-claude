@@ -369,6 +369,42 @@ def test_a_supervisor_that_cannot_write_still_requests(host):
 
 
 # ------------------------------------------------------------------ what cannot be told apart (open: an owner decision)
+def after_a_crash(host, before, count):
+    """Monitor and supervisor crash; the next ones find a history that is not known. Then the battery measures `count`."""
+    r = healthy(host)
+    if before == "critical":
+        lost(r, count)
+        r.s.store.path.unlink()                              # nor does the supervisor's record show it
+    r.crash("monitor", "supervisor")
+    if before == "no file":
+        (host.dir / ph.FILE).unlink()
+    r.supervisor()
+    r.monitor()
+    if before != "critical":
+        r.run(20.0, GOOD)
+        assert host.m.last.policy_state == NO_DATA
+    assert not host.m.last or not host.m.last.history_established
+    assert r.requested == 0
+    r.run(7.0, count)
+    assert host.m.last.critical_latched and not host.m.last.history_established
+    return r
+
+
+@pytest.mark.parametrize("before", ["critical", "healthy", "no file"])
+def test_h1_a_battery_found_critical_after_an_unknown_history_has_no_new_hold_time(host, before):
+    """No record shows whether it was critical before the crash, but the running monitor measures it now, at 860 counts. Since when is not known, so the request comes
+    with the latch (OD-INC5B2-03). H1 waited another 60 s."""
+    r = after_a_crash(host, before, DEEP)
+    assert host.m.last.policy_state == SHUTDOWN and r.requested == 1 and steps(r) == STEPS
+
+
+@pytest.mark.parametrize("before", ["healthy", "no file"])
+def test_below_the_shutdown_threshold_the_request_never_waited(host, before):
+    """Control: at 840 counts the threshold decides, whatever is known of the time."""
+    r = after_a_crash(host, before, EMPTY)
+    assert host.m.last.policy_state == SHUTDOWN and r.requested == 1 and steps(r) == STEPS
+
+
 def test_two_histories_that_leave_the_same_records(host, tmp_path_factory, monkeypatch):
     """A: a healthy monitor and supervisor crash. B: the battery becomes critical, neither record is on the disk yet (the storage stands still, or both end within the
     time of one write), and both crash. What the next processes find is the same, byte for byte but for the time marks of the supervisor's record. So they do the

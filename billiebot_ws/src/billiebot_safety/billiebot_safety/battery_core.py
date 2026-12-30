@@ -44,7 +44,8 @@ that meets it, and a gap, a loss of validity or a new stream starts it again.
   WARNING            filtered <= warning for 10 s; latched
   CRITICAL           filtered <= critical for 5 s, or unfiltered <= critical - margin for 1 s, also before the filter is filled; latched
   SHUTDOWN_REQUESTED in CRITICAL: filtered <= shutdown, or the hold time has passed since CRITICAL was entered, in whichever process; when that
-                     time is not known, the hold time counts as passed
+                     time is not known, the hold time counts as passed. It is not known either when the history before this process is not:
+                     the battery may have been critical already then, and a restart gives no new hold time (OD-INC5B2-03)
 Loss of validity or an unfilled filter turns NORMAL into NO_DATA; the latched states stay. Nothing here resets a latch.
 
 The policy needs accepted calibration, a resolved policy and a known history. Without one of them voltage and validity are still
@@ -399,7 +400,7 @@ class Battery:
         if not known:
             self._normal = False
         if (deep or critical) and not h.critical:
-            h.critical, h.critical_since = True, at
+            h.critical, h.critical_since = True, at if h.established else None       # not known what was before: nor since when
         if warning:
             h.warning = True
         if h.critical and known and f <= s.shutdown + EPS_V:

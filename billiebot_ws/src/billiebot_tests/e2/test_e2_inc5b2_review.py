@@ -211,6 +211,28 @@ def test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot(chain, ow
     c.finish()
 
 
+def test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time(chain, owners, evidence):            # noqa: F811
+    """Monitor and supervisor are killed in use, so that the history is not known. Then the running monitor measures a critical battery: since when it is critical nothing shows, and the request
+    comes with the latch. H1 gave it another 60 s."""
+    o = owners()
+    c = chain(battery_chain=True, coordinator=True, sensor_faults=[battery.level(9.55, 1)])
+    normal(c)
+    c.kill("battery_monitor")
+    c.kill("supervisor")
+    t = time.time()
+    c.start("battery_monitor")
+    c.start("supervisor")
+    c.until(lambda m: m.validity == P.VALIDITY_VALID and m.filtered_voltage > 11.5 and not m.history_established, 25.0, "a valid voltage and an unknown history", POWER, t + 1.0)
+    at = c.signal_sensor()
+    critical, _ = c.until(lambda m: m.critical_latched, 8.0, "critical", POWER, at)
+    requested, s = c.until(lambda s: s.shutdown_request, 5.0, "the request", after=at)
+    evidence.set(critical_to_request_s=round(requested - critical, 3))
+    assert requested - critical < 1.0 and s.shutdown_request == 1 and CRITICAL in c.latched()
+    shutdown(c)
+    assert [x["owner"] for x in o.calls] == ORDER
+    c.finish()
+
+
 def test_h1_a_restarted_supervisor_repeats_its_request_and_nobody_is_asked_twice(chain, owners, evidence):          # noqa: F811
     """The battery is at its shutdown threshold and the sequence has ended. The supervisor is killed and started again: SHUTTING_DOWN from its first status on, the same request number, and no owner
     hears from the coordinator again."""

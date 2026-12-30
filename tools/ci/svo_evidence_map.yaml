@@ -1488,8 +1488,8 @@ claims:
     outstanding: >-
       The operator's display of the warning (INC-10) and the mission manager (INC-12). Nothing in production
       establishes a service boundary: there the latches stay. A critical battery that reached neither record
-      before both processes crashed cannot be told from a crash of healthy ones: motion is inhibited and no
-      shutdown is requested (open, owner decision).
+      before both processes crashed cannot be told from a crash of healthy ones: motion is inhibited, and a shutdown
+      is requested only if the battery measures critical again (open, owner decision).
     tests:
       - {tier: E2, module: e2.test_e2_battery_chain,
          cases: [test_warning_and_critical_outlast_rebound_restarts_and_gaps, test_critical_first_and_the_gap_after_it]}
@@ -1503,6 +1503,7 @@ claims:
       - {tier: E2, module: e2.test_e2_inc5b2_review,
          cases: ["test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[monitor]",
                  "test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[both]",
+                 test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time,
                  test_h1_a_restarted_supervisor_repeats_its_request_and_nobody_is_asked_twice]}
       - {tier: E1, module: billiebot_safety.test.test_inc5b2_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
@@ -1554,6 +1555,7 @@ claims:
       - {tier: E2, module: e2.test_e2_inc5b2_review,
          cases: ["test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[monitor]",
                  "test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[both]",
+                 test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time,
                  test_h1_a_restarted_supervisor_repeats_its_request_and_nobody_is_asked_twice]}
       - {tier: E1, module: billiebot_safety.test.test_inc5b2_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
