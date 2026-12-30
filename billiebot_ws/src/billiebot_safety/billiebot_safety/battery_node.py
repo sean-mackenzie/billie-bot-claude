@@ -4,7 +4,8 @@ Runs on the Jetson beside the Sensor Nano driver. IF-ROS-11 is its only source o
 at 5 Hz and at once on a change; IF-ROS-15 only after the first valid record, and with NaN and `present` false whenever the state
 is not VALID. The time stamp of both is the original measurement time, however often they are repeated (OD-INC5-01).
 
-A change is published before it is written to the history file: the supervisor latches a critical battery on its own record.
+A change is published before it is written to the history file, and no publication waits for the file: the supervisor latches a critical battery on
+its own record. The history counts as established only while the file is marked as in use and has followed every change (power_history).
 """
 
 from __future__ import annotations
@@ -25,8 +26,7 @@ from billiebot_interfaces.msg import BatteryRaw, NodeStatus, PowerStatus, Sensor
 from . import battery_core as core
 from .evidence import ReceiptClock
 from .node_common import PARAMETERS, parameters, run, snapshot, status_publisher
-from .power_history import HistoryStore
-from .spaced import Spaced
+from .power_history import HistoryStore, Recorder
 
 PERIOD, TICK = 0.2, 0.05                             # [s] nominal rate of both topics; evaluation
 CONSTANTS = {"battery_divider_ratio": "ratio", "adc_reference_voltage": "reference"}
@@ -39,6 +39,7 @@ class BatteryMonitor(Node):
         self.node_status = status_publisher(self, p)
         self.status_publisher = self.create_publisher(PowerStatus, "/power/status", Q_LATCHED)
         self.battery: core.Battery | None = None
+        self.recorder: Recorder | None = None
         self.invalid, self.storage, self._expires, self._expired = "", "", None, False
         self._sequence, self._key, self._due, self._told = 0, None, 0.0, None
         try:
@@ -48,11 +49,11 @@ class BatteryMonitor(Node):
                 given = self.declare_parameter(name, math.nan).value
                 if given != getattr(settings, attribute):
                     raise ConfigurationInvalid(f"parameter {name} = {given} is not the value of the verified snapshot")
-            self.store, self._spaced = HistoryStore(p["state_dir"]), Spaced()
-            history = self.store.load()
+            store = HistoryStore(p["state_dir"])
+            history = store.load()
             self._expires = override_expiry(snap["host"]) if settings.basis == core.OVERRIDE else None
             self.battery = core.Battery(settings, history, time.monotonic())
-            self._saved = (history.warning, history.critical)
+            self.recorder = Recorder(store, history)
             self.node_status.configuration(snap["configuration_sha256"], snap["motion_relevant_sha256"])
         except (ConfigurationInvalid, ValueError, OSError) as exc:
             self.invalid = f"FLT-CFG: {exc}"
@@ -70,7 +71,8 @@ class BatteryMonitor(Node):
         now = time.monotonic()
         stamp = m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec
         latency = (self.get_clock().now().nanoseconds - stamp) * 1e-9
-        self.battery.on_record(core.Record(m.adc_mean, m.instance_id, m.stream_generation, m.device_sequence, stamp, m.crc_valid, m.stamp_degraded),
+        self.battery.on_record(core.Record(m.adc_mean, m.instance_id, m.stream_generation, m.device_sequence, stamp, m.crc_valid, m.stamp_degraded,
+                                           m.device_time_us),
                                now, latency, now - self.receipts.receipt(now))
         self._publish()
 
@@ -96,6 +98,7 @@ class BatteryMonitor(Node):
                 self.node_status.update(NodeStatus.STATE_FAULT, [self.invalid])
             return
         s = self.battery.status(now)
+        self.storage = self.recorder.problem
         key = (*s.key(), self._expired, self.storage)
         if key == self._key and now < self._due:
             return
@@ -107,16 +110,9 @@ class BatteryMonitor(Node):
         if s.record is not None:
             self._publish_state(s, m.header.stamp)
         self._report(s, reasons)
-        h = self.battery.history
-        if (h.warning, h.critical) != self._saved:
-            if not self._spaced(lambda: self._write(h)):
-                self.get_logger().error(self.storage, throttle_duration_sec=5.0)
-
-    def _write(self, h) -> bool:
-        self.storage = self.store.save(h)
-        if not self.storage:
-            self._saved = (h.warning, h.critical)
-        return not self.storage
+        self.recorder.update()
+        if self.recorder.failing:
+            self.get_logger().error(self.storage, throttle_duration_sec=5.0)
 
     def _message(self, s: core.Status | None, reasons: list[str]) -> PowerStatus:
         self._sequence += 1
@@ -161,6 +157,8 @@ class BatteryMonitor(Node):
     def finish(self) -> None:
         self._due = 0.0
         self._publish()
+        if self.recorder is not None and (why := self.recorder.close()):
+            self.get_logger().error(f"{why}; the next battery monitor will not trust it")
 
 
 def main(argv: list[str] | None = None) -> int:

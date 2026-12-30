@@ -18,6 +18,16 @@ Validity
 What cannot be recognized: a floating input at a plausible voltage, a drifting reference, a ground offset, a changed resistor,
 partial power (SW §15.5). A value that does not change is reported as a suspicion and never as a fault (OD-INC5-02).
 
+Order of events: before a record is looked at, the time that has passed is. A gap ends validity once, whichever of the record, the link status
+and the timer is handled first after it.
+
+Filter: the median of the latest 25 records, which must be the 25 consecutive ones of the last 5 s (OD-INC5-01, OD-INC5B-03). From the first to
+the last of them are 24 intervals, 4.8 s. The clock of the Sensor Nano shows whether one is missing: a record that was lost, damaged or refused
+makes it 5.0 s, and half an interval (0.1 s, 2 % for the deviation of that clock and its schedule) is the limit. Dated by this host the same
+25 lie within 5.0 s, limit included, and span at least 4.6 s: one interval for the delay of the transport at either end. Records without a device
+time have only the host's dates, and then half an interval is the limit for these. Otherwise the filter is not filled: no filtered voltage, no
+NORMAL, and every persistence that needs it starts again.
+
 Policy (Figure SW-14). Evaluated at records, never between them. Every condition below is inclusive (<=) and must hold at every
 record of its time without a gap longer than the freshness limit; the time runs from the measurement time of the first record
 that meets it, and a gap, a loss of validity or a new stream starts it again.
@@ -25,8 +35,9 @@ that meets it, and a gap, a loss of validity or a new stream starts it again.
   NORMAL             filtered > warning for the warning persistence time
   WARNING            filtered <= warning for 10 s; latched
   CRITICAL           filtered <= critical for 5 s, or unfiltered <= critical - margin for 1 s, also before the filter is filled; latched
-  SHUTDOWN_REQUESTED in CRITICAL: filtered <= shutdown, or the hold time has passed since CRITICAL was entered in this process
-Loss of validity turns NORMAL into NO_DATA; the latched states stay. Nothing here resets a latch.
+  SHUTDOWN_REQUESTED in CRITICAL: filtered <= shutdown, or the hold time has passed since CRITICAL was entered, in whichever process; when that
+                     time is not known, the hold time counts as passed
+Loss of validity or an unfilled filter turns NORMAL into NO_DATA; the latched states stay. Nothing here resets a latch.
 
 The policy needs accepted calibration, a resolved policy and a known history. Without one of them voltage and validity are still
 reported, and the state is NO_DATA or the latched one: a nominal or overridden conversion is a diagnostic and must neither
@@ -101,6 +112,7 @@ class Record:
     stamp_ns: int
     crc_valid: bool = True
     stamp_degraded: bool = False
+    device_time_us: int | None = None                # clock of the Sensor Nano, 32 bits
 
 
 @dataclass
@@ -111,6 +123,12 @@ class History:
     warning: bool = False
     critical: bool = False
     problem: str = ""
+    shutdown: bool = False                           # requested
+    critical_since: float | None = field(default=None, compare=False)        # on this host's monotonic clock; None: not known
+
+    def key(self) -> tuple:
+        """What must be on record."""
+        return self.warning, self.critical, self.shutdown
 
     @property
     def established(self) -> bool:
@@ -171,12 +189,9 @@ class Battery:
         self._record: Record | None = None
         self._at = -math.inf                         # measurement time of the latest valid record
         self._voltage = math.nan
-        self._window: deque[tuple[float, float]] = deque()
-        self._continuous_from = math.inf
+        self._window: deque[tuple[float, int | None, float]] = deque(maxlen=settings.records)       # (date, device time, voltage)
         self._runs = {k: _Run() for k in ("normal", "warning", "critical", "deep")}
         self._normal = False
-        self._critical_since = t if history.critical else None
-        self._shutdown = False
         self._step_from: float | None = None
         self._same: tuple[float, float] | None = None        # (count, since)
         self.frozen = False
@@ -193,6 +208,7 @@ class Battery:
     def on_record(self, r: Record, t: float, latency: float, held: float = 0.0) -> bool:
         """Returns whether the record is new valid evidence."""
         s = self.settings
+        self.tick(t)                                 # a gap in front of this record ended what was before it
         if r.instance in self._old or (r.instance == self._instance and r.generation < self._generation) or not r.instance:
             self.counters.repeated += 1
             return False
@@ -202,7 +218,6 @@ class Battery:
             return False
         if not math.isfinite(latency) or latency < -FUTURE or max(latency, held) > s.freshness + EPS:
             self.counters.undated += 1
-            self.tick(t)
             return False
         self._sequence, self._stamp = r.sequence, r.stamp_ns
         at = t - max(latency, held, 0.0)
@@ -214,36 +229,30 @@ class Battery:
             return False
         if self._suspicious(v, at):                  # one odd record is no evidence; only a persisting step is a finding
             self.counters.suspicious_steps += 1
-            self.tick(t)
             return False
-        if self._link[1] in (LINK_LOST, LINK_FAULT, LINK_FAULT_ROLE) and self._link[2] == r.generation:
+        if self._link_problem(t):                    # a record still on its way
             self.tick(t)
             return False
         self.counters.accepted += 1
-        gap = at - self._at > s.freshness + EPS
         self._record, self._at, self._voltage = r, at, v
         self._validity, self._why = VALID, ""
         self._freeze(r.adc_mean, at)
-        self._evaluate(v, at, gap)
+        self._window.append((t - max(latency, 0.0), r.device_time_us, v))
+        self._evaluate(v, at)
         self.tick(t)
         return self._validity == VALID
 
     def tick(self, t: float) -> None:
         """What the passing of time changes: validity ends, the hold time in CRITICAL ends."""
-        s, (_, link, generation) = self.settings, self._link
-        if generation < self._generation:            # it describes the stream before: the records of the new one speak
-            link = LINK_STREAMING
-        if link in (LINK_LOST, LINK_FAULT, LINK_FAULT_ROLE):
-            self._lose(UNAVAILABLE, f"the Sensor Nano driver reports {LINK_NAMES[link]}")
-        elif self._record is not None and t - self._link_at > s.link_age + EPS and math.isfinite(self._link_at):
-            self._lose(UNAVAILABLE, f"no Sensor Nano status for {s.link_age:g} s")
-        elif link in (LINK_SETTLING, LINK_VERIFYING) and self._validity != UNKNOWN:
-            self._lose(UNKNOWN, f"the Sensor Nano stream is {LINK_NAMES[link]}")
+        s, h = self.settings, self.history
+        problem = self._link_problem(t)
+        if problem and (problem[0] == UNAVAILABLE or self._validity != UNKNOWN):
+            self._lose(*problem)
         elif self._validity == VALID and t - self._at > s.freshness + EPS:
             self._lose(STALE, f"the latest valid record is older than {s.freshness:g} s")
-        if self.history.critical and not self._shutdown and s.hold is not None and not s.policy_problem \
-                and self._critical_since is not None and t - self._critical_since >= s.hold - EPS:
-            self._shutdown = True
+        if h.critical and not h.shutdown and s.hold is not None and not s.policy_problem \
+                and (h.critical_since is None or t - h.critical_since >= s.hold - EPS):
+            h.shutdown = True
 
     # ------------------------------------------------------------------------------------ output
     def status(self, t: float) -> Status:
@@ -263,7 +272,7 @@ class Battery:
         if self.frozen:
             reasons.append(f"the count has not changed for {s.frozen_time:g} s: suspected, not shown, to be frozen")
         if h.critical:
-            policy = SHUTDOWN if self._shutdown else CRITICAL
+            policy = SHUTDOWN if h.shutdown else CRITICAL
         elif h.warning:
             policy = WARNING
         else:
@@ -272,6 +281,19 @@ class Battery:
                       filtered, t - self._at if self._record is not None else math.nan, self._record, self.losses)
 
     # ---------------------------------------------------------------------------------- internals
+    def _link_problem(self, t: float) -> tuple[int, str] | None:
+        """What the link state takes away at this time."""
+        _, link, generation = self._link
+        if generation < self._generation:            # it describes the stream before: the records of the new one speak
+            link = LINK_STREAMING
+        if link in (LINK_LOST, LINK_FAULT, LINK_FAULT_ROLE):
+            return UNAVAILABLE, f"the Sensor Nano driver reports {LINK_NAMES[link]}"
+        if self._record is not None and t - self._link_at > self.settings.link_age + EPS and math.isfinite(self._link_at):
+            return UNAVAILABLE, f"no Sensor Nano status for {self.settings.link_age:g} s"
+        if link in (LINK_SETTLING, LINK_VERIFYING):
+            return UNKNOWN, f"the Sensor Nano stream is {LINK_NAMES[link]}"
+        return None
+
     def _adopt(self, instance: str, generation: int, t: float) -> None:
         """A new driver process or stream generation, whichever topic shows it first: nothing received before continues."""
         if instance == self._instance and generation <= self._generation:
@@ -325,21 +347,22 @@ class Battery:
         self.frozen = self.settings.frozen_time is not None and at - self._same[1] >= self.settings.frozen_time - EPS
 
     def _filtered(self) -> float:
-        s = self.settings
-        if not self._window or self._at - self._continuous_from < s.window * (1 - 1 / s.records) * 0.98 or 2 * len(self._window) <= s.records:
+        """The median, or NaN: not the complete set of records of the window."""
+        s, w = self.settings, self._window
+        if len(w) < s.records:
             return math.nan
-        return median(v for _, v in self._window)
+        interval = s.window / s.records
+        nominal = s.window - interval
+        (first, device_first, _), (last, device_last, _) = w[0], w[-1]
+        known = device_first is not None and device_last is not None
+        if known and abs((device_last - device_first) % 2**32 * 1e-6 - nominal) > interval / 2 + EPS:
+            return math.nan
+        if abs(last - first - nominal) > interval * (1.0 if known else 0.5) + EPS:
+            return math.nan
+        return median(v for *_, v in w)
 
-    def _evaluate(self, v: float, at: float, gap: bool) -> None:
+    def _evaluate(self, v: float, at: float) -> None:
         s, h = self.settings, self.history
-        if gap or not self._window:
-            self._window.clear()
-            self._continuous_from = at
-            for r in self._runs.values():
-                r.since = None
-        self._window.append((at, v))
-        while at - self._window[0][0] >= s.window - EPS:
-            self._window.popleft()
         if s.basis != ACCEPTED or s.policy_problem:
             return
         f = self._filtered()
@@ -349,13 +372,15 @@ class Battery:
         critical = run["critical"].update(known and f <= s.critical + EPS_V, at) >= s.critical_time - EPS
         warning = run["warning"].update(known and f <= s.warning + EPS_V, at) >= s.warning_time - EPS
         if run["normal"].update(known and f > s.warning + EPS_V, at) >= s.warning_time - EPS and h.established:
-            self._normal = True                      # until validity ends or a warning is latched: a short dip changes nothing
+            self._normal = True                      # until validity or the filter ends or a warning is latched: a short dip changes nothing
+        if not known:
+            self._normal = False
         if (deep or critical) and not h.critical:
-            h.critical, self._critical_since = True, at
+            h.critical, h.critical_since = True, at
         if warning:
             h.warning = True
         if h.critical and known and f <= s.shutdown + EPS_V:
-            self._shutdown = True
+            h.shutdown = True
 
 
 def settings(snap: Mapping[str, Any]) -> Settings:

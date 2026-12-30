@@ -290,15 +290,17 @@ def test_gaps_are_not_continuous_evidence():
     assert b.s.policy == NO_DATA
 
 
-def test_irregular_samples_within_the_freshness_limit_are_continuous():
+@pytest.mark.parametrize("steps, state", [((0.15, 0.25), WARNING), ((0.19, 0.21, 0.2), WARNING), ((0.1, 0.3, 0.2), WARNING), ((0.1, 0.4, 0.2, 0.3), NO_DATA)])
+def test_jitter_leaves_the_records_of_five_seconds_complete_and_a_lower_rate_does_not(steps, state):
+    """The last case has 20 records in 5 s: until INC-5B it filled the filter (OD-INC5B-03: 25)."""
     b = Bench()
     k = 0
     while b.t < 100.0 + 16.0:
-        b.t = round(b.t + (0.1, 0.4, 0.2, 0.3)[k % 4], 6)
+        b.t = round(b.t + steps[k % len(steps)], 6)
         k += 1
         b.link()
         b.record(940.0)
-    assert b.s.policy == WARNING
+    assert b.s.policy == state and math.isnan(b.s.filtered) is (state == NO_DATA)
 
 
 def test_too_few_records_do_not_fill_the_filter():
@@ -321,7 +323,7 @@ def test_latched_states_survive_the_loss_of_validity_and_normal_does_not(state, 
 def test_the_hold_time_in_critical_requests_the_shutdown_also_after_a_rebound():
     b = Bench().normal()
     b.feed(1.2, 860.0)
-    since = b.b._critical_since
+    since = b.b.history.critical_since
     while b.t < since + 59.8:
         b.feed(0.2)
     assert b.s.policy == CRITICAL
@@ -330,7 +332,9 @@ def test_the_hold_time_in_critical_requests_the_shutdown_also_after_a_rebound():
 
 
 # ------------------------------------------------------------------------------------ history (OD-INC5-03)
-@pytest.mark.parametrize("history, state", [(History("b", warning=True), WARNING), (History("b", True, True), CRITICAL), (History("", True, True), CRITICAL)])
+@pytest.mark.parametrize("history, state", [(History("b", warning=True), WARNING), (History("b", True, True, critical_since=95.0), CRITICAL),
+                                            (History("", True, True, critical_since=95.0), CRITICAL), (History("b", True, True), SHUTDOWN),
+                                            (History("b", True, True, "", True, 95.0), SHUTDOWN)])
 def test_a_restarted_monitor_keeps_the_latched_state(history, state):
     b = Bench(history=history)
     assert b.s.policy == state and b.feed(30.0).policy == state

@@ -29,7 +29,8 @@ def volts(mean: float) -> float:
 
 
 def write_history(state_dir: Path, boundary: str = "e2-battery-service-1", warning: bool = False, critical: bool = False) -> Path:
-    body = {"boundary": boundary, "critical": critical, "format": "billiebot.power_history/1", "warning": warning}
+    body = {"boundary": boundary, "critical": critical, "critical_since": None, "format": "billiebot.power_history/2", "host_start": "", "open": False,
+            "shutdown": False, "warning": warning}
     text = json.dumps(body, sort_keys=True, separators=(",", ":"))
     path = Path(state_dir) / "power_history.json"
     path.write_text(json.dumps({**body, "sha256": hashlib.sha256(text.encode()).hexdigest()}))
