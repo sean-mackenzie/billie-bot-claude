@@ -646,9 +646,11 @@ class Chain:
     def decision_error(self) -> float:
         return timing.ACROSS + abs(self.clock[-1] - self.clock[0])
 
-    def confirmed(self, t0: float, end: float) -> dict[str, Any]:
+    def confirmed(self, t0: float, end: float, held_up: bool = False) -> dict[str, Any]:
         """What the supervisor that was alive at t0 says about the wheels after a revocation in [t0, end). Asserted (INC4B-F03): the
-        driver did publish two stationary measurements after that revocation, both at most 0.5 s old then, and every status in between."""
+        driver did publish two stationary measurements after that revocation, both at most 0.5 s old then, and every status in between.
+        held_up: the test holds up the supervisor's loop. Then the status leaves later than the decision, whose time is in the log, and what waited is
+        dated to the beginning of the gap (evidence.ReceiptClock): never later than it was measured, and that is asserted."""
         got = self.up.seen["/safety/status"]
         me = [m.instance_id for _, m in got if stamp_s(m.header) <= t0][-1:]
         rows = [m for _, m in got if [m.instance_id] == me and t0 <= stamp_s(m.header) < end]
@@ -657,17 +659,20 @@ class Chain:
             revoked = e.revoked_at.sec + e.revoked_at.nanosec * 1e-9
             if e.authorization_revoked and revoked >= t0 - 0.005 and e.measured_cessation == e.CESSATION_CONFIRMED:
                 at, sample = stamp_s(m.header), revoked + e.cessation_delay
-                assert self.pair(revoked, sample, at), f"confirmed at {at} without two adjoining stationary measurements after {revoked}"
+                then = at
+                if held_up:
+                    then = max(t for t, d in self.decisions("supervisor") if d["decision"].startswith("measured wheel cessation confirmed") and t <= at + self.decision_error)
+                assert self.pair(revoked, sample, then, held_up), f"confirmed at {at} without two adjoining stationary measurements after {revoked}"
                 return {"supervisor_confirmed_sample": sample - t0, "supervisor_confirmation": at - t0, "supervisor_result": "confirmed"}
         return {"supervisor_confirmed_sample": None, "supervisor_confirmation": None,
                 "supervisor_result": "not confirmed before the next event" if rows else "unavailable: the supervisor had ended"}
 
-    def pair(self, revoked: float, sample: float, at: float) -> list[int]:
+    def pair(self, revoked: float, sample: float, at: float, held_up: bool = False) -> list[int]:
         """Sequence numbers of the driver's statuses that show it: two stationary measurements, the second one `sample`, received
         by the test without a gap. A status in between may say that its poll failed; it may not report motion."""
         rows = [m for _, m in self.up.seen["/base/status"] if stamp_s(m.header) <= at]
         for k, m in enumerate(rows):
-            if not (m.measured_valid and abs(stamp_s(m.header) - sample) < 0.012 and max(map(abs, m.measured_cpf)) < 1.0):
+            if not (m.measured_valid and (abs(stamp_s(m.header) - sample) < 0.012 or held_up and stamp_s(m.header) > sample) and max(map(abs, m.measured_cpf)) < 1.0):
                 continue
             for back in range(k - 1, -1, -1):
                 b, after = rows[back], rows[back + 1]
@@ -724,7 +729,7 @@ class Chain:
             r["firmware_auto_stop"], r["auto_stop_after_last_m"] = since(stop), after
             still = timing.stationary(rows, t0 + (z if z is not None else r["last_nonzero_executed"]), end)
             r["first_stationary_sample"], r["second_stationary_sample"] = map(since, still)
-            r.update(self.confirmed(t0, end))
+            r.update(self.confirmed(t0, end, x.get("held_up", False)))
             out.setdefault(x["kind"], []).append(r)
             if not x.get("no_zero"):
                 assert z is not None, (x, r)

@@ -154,7 +154,7 @@ MATRIX = {
                            also=(UNCMD,), again=True, chain={"motor_faults": [push(1, "right", 2400, 12.0), push(2, "right", 2400, 2.0)]}),
     UNCMD: Case(lambda c: c.signal_motor(), "measured .* counts/frame", "wheels still move|still reports", lambda c: time.sleep(9.0), source=NONE,
                 again=True, chain={"motor_faults": [push(1, "both", 400, 12.0), push(2, "both", 400, 2.0)]}),
-    PUBLISHER: Case(rogue, "publishers? ", "2 publishers|second publisher", lambda c: (c.up.node.destroy_publisher(c.rogue), time.sleep(0.5)), again=True),
+    PUBLISHER: Case(rogue, r"\b(2|second) publishers?\b", "2 publishers|second publisher", lambda c: (c.up.node.destroy_publisher(c.rogue), time.sleep(0.5)), again=True),
     "FLT-SUP-RESTART": Case(crash, "previous supervisor process ended while it was authorizing motion", "a mission is still executing", end_mission,
                             also=(PUBLISHER,), again=True),
     "FLT-PWR-CRITICAL": Case(over("power", policy_state=PowerStatus.POLICY_CRITICAL, critical_latched=True, filtered_voltage=9.6), "9.60 V",
@@ -410,7 +410,7 @@ def test_a_stop_that_cannot_be_recorded_still_stops(chain, run_dir, evidence):
     t = time.time()
     assert c.up.call("stop", caller="e2", reason="with a failing disk").accepted
     c.forbid(t + 0.17 + LATENCY)
-    c.trial("software-stop-failing-disk", t, 0.0, path=0.17, criterion={"SVO-SAF-008": ("zero_executed", 0.17)})
+    c.trial("software-stop-failing-disk", t, 0.0, path=0.17, held_up=True, criterion={"SVO-SAF-008": ("zero_executed", 0.17)})
     _, s = c.until(lambda s: s.storage_problem and not s.latch_record_current, 3.0, "the storage problem", after=t)
     assert "latch record not written" in s.storage_problem and STOP in {f.code for f in s.latched_faults}
     for _ in range(3):
