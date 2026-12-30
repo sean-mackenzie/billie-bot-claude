@@ -515,7 +515,7 @@ class Supervisor:
         return self._row("C5", "; ".join(bad), age, code)
 
     def _c6(self, source: int) -> Condition:
-        return self._row("C6", "; ".join(self.cfg.eligibility.reasons.get(source, ("source not evaluated",))))
+        return self._row("C6", "; ".join(self.cfg.eligibility.problems(source, self.wall())))
 
     def _c7(self, nav: bool) -> Condition:
         if self._expired:

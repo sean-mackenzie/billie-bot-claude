@@ -437,7 +437,9 @@ def resolve_configuration(inp: ResolverInputs) -> Resolution:
                                  accepted_calibration_sha256=None if accepted is None else _sha256_file(accepted_path),
                                  calibration_gates=gates, policy_parameters=battery_policy,
                                  running_hardware=inp.hardware_identity,
-                                 effective_signs=tuple(effective[x]["value"] for x in ("drive.motor_signs", "drive.encoder_signs")))
+                                 effective_signs=tuple(effective[x]["value"] for x in ("drive.motor_signs", "drive.encoder_signs")), now=now,
+                                 calibration_accepted_utc=None if accepted is None else max(
+                                     (r["accepted_utc"] for r in accepted.data["entries"].values()), key=parse_timestamp, default=None))
     nav_status = "GENERATED" if nav is not None else "NOT_GENERATED: envelope not established"
     frames = {pid: r["value"] for pid, r in effective.items()
               if pid.startswith("frames.") and r["owner"] == "geometry" and r["layer"] != "nominal"}

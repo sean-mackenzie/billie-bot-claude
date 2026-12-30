@@ -146,8 +146,8 @@ def full_root(root) -> Path:
 
 
 def acc_rec(value, unit="m", procedure="CAL-ODOM-02", **kw) -> dict:
-    return {"value": value, "unit": unit, "procedure": procedure, "measured_utc": "2027-01-05T10:00:00Z",
-            "evidence": "synthetic-test-fixture", "accepted_by": "test", "accepted_utc": "2027-01-06T10:00:00Z", **kw}
+    return {"value": value, "unit": unit, "procedure": procedure, "measured_utc": "2026-11-05T10:00:00Z",
+            "evidence": "synthetic-test-fixture", "accepted_by": "test", "accepted_utc": "2026-11-06T10:00:00Z", **kw}
 
 
 def ovr_rec(value, unit="m", expires="2027-01-10T18:00:00Z", **kw) -> dict:
@@ -241,7 +241,7 @@ def entry(activity="CB-2", commands=None, **changes) -> dict:
          "commands": copy.deepcopy(BASIC if commands is None else commands), "max_duration": {"value": 60.0, "unit": "s"},
          "monitoring": ["synthetic monitoring"], "restrictions": ["synthetic restriction"], "preconditions": list(pqr.ACTIVITY_PRECONDITIONS.get(activity, ())) or ["L-1"],
          "applicability": {"motor_nano": None, "sensor_nano": None, "harness_identity": None, "dd01_identity": None, "motion_relevant_sha256": None},
-         "validity": {"not_before": "2027-01-01T00:00:00Z", "not_after": None}}
+         "validity": {"not_before": "2026-11-01T00:00:00Z", "not_after": None}}
     for path, value in changes.items():
         *up, last = path.split("__")
         cur = e
@@ -259,13 +259,15 @@ def motor_entry(activity="CB-6", commands=None, **changes) -> dict:
 
 
 def history_doc(ident: dict, sha: str, **last) -> dict:
-    """A complete acceptance history that ends with this record: 0, ..., supersedes, record_version."""
+    """A complete acceptance history that ends with this record: 0, ..., supersedes, record_version. The record is accepted one hour after its date; every
+    default date here lies in the past of NOW and of the real clock, which the installed resolver uses."""
+    accepted = (dt.datetime.fromisoformat(ident["date"].replace("Z", "+00:00")) + dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     v, before = ident["record_version"], ident["supersedes"]
     versions = sorted({0, *([before] if before is not None else [])} - {v})
     rows = [{"record_version": x, "record_sha256": f"{x:064x}", "supersedes": versions[i - 1] if i else None, "accepted_by": "test",
-             "accepted_utc": "2027-01-02T00:00:00Z", "decision": f"PR #{900 + x} (synthetic)"} for i, x in enumerate(versions)]
+             "accepted_utc": "2026-11-02T00:00:00Z", "decision": f"PR #{900 + x} (synthetic)"} for i, x in enumerate(versions)]
     rows.append({"record_version": v, "record_sha256": sha, "supersedes": versions[-1] if versions else None, "accepted_by": ident["accepted_by"],
-                 "accepted_utc": "2027-01-09T00:00:00Z", "decision": f"PR #{900 + v} (synthetic)", **last})
+                 "accepted_utc": accepted, "decision": f"PR #{900 + v} (synthetic)", **last})
     return {"schema_version": 1, "records": rows}
 
 
@@ -283,7 +285,7 @@ def pqr_doc(**changes) -> dict:
     """A synthetic stage-v1 (MANUAL only) record whose prerequisites are mostly not stated."""
     doc = {
         "schema_version": 2, "illustrative": False,
-        "identity": {"record_version": 1, "date": "2027-01-08T00:00:00Z", "accepted_by": "test",
+        "identity": {"record_version": 1, "date": "2026-11-08T00:00:00Z", "accepted_by": "test",
                      "supersedes": 0, "change_summary": MARK},
         "qualification_stage": "v1",
         "firmware_applicability": {"motor_nano": {"source_commit": "abc1234", "build": "test-build"},
@@ -350,7 +352,7 @@ def qualified_changes(motion_sha: str, accepted_sha: str, **changes) -> dict:
     stage-v3 record (restricted operational MISSION, MANUAL kept) at a later record version."""
     ev = "synthetic-evidence"
     base = {
-        "identity": {"record_version": 5, "date": "2027-01-08T00:00:00Z", "accepted_by": "test",
+        "identity": {"record_version": 5, "date": "2026-11-08T00:00:00Z", "accepted_by": "test",
                      "supersedes": 4, "change_summary": MARK},
         "qualification_stage": "v3",
         "configuration_identity__motion_relevant_sha256": motion_sha,

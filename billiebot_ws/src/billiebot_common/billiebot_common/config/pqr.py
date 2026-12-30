@@ -48,6 +48,7 @@ Software never writes or upgrades a PQR field; this module only reads.
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import math
 from pathlib import Path
@@ -80,6 +81,7 @@ _BASIC = {"b": "", "e": "", "r": ""}
 ACTIVITY_COMMANDS: dict[str, dict[str, str]] = {
     "CB-2": _BASIC, "CB-3": {}, "CB-4": {}, "CB-5": {**_BASIC, "o": "N", "m": "Z"}, "CB-6": {**_BASIC, "o": "N", "m": "N", "u": ""},
     "CB-7": {**_BASIC, "m": "N", "u": ""}, "CB-8": {}, "CB-9": {}, "CB-10": {}}
+COMMAND_DEVICE = "motor_nano"                             # the device of every command an entry can list; the Sensor Nano takes none
 # Rows of the prerequisite ladder (ICP §12.2) that the entry must state and the session's authorization record confirms, at least. Rows that
 # depend on the supply or the wiring used (L-3, L-4a, L-5, L-5S, L-14b) are the procedure's; software knows neither. L-11 is verified in the first steps of
 # CB-5 itself. Listing a row satisfies no DD-01 prerequisite.
@@ -211,8 +213,8 @@ def _entry_errors(a: dict[str, Any]) -> list[str]:
         if (name == "u") != bool(c.get("arguments")):
             errs.append("the exact arguments are stated for u, and only for u")
     moves = any(c["target"] == "NONZERO" for c in a["commands"])
-    if moves and "motor_nano" not in a["devices"]:
-        errs.append("motor commands without the device motor_nano")
+    if a["commands"] and COMMAND_DEVICE not in a["devices"]:
+        errs.append(f"commands are listed without their device {COMMAND_DEVICE}")
     if moves and ({a["applicability"][k] for k in ("harness_identity", "dd01_identity")} & {None} or a["applicability"]["motor_nano"] is None):
         errs.append("a commanded motor needs the firmware, harness and DD-01 identity it applies to")
     if "m" in allowed and "m" not in seen:
@@ -232,37 +234,47 @@ def history_path(record: Path | str) -> Path:
     return p.with_name(f"{p.stem}.history.yaml")
 
 
-def _supersession(record: Path, sha: str, ident: dict[str, Any]) -> tuple[str, str, str]:
-    """(state, why not consistent, the owner's decision that accepted this record)."""
+def _supersession(record: Path, sha: str, ident: dict[str, Any], now: dt.datetime | None) -> tuple[str, str, dict[str, Any] | None]:
+    """(state, why not consistent, the history entry that accepted this record). `now`: the time of the evaluation. An acceptance counts from
+    its instant on, whatever time zone it is written in. One that lies ahead, of this or of an earlier version, shows that the clock or the history
+    is wrong; which of them software cannot tell, and neither then proves an acceptance. The same holds when the time is not known."""
     path = history_path(record)
     if not path.is_file():
-        return SUPERSESSION_NOT_ESTABLISHED, f"no acceptance history ({path.name}): neither acceptance nor the prior record is shown", ""
+        return SUPERSESSION_NOT_ESTABLISHED, f"no acceptance history ({path.name}): neither acceptance nor the prior record is shown", None
     try:
         doc = strict_yaml.load(path, path.name)
         errs = Schema.load(HISTORY_SCHEMA_PATH).validate(doc)
     except (OSError, ValueError, UnicodeDecodeError) as exc:
         errs = [str(exc)]
     if errs:
-        return SUPERSESSION_NOT_ESTABLISHED, f"acceptance history not usable: {'; '.join(errs[:3])}", ""
+        return SUPERSESSION_NOT_ESTABLISHED, f"acceptance history not usable: {'; '.join(errs[:3])}", None
     seen = doc["records"]
     if seen[0]["record_version"] != 0 or seen[0]["supersedes"] is not None:
-        return SUPERSESSION_NOT_ESTABLISHED, "the acceptance history does not begin with version 0", ""
+        return SUPERSESSION_NOT_ESTABLISHED, "the acceptance history does not begin with version 0", None
     for a, b in zip(seen, seen[1:]):
         if b["record_version"] <= a["record_version"] or b["supersedes"] != a["record_version"] or parse_timestamp(b["accepted_utc"]) < parse_timestamp(a["accepted_utc"]):
-            return SUPERSESSION_VIOLATED, f"the acceptance history is not a sequence at version {b['record_version']}", ""
+            return SUPERSESSION_VIOLATED, f"the acceptance history is not a sequence at version {b['record_version']}", None
+    if now is None or now.tzinfo is None:
+        return SUPERSESSION_NOT_ESTABLISHED, "the time of this evaluation is not known: no acceptance can be judged", None
+    ahead = [("the record is dated", ident["date"])] + [(f"version {e['record_version']} is recorded as accepted at", e["accepted_utc"]) for e in seen]
+    for what, stamp in ahead:
+        if parse_timestamp(stamp) > now:
+            return SUPERSESSION_NOT_ESTABLISHED, f"{what} {stamp}, after the time of this evaluation: the clock or the date is wrong", None
     last, version = seen[-1], ident["record_version"]
     entry = next((e for e in seen if e["record_version"] == version), None)
     if entry is not None and entry["record_sha256"] != sha:
-        return SUPERSESSION_VIOLATED, f"version {version} was accepted with other content", ""
+        return SUPERSESSION_VIOLATED, f"version {version} was accepted with other content", None
     if version < last["record_version"]:
-        return SUPERSESSION_VIOLATED, f"record version {version} was superseded by {last['record_version']}", ""
+        return SUPERSESSION_VIOLATED, f"record version {version} was superseded by {last['record_version']}", None
     if entry is None:
-        return SUPERSESSION_NOT_ESTABLISHED, f"version {version} has no entry in the acceptance history: not accepted", ""
+        return SUPERSESSION_NOT_ESTABLISHED, f"version {version} has no entry in the acceptance history: not accepted", None
     if ident["supersedes"] != entry["supersedes"]:
-        return SUPERSESSION_VIOLATED, f"the record supersedes {ident['supersedes']}, the version accepted before it is {entry['supersedes']}", ""
+        return SUPERSESSION_VIOLATED, f"the record supersedes {ident['supersedes']}, the version accepted before it is {entry['supersedes']}", None
     if ident["accepted_by"] != entry["accepted_by"]:
-        return SUPERSESSION_VIOLATED, "the record and its acceptance name different people", ""
-    return SUPERSESSION_CONSISTENT, "", entry["decision"]
+        return SUPERSESSION_VIOLATED, "the record and its acceptance name different people", None
+    if parse_timestamp(entry["accepted_utc"]) < parse_timestamp(ident["date"]):
+        return SUPERSESSION_VIOLATED, f"the record is dated {ident['date']}, after its acceptance at {entry['accepted_utc']}", None
+    return SUPERSESSION_CONSISTENT, "", entry
 
 
 def _activity(a: dict[str, Any], motion_sha: str, firmware: dict[str, Any] | None, hardware: dict[str, Any] | None, nonzero_m: list[str]) -> dict[str, Any]:
@@ -318,7 +330,7 @@ def _qualified_limits(env: dict[str, Any]) -> dict[str, float] | None:
 
 def _status(record: str, **kw: Any) -> dict[str, Any]:
     out = {"scope": SCOPE, "record_status": record, "record_version": None, "record_sha256": None,
-           "supersession": SUPERSESSION_NOT_EVALUATED, "acceptance_decision": None, "hardware_match": MATCH_NOT_EVALUATED,
+           "supersession": SUPERSESSION_NOT_EVALUATED, "acceptance_decision": None, "accepted_utc": None, "hardware_match": MATCH_NOT_EVALUATED,
            "firmware_match": MATCH_NOT_EVALUATED, "configuration_match": MATCH_NOT_EVALUATED,
            "accepted_calibration_match": MATCH_NOT_EVALUATED, "qualification_stage": None,
            "mission_scope": MISSION_NOT_PERMITTED,
@@ -367,7 +379,8 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
              calibration_gates: dict[str, dict[str, Any]] | None = None,
              policy_parameters: tuple[str, str] = (NOT_EVALUATED, "battery policy parameters not given"),
              running_hardware: dict[str, Any] | None = None,
-             effective_signs: tuple[Any, Any] = (None, None)) -> dict[str, Any]:
+             effective_signs: tuple[Any, Any] = (None, None), now: dt.datetime | None = None,
+             calibration_accepted_utc: str | None = None) -> dict[str, Any]:
     """Record-level qualification status of the PQR against the running system.
 
     running_firmware: {"motor_nano": {source_commit, build} | None, "sensor_nano": ...} from the
@@ -378,6 +391,8 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
         effective configuration.
     running_hardware: {harness_identity, dd01_identity} from the deployment record, or None.
     effective_signs: (motor signs, encoder signs) in effect, each (left, right).
+    now: the one time all dates are compared with, timezone-aware. None: not known, and then no acceptance is established.
+    calibration_accepted_utc: latest acceptance of an accepted-calibration value in effect.
     """
     gates = calibration_gates or {}
     if pqr_file is None:
@@ -403,7 +418,7 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
     reasons: list[str] = []
 
     # ---- acceptance, then applicability to the running system
-    order, why_not, decision = _supersession(Path(pqr_file), sha, doc["identity"])
+    order, why_not, accepted = _supersession(Path(pqr_file), sha, doc["identity"], now)
     if order != SUPERSESSION_CONSISTENT:
         reasons.append(why_not)
     hw = _hw_match(doc["hardware_applicability"], running_hardware, reasons)
@@ -423,6 +438,7 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
     else:
         cfg = MATCH_MATCHED
     rec_cal = doc["calibration_status"]["accepted_calibration_sha256"]
+    cal_ahead = calibration_accepted_utc is not None and (now is None or now.tzinfo is None or parse_timestamp(calibration_accepted_utc) > now)
     if rec_cal is None:
         cal = MATCH_NOT_ESTABLISHED
     elif accepted_calibration_sha256 is None:
@@ -461,6 +477,9 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
     elif accepted_calibration_sha256 is None:
         p["accepted_calibration_record"] = _prereq(NOT_SATISFIED, OPERATIONAL, "SW §23.9 calibration status",
                                                    "the record names an accepted-calibration record, but none is in effect")
+    elif cal_ahead:
+        p["accepted_calibration_record"] = _prereq(NOT_ESTABLISHED, OPERATIONAL, "SW §23.9 calibration status",
+                                                   f"a value in effect is recorded as accepted at {calibration_accepted_utc}, after the time of this evaluation")
     else:
         p["accepted_calibration_record"] = match_prereq(cal, "SW §23.9 calibration status", "accepted-calibration record")
     signs = doc["motor_direction_encoder_sign"]
@@ -537,11 +556,12 @@ def evaluate(pqr_file: Path | None, motion_relevant_sha256: str, active_motion_o
         restrictions.append(f"floor types: {sorted(env['floor_types'])}")
     # The two parts of VO-06, and the identities it holds for: no entry can waive them (L-13, H-4).
     unproven = [f"{k} {p[k]['status']}" for k in ("motor_direction_encoder_sign", "internal_negative_feedback", "wheel_signs", "hardware_applicability",
-                                                  "firmware_applicability") if p[k]["status"] != SATISFIED]
+                                                  "firmware_applicability") if p[k]["status"] != SATISFIED] + (["accepted calibration dated after this evaluation"] if cal_ahead else [])
     acts = [] if order != SUPERSESSION_CONSISTENT else [
         _activity(a, motion_relevant_sha256, running_firmware, running_hardware, unproven) for a in doc["authorized_commissioning_activities"]]
     reasons += [f"{a['activity']} not in force: {'; '.join(a['reasons'])}" for a in acts if not a["in_force"]]
-    return _status(RECORD_VALID, supersession=order, acceptance_decision=decision or None, hardware_match=hw, record_version=version, record_sha256=sha, qualification_stage=stage,
+    return _status(RECORD_VALID, supersession=order, acceptance_decision=accepted["decision"] if accepted else None,
+                   accepted_utc=parse_timestamp(accepted["accepted_utc"]).isoformat() if accepted else None, hardware_match=hw, record_version=version, record_sha256=sha, qualification_stage=stage,
                    mission_scope=MISSION_SCOPE[stage], firmware_match=fw, configuration_match=cfg,
                    accepted_calibration_match=cal, declared_modes=declared, prerequisites=p, modes=modes,
                    manual_authorized=modes["manual"]["qualified"], mission_authorized=modes["mission"]["qualified"],

@@ -8,11 +8,13 @@ replayed source, no mode is eligible.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 from billiebot_base.authorization import SOURCE_MANUAL, SOURCE_NAVIGATION, Envelope
 from billiebot_base.driver_config import qualified_limits
+from billiebot_common.config.schema import parse_timestamp
 
 MODE = {SOURCE_MANUAL: "manual", SOURCE_NAVIGATION: "mission"}
 
@@ -23,6 +25,12 @@ class Eligibility:
     limits: Envelope | None                          # qualified numeric limits, None: none stated
     map_ids: tuple[str, ...] = ()
     basis: str = "physical qualification record"
+    accepted: float = -math.inf                      # [epoch s] acceptance of that record: before it no mode is eligible
+
+    def problems(self, source: int, wall: float) -> tuple[str, ...]:
+        """C6 at this wall-clock time. The resolver compared the acceptance with its own time; a clock set back since then is found here (INC5-F07)."""
+        early = ("the clock is before the acceptance of the physical qualification record",) if not wall >= self.accepted else ()
+        return tuple(self.reasons.get(source, ("source not evaluated",))) + early
 
 
 def evaluate(snapshot: Mapping[str, Any], data_source: str) -> Eligibility:
@@ -39,4 +47,5 @@ def evaluate(snapshot: Mapping[str, Any], data_source: str) -> Eligibility:
         if qualified_limits(q) is None:
             out.append("no qualified operating envelope")
         reasons[source] = tuple(out)
-    return Eligibility(reasons, qualified_limits(q), tuple(q.get("map_ids") or ()))
+    accepted = q.get("accepted_utc")
+    return Eligibility(reasons, qualified_limits(q), tuple(q.get("map_ids") or ()), accepted=parse_timestamp(accepted).timestamp() if accepted else -math.inf)
