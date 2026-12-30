@@ -155,7 +155,8 @@ def test_a_battery_gap_alone_ends_either_source_without_a_latch(chain, evidence,
 
 def test_the_monitor_itself_falls_silent(chain, evidence):
     """The independent path: no status at all. The supervisor ages the measurement by its own clock, so authority ends for the measurement (1.0 s)
-    before the status is too old (2.0 s). A restarted monitor has another identity and an unknown validity first; nothing resumes."""
+    before the status is too old (2.0 s). A restarted monitor has another identity and an unknown validity first; nothing resumes. It does not know what the
+    killed one latched last: the history is not established, whatever the voltage (INC5-F04), until the synthetic service boundary."""
     c = chain()
     valid(c)
     c.drive(NAVIGATION)
@@ -172,9 +173,18 @@ def test_the_monitor_itself_falls_silent(chain, evidence):
     c.start("battery_monitor")
     _, first = c.until(lambda m: m.instance_id != old, 20.0, "the new monitor", POWER)
     assert first.status_sequence == 1 and not first.measurement_known and first.validity == P.VALIDITY_UNKNOWN
-    valid(c, after=time.time())
-    stays_without_motion(c)
+    _, m = c.until(lambda m: m.validity == P.VALIDITY_VALID and not math.isnan(m.filtered_voltage), 25.0, "a filled filter", POWER, time.time())
+    time.sleep(11.0)                                         # longer than NORMAL needs
+    m = c.up.seen[POWER][-1][1]
+    assert m.validity == P.VALIDITY_VALID and not m.history_established and m.policy_state == P.POLICY_NO_DATA and any("did not close" in r for r in m.reasons), m
     c.new_mission()
+    r = c.request(NAVIGATION)
+    assert not r.accepted and any(x.startswith("C5") and "history" in x for x in r.reasons), list(r.reasons)
+    c.running["battery_monitor"].stop()
+    battery.write_history(c.state_dir, boundary="e2-battery-service-2")
+    c.start("battery_monitor")
+    valid(c, after=time.time() + 1.0)
+    stays_without_motion(c)
     c.drive(NAVIGATION, name="after a new request")
     c.timing(c.finish())
 
@@ -293,7 +303,7 @@ def test_warning_and_critical_outlast_rebound_restarts_and_gaps(chain, evidence)
     c.until(lambda m: m.validity == P.VALIDITY_VALID and m.filtered_voltage > 11.5, 12.0, "a recovered voltage", POWER, time.time() + 1.0)
     refused = c.up.call("clear", caller="operator_gateway", session_id=c.up.session, fault_codes=["FLT-PWR-CRITICAL"])
     assert not refused.accepted and "FLT-PWR-CRITICAL" in c.latched()
-    c.kill("battery_monitor")
+    c.running["battery_monitor"].stop()                      # in an orderly way; after a crash the shutdown counts as requested (test_e2_inc5b_review)
     c.start("battery_monitor")
     _, m = c.until(lambda m: m.validity == P.VALIDITY_VALID and m.filtered_voltage > 11.5, 25.0, "the restarted monitor", POWER, time.time() + 1.0)
     assert m.critical_latched and m.warning_latched and m.history_established and m.policy_state in (P.POLICY_CRITICAL, P.POLICY_SHUTDOWN_REQUESTED)

@@ -57,42 +57,174 @@ def resolve(inputs: dict[str, str], out: Path) -> dict:
 
 # --------------------------------------------------------------------------- record evaluation
 NOT = {"satisfied": False, "evidence": None}
-RECORDS = {                                                  # case -> (changes of qualified_inputs, unmet for MANUAL, unmet for MISSION)
-    "control": ({}, set(), set()),
-    "no record": ({"omit": ("pqr",)}, None, None),
-    "manual only (v1)": ({"pqr": dict(qualification_stage="v1", authorized_modes={"manual": True, "mission": False})}, set(), None),
-    "no acceptance": ({"history": False}, {"owner_acceptance"}, {"owner_acceptance"}),
-    "other calibration": ({"pqr": dict(calibration_status__accepted_calibration_sha256="0" * 64)}, {"accepted_calibration_record"}, {"accepted_calibration_record"}),
-    "other configuration": ({"pqr": dict(configuration_identity__motion_relevant_sha256="0" * 64)}, {"configuration_identity"}, {"configuration_identity"}),
-    "other firmware": ({"firmware": {"motor_nano": {"source_commit": "abc1234", "build": "another"}}}, {"firmware_applicability"}, {"firmware_applicability"}),
-    "other DD-01 hardware": ({"firmware": {"hardware": {**bc.HARDWARE_RUNNING, "dd01_identity": "another"}}}, {"hardware_applicability"}, {"hardware_applicability"}),
-    "restart prevention not shown": ({"pqr": dict(electrical_safety_prerequisites__restart_prevention=NOT)}, {"electrical.restart_prevention"},
-                                     {"electrical.restart_prevention"}),
-    "one wheel without negative feedback": ({"pqr": dict(motor_direction_encoder_sign__right__internal_negative_feedback=NOT)}, {"internal_negative_feedback"},
-                                            {"internal_negative_feedback"}),
-    "policy not derived": ({"policy": {"basis": None}}, {"power.policy_thresholds"}, {"power.policy_thresholds"}),
-    "no route": ({"pqr": dict(environmental_restrictions__route_ids=[])}, set(), {"environment.mission_area"})}
+EVIDENCE = synthetic.bc.pqr.STAGE_EVIDENCE
+WHEELS = "motor_direction_encoder_sign__"
 
 
-def test_the_installed_resolver_names_each_failing_prerequisite(run_dir, evidence):
-    """V2-SAF-022, V2-MOB-016 (record level). One element at a time against both modes; the complete table is E1's."""
-    evidence.no_identity(NO_IDENTITY)
-    seen = {}
-    for k, (name, (kw, manual, mission)) in enumerate(RECORDS.items()):
-        kw = dict(kw)
-        history = kw.pop("history", True)
-        d = run_dir / f"case{k}"
+def history(change):
+    """Rewrites the acceptance history that stands beside the record."""
+    def f(d):
+        p = d / "pqr.history.yaml"
+        doc = yaml.safe_load(p.read_text())
+        change(doc["records"])
+        bc.dump(p, doc)
+    return f
+
+
+def last(**fields):
+    return history(lambda rows: rows[-1].update(fields))
+
+
+def text(content):
+    return lambda d: (d / "pqr.yaml").write_text(content)
+
+
+def stage(name, mission, without=(), **more):
+    """A record of this stage with the evidence of the stage, and that of the floor, which this record permits."""
+    return dict(qualification_stage=name, authorized_modes={"manual": name != "v0", "mission": mission}, stage_evidence={k: "synthetic" for k in (*EVIDENCE[name], "H-7F") if name != "v0" and k not in without}, **more)
+
+
+def fw(**units):
+    return {"firmware": units}
+
+
+ALL = object()                                               # the same for both modes
+# case -> (changes of qualified_inputs; `then`: of its files), what is unmet for MANUAL, for MISSION (ALL: the same; None: more than one thing), text of a reason
+RECORDS = {
+    # valid controls, one per stage
+    "control v3": ({}, set(), set(), ""),
+    "control v2": ({"pqr": stage("v2", True)}, set(), set(), ""),
+    "control v1": ({"pqr": stage("v1", False)}, set(), {"declared_mode", "qualification_stage"}, ""),
+    "control v0": ({"pqr": stage("v0", False)}, {"declared_mode", "qualification_stage"}, ALL, ""),
+    "later version of a v1 record": ({"pqr": {**stage("v1", False), "identity": {"record_version": 9, "date": stamp(-12), "accepted_by": "test", "supersedes": 5, "change_summary": bc.MARK}}},
+                                     set(), {"declared_mode", "qualification_stage"}, ""),
+    "acceptance in another time zone": ({"then": last(accepted_utc=(synthetic.NOW - synthetic.dt.timedelta(minutes=5)).astimezone(
+        synthetic.dt.timezone(synthetic.dt.timedelta(hours=14))).isoformat())}, set(), set(), ""),
+    # the record itself: missing, malformed, inconsistent
+    "no record": ({"omit": ("pqr",)}, {"record"}, ALL, "no physical qualification record"),
+    "not YAML": ({"then": text("a: [")}, {"record"}, ALL, "pqr.yaml"),
+    "a key twice": ({"then": text("schema_version: 2\nschema_version: 2\n")}, {"record"}, ALL, "duplicate"),
+    "incomplete": ({"then": text("schema_version: 2\n")}, {"record"}, ALL, "missing"),
+    "illustrative": ({"pqr": {"illustrative": True}}, {"record"}, ALL, "illustrative"),
+    "claim without evidence": ({"pqr": {"electrical_safety_prerequisites__independent_stop": {"satisfied": True, "evidence": None}}}, {"record"}, ALL, "without an evidence reference"),
+    "v1 declares MISSION": ({"pqr": stage("v1", True)}, {"record"}, ALL, "does not permit MISSION"),
+    "v0 declares MANUAL": ({"pqr": {**stage("v0", False), "authorized_modes": {"manual": True, "mission": False}}}, {"record"}, ALL, "does not permit MANUAL"),
+    "Billie free in the area": ({"pqr": {"environmental_restrictions__billie_free_in_area": True}}, {"record"}, ALL, "Billie"),
+    # acceptance and dates
+    "no history": ({"then": lambda d: (d / "pqr.history.yaml").unlink()}, {"owner_acceptance"}, ALL, "no acceptance history"),
+    "malformed history": ({"then": lambda d: (d / "pqr.history.yaml").write_text("records: x\n")}, {"owner_acceptance"}, ALL, "not usable"),
+    "accepted with other content": ({"then": last(record_sha256="0" * 64)}, {"owner_acceptance"}, ALL, "other content"),
+    "accepted by someone else": ({"then": last(accepted_by="another")}, {"owner_acceptance"}, ALL, "different people"),
+    "not in the history": ({"then": history(lambda rows: rows.pop())}, {"owner_acceptance"}, ALL, "not accepted"),
+    "superseded": ({"then": history(lambda rows: rows.append({**rows[-1], "record_version": 6, "supersedes": 5, "record_sha256": "1" * 64}))}, {"owner_acceptance"}, ALL,
+                   "superseded by 6"),
+    "accepted in the future": ({"then": last(accepted_utc=stamp(1))}, {"owner_acceptance"}, ALL, "after the time of this evaluation"),
+    "dated in the future": ({"pqr": {"identity__date": stamp(1)}, "then": last(accepted_utc=stamp(2))}, {"owner_acceptance"}, ALL, "after the time of this evaluation"),
+    "accepted before it was written": ({"pqr": {"identity__date": stamp(-1)}, "then": last(accepted_utc=stamp(-2))}, {"owner_acceptance"}, ALL, "after its acceptance"),
+    "calibration accepted in the future": ({"ahead": True}, {"accepted_calibration_record"}, ALL, "after the time of this evaluation"),
+    # applicability to what is installed
+    "other Motor Nano firmware": (fw(motor_nano={"source_commit": "abc1234", "build": "another"}), {"firmware_applicability"}, ALL, "motor_nano"),
+    "other Sensor Nano firmware": (fw(sensor_nano={"source_commit": "0000000", "build": "test-build"}), {"firmware_applicability"}, ALL, "sensor_nano"),
+    "Sensor Nano firmware not known": (fw(sensor_nano=None), {"firmware_applicability"}, ALL, "not established"),
+    "no deployment record": ({"omit": ("firmware_identity",)}, {"firmware_applicability", "hardware_applicability"}, ALL, "no deployment record"),
+    "other DD-01 arrangement": (fw(hardware={**bc.HARDWARE_RUNNING, "dd01_identity": "another"}), {"hardware_applicability"}, ALL, "DD-01"),
+    "other harness": (fw(hardware={**bc.HARDWARE_RUNNING, "harness_identity": "another"}), {"hardware_applicability"}, ALL, "harness"),
+    "harness not known": (fw(hardware={**bc.HARDWARE_RUNNING, "harness_identity": None}), {"hardware_applicability"}, ALL, "not established"),
+    "other configuration": ({"pqr": dict(configuration_identity__motion_relevant_sha256="0" * 64)}, {"configuration_identity"}, ALL, "differs from the record"),
+    "no configuration named": ({"pqr": dict(configuration_identity__motion_relevant_sha256=None)}, {"configuration_identity"}, ALL, "names no motion-relevant"),
+    "an override that is not permitted": ({"ovr": True}, {"configuration_identity"}, ALL, "overrides not permitted"),
+    "other calibration": ({"pqr": dict(calibration_status__accepted_calibration_sha256="0" * 64)}, {"accepted_calibration_record"}, ALL, "accepted-calibration"),
+    "no calibration named": ({"pqr": dict(calibration_status__accepted_calibration_sha256=None)}, {"accepted_calibration_record"}, ALL, "names no accepted-calibration"),
+    # evidence of the stage
+    "v3 without H-9": ({"pqr": stage("v3", True, without=("H-9",))}, {"stage_evidence"}, ALL, "H-9"),
+    "v2 without E3 navigation": ({"pqr": stage("v2", True, without=("E3-NAVIGATION",))}, {"stage_evidence"}, ALL, "E3-NAVIGATION"),
+    "v1 without RP": ({"pqr": stage("v1", False, without=("RP",))}, {"stage_evidence"}, {"declared_mode", "qualification_stage", "stage_evidence"}, "RP"),
+    "v1 on the floor without H-7F": ({"pqr": stage("v1", False, without=("H-7F",))}, {"stage_evidence"}, {"declared_mode", "qualification_stage", "stage_evidence"}, "H-7F"),
+    # wheels
+    "left wheel not qualified": ({"pqr": {WHEELS + "left__qualified": False}}, {"motor_direction_encoder_sign"}, ALL, "both wheels"),
+    "right wheel not qualified": ({"pqr": {WHEELS + "right__qualified": False}}, {"motor_direction_encoder_sign"}, ALL, "both wheels"),
+    "left without negative feedback": ({"pqr": {WHEELS + "left__internal_negative_feedback": NOT}}, {"internal_negative_feedback"}, ALL, "left"),
+    "right without negative feedback": ({"pqr": {WHEELS + "right__internal_negative_feedback": NOT}}, {"internal_negative_feedback"}, ALL, "right"),
+    "other motor sign": ({"pqr": {WHEELS + "right__motor_sign": -1}}, {"wheel_signs"}, ALL, "motor and encoder signs"),
+    "other encoder sign": ({"pqr": {WHEELS + "left__encoder_sign": -1}}, {"wheel_signs"}, ALL, "motor and encoder signs"),
+    # start-up, electrical, power, envelope, environment
+    "start-up not established": ({"pqr": dict(startup_reset_behaviour={"established": False, "evidence": None})}, {"startup_reset_behaviour"}, ALL, "start-up"),
+    **{f"{k} not shown": ({"pqr": {f"electrical_safety_prerequisites__{k}": NOT}}, {f"electrical.{k}"}, ALL, k) for k in bc.ELECTRICAL},
+    "floor without its stop": ({"pqr": dict(electrical_safety_prerequisites__stop_configurations=["OC-B"])}, {"electrical.surface"}, ALL, "FLOOR without"),
+    "stand without its stop": ({"pqr": dict(electrical_safety_prerequisites__stop_configurations=["OC-F"])}, {"electrical.surface"}, ALL, "STAND without"),
+    "floor without operational restart evidence": ({"pqr": dict(electrical_safety_prerequisites__restart_prevention_operational_evidence=None)}, {"electrical.surface"}, ALL,
+                                                   "restart-prevention evidence"),
+    "battery calibration not stated": ({"pqr": dict(power_system_qualification__battery_calibration_accepted=False)}, {"power.battery_calibration"}, ALL, "battery"),
+    "battery calibration not in effect": ({"accept": None}, {"power.battery_calibration"}, ALL, "no accepted calibration in effect"),
+    "thresholds not stated": ({"pqr": dict(power_system_qualification__policy_thresholds_accepted=False)}, {"power.policy_thresholds"}, ALL, "thresholds"),
+    "thresholds not derived": ({"policy": {"basis": None}}, {"power.policy_thresholds"}, ALL, "power.policy_thresholds"),
+    "no speed limit": ({"pqr": dict(qualified_operating_envelope__speed=None)}, {"qualified_operating_envelope"}, ALL, "envelope"),
+    "no room": ({"pqr": dict(environmental_restrictions__rooms=[])}, {"environment.operating_area"}, ALL, "room"),
+    "no map": ({"pqr": dict(environmental_restrictions__map_ids=[])}, set(), {"environment.mission_area"}, "map"),
+    "no route": ({"pqr": dict(environmental_restrictions__route_ids=[])}, set(), {"environment.mission_area"}, "route")}
+SCOPES = {"control v3": "RESTRICTED_OPERATIONAL", "control v2": "INTEGRATED_VERIFICATION_ONLY", "control v1": "NOT_PERMITTED", "control v0": "NOT_PERMITTED"}
+
+
+def evaluate_record(d, kw):
+    """The installed resolver on this case."""
+    kw = dict(kw)
+    then, ovr, ahead = kw.pop("then", None), kw.pop("ovr", False), kw.pop("ahead", False)
+    d.mkdir()
+    if ovr:
+        kw["override"] = bc.override_file(d, {"drive.wheel_radius": bc.ovr_rec(0.0345, expires=stamp(5), created_utc=stamp(-1))})
+    if (changes := kw.get("pqr")) and "identity__date" in changes:
+        kw["pqr"] = {**{k: v for k, v in changes.items() if k != "identity__date"},
+                     "identity": {"record_version": 5, "date": changes["identity__date"], "accepted_by": "test", "supersedes": 4, "change_summary": bc.MARK}}
+    if ahead:                                                # the record names this calibration record: only the date is wrong
+        before = synthetic.accepted
+
+        def later(*a, **k):
+            p = before(*a, **k)
+            doc = yaml.safe_load(p.read_text())
+            for name in POWER:
+                doc["entries"][name]["accepted_utc"] = stamp(1)
+            bc.dump(p, doc)
+            return p
+        synthetic.accepted = later
+        try:
+            inputs = qualified_inputs(d, modes=True, **{"accept": POWER, "policy": {}, **kw})
+        finally:
+            synthetic.accepted = before
+    else:
         inputs = qualified_inputs(d, modes=True, **{"accept": POWER, "policy": {}, **kw})
-        if not history:
-            (d / "pqr.history.yaml").unlink()
-        q = resolve(inputs, d / "out")["status"]["qualification"]
-        for mode, want in (("manual", manual), ("mission", mission)):
-            assert q[f"{mode}_authorized"] is (want == set()), (name, mode, q["reasons"])
-            if want:
-                assert set(q["modes"][mode]["unmet"]) == want, (name, mode, q["modes"][mode])
-        seen[name] = [q["manual_authorized"], q["mission_authorized"], q["reasons"][:2]]
+    if then is not None:
+        then(d)
+    return resolve(inputs, d / "out")["status"]["qualification"]
+
+
+@pytest.mark.parametrize("part", [0, 1, 2])
+def test_the_installed_resolver_names_each_failing_prerequisite(run_dir, evidence, part):
+    """V2-SAF-022, V2-MOB-016, INC5-F07 (record level). One element at a time, missing, malformed, mismatched, too late or not permitted, against both modes. Each case
+    names exactly its prerequisite for exactly the modes it applies to; the controls of the stages authorize what the stage permits."""
+    evidence.no_identity(NO_IDENTITY)
+    seen, wrong = {}, {}
+    for k, (name, (kw, manual, mission, reason)) in enumerate(list(RECORDS.items())[part::3]):
+        q = evaluate_record(run_dir / f"case{k}", kw)
+        want = {"manual": manual, "mission": manual if mission is ALL else mission}
+        got = {m: set(q["modes"][m]["unmet"]) for m in want}
+        ok = got == want and all(q[f"{m}_authorized"] is (not want[m]) for m in want) and reason in "; ".join(q["reasons"]) \
+            and (name not in SCOPES or q["mission_scope"] == SCOPES[name])
+        seen[name] = {"manual_authorized": q["manual_authorized"], "mission_authorized": q["mission_authorized"], "unmet": q["modes"], "stage": q["qualification_stage"],
+                      "record_version": q["record_version"], "reasons": q["reasons"]}
+        if not ok:
+            wrong[name] = {"unmet": {m: sorted(x) for m, x in got.items()}, "reasons": q["reasons"][:4]}
     (run_dir / "records.json").write_text(json.dumps(seen, indent=1))
     evidence.set(records=len(seen))
+    assert not wrong, json.dumps(wrong, indent=1)
+
+
+def test_the_matrix_has_every_prerequisite_of_the_evaluation(run_dir, evidence):
+    """No prerequisite without a case that fails by it alone."""
+    evidence.no_identity(NO_IDENTITY)
+    q = evaluate_record(run_dir / "control", {})
+    assert q["manual_authorized"] and q["mission_authorized"]
+    alone = {x for _, manual, mission, _ in RECORDS.values() for want in (manual, mission) if want is not ALL and len(want) == 1 for x in want}
+    assert alone == {"record", *q["prerequisites"]}
 
 
 # --------------------------------------------------------------------------- nonphysical refusal
@@ -200,8 +332,9 @@ class Bench:
         assert st is not None and st["source_tree_state"]["value"] == "clean", "build the workspace from a clean commit: the boundary admits nothing else"
         self.commit = st["repository_commit"]["value"]
 
-    def session(self, entry, steps=(), aar=None, request=None, kill_after=None, during=None, **inputs):
-        """Resolves with this entry in the record, writes the AAR (with `aar` changed) and runs the adapter. Returns its result."""
+    def session(self, entry, steps=(), aar=None, request=None, kill_after=None, during=None, plan=None, codes=(0, 3), env=None, **inputs):
+        """Resolves with this entry in the record, writes the AAR (with `aar` changed) and runs the adapter. Returns its result. codes: exit codes that are no error of the
+        adapter (3: not admitted, 4: the port not opened)."""
         self.n += 1
         d = self.run_dir / f"s{self.n}"
         pqr = {"authorized_commissioning_activities": [entry] if entry else [], **inputs.pop("pqr", {})}
@@ -231,13 +364,13 @@ class Bench:
             cur[last] = value
         bc.dump(d / "aar.yaml", doc)
         self.files = d
-        plan = {"request": {"activity": entry["activity"], "profile": entry["profile"], "tool": entry["tool"], "devices": entry["devices"], "data_source": "MOCK",
+        plan = {**(plan or {}), "request": {"activity": entry["activity"], "profile": entry["profile"], "tool": entry["tool"], "devices": entry["devices"], "data_source": "MOCK",
                             **(request or {})},
                 "admit": {"effective_dir": str(d / "out"), "configuration_identity": ident["configuration_sha256"], "snapshot_identity": snapshot_digest(ident),
                           "aar_path": str(d / "aar.yaml"), "state_dir": str(self.state)},
                 "port": str(self.sim.path), "endpoint_dir": str(self.sim.run_dir), "steps": [[None, 0.7], *steps], "result": str(d / "result.json")}
         (d / "plan.json").write_text(json.dumps(plan))
-        p = self.procs.start(f"adapter{self.n}", [sys.executable, "-m", "billiebot_tests.e2_harness.commissioning_adapter", str(d / "plan.json")])
+        p = self.procs.start(f"adapter{self.n}", [sys.executable, "-m", "billiebot_tests.e2_harness.commissioning_adapter", str(d / "plan.json")], env=env)
         if during is not None:
             during(d)
         if kill_after is not None:
@@ -245,7 +378,7 @@ class Bench:
             p.kill()
         else:
             p.wait(40.0)
-            assert p.returncode() in (0, 3), p.output()[-2000:]
+            assert p.returncode() in codes, p.output()[-2000:]
         self.inputs = given
         return json.loads((d / "result.json").read_text())
 
@@ -283,14 +416,33 @@ REFUSALS = {                                                 # case -> (entry, a
     "wheels not qualified": (motor(), dict(pqr=dict(motor_direction_encoder_sign=bc.unqualified_wheels())), "not in force"),
     "negative feedback of one wheel not shown": (motor(), dict(pqr=dict(motor_direction_encoder_sign={
         "left": bc.wheel(), "right": bc.wheel(feedback=False), "harness_identity": bc.HARNESS, "evidence": "synthetic"})), "not in force"),
-    "other hardware": (motor(), dict(firmware={"hardware": {**bc.HARDWARE_RUNNING, "dd01_identity": "another"}}), "not in force")}
+    "negative feedback of the left wheel not shown": (motor(), dict(pqr=dict(motor_direction_encoder_sign={"left": bc.wheel(feedback=False), "right": bc.wheel(), "harness_identity": bc.HARNESS, "evidence": "synthetic"})), "internal_negative_feedback"),
+    "one wheel not qualified": (motor(), dict(pqr=dict(motor_direction_encoder_sign={"left": bc.wheel(), "right": bc.wheel(False), "harness_identity": bc.HARNESS, "evidence": "synthetic"})), "not in force"),
+    "other wheel signs": (motor(), dict(pqr=dict(motor_direction_encoder_sign={"left": bc.wheel(motor=-1), "right": bc.wheel(), "harness_identity": bc.HARNESS, "evidence": "synthetic"})), "wheel_signs"),
+    "other hardware": (motor(), dict(firmware={"hardware": {**bc.HARDWARE_RUNNING, "dd01_identity": "another"}}), "not in force"),
+    "another harness": (motor(), dict(firmware={"hardware": {**bc.HARDWARE_RUNNING, "harness_identity": "another"}}), "not in force"),
+    "other firmware": (motor(), dict(firmware={"motor_nano": {"source_commit": "abc1234", "build": "another"}}), "motor_nano firmware is not established"),
+    "firmware not known": (motor(), dict(firmware={"motor_nano": None}), "motor_nano firmware is not established"),
+    "an entry for another configuration": (motor(applicability__motion_relevant_sha256="0" * 64), {}, "motion-relevant configuration is not the one"),
+    "an entry without a prerequisite of CB-6": (motor(preconditions=["L-1"]), {}, "RECORD_INVALID"),
+    "an entry that is over": (basic(validity__not_after=stamp(-0.5)), {}, "the entry is outside its validity"),
+    "an AAR not yet valid": (basic(), dict(aar=dict(validity__not_before=stamp(0.5))), "outside its validity"),
+    "an approval dated in the future": (basic(), dict(aar=dict(owner_approval__date=stamp(1))), "dated in the future"),
+    "an approval older than the record": (basic(), dict(aar=dict(owner_approval__date=stamp(-24 * 60))), "older than the acceptance"),
+    "another harness in the AAR": (basic(), dict(aar=dict(configuration__harness_identity="another")), "harness_identity is not the one"),
+    "other firmware in the AAR": (basic(), dict(aar=dict(configuration__motor_nano={"source_commit": "abc1234", "build": "another"})), "motor_nano is not the one"),
+    "another record version in the AAR": (basic(), dict(aar=dict(configuration__pqr_version=99)), "pqr_version is not the one"),
+    "another accepted calibration in the AAR": (basic(), dict(aar=dict(configuration__accepted_calibration_sha256="0" * 64)), "accepted_calibration_sha256 is not the one"),
+    "a malformed AAR": (basic(), dict(aar=dict(validity=None)), "activity authorization record invalid"),
+    "a larger target than the entry": (motor(), dict(aar=dict(commands=[*bc.BASIC, bc.command("m", "NONZERO", 21.0, 0.5)])), "permits more of m than the entry"),
+    "a longer burst than the entry": (motor(), dict(aar=dict(commands=[*bc.BASIC, bc.command("m", "NONZERO", 20.0, 0.6)])), "permits more of m than the entry")}
 
 
-@pytest.mark.parametrize("part", [0, 1])
+@pytest.mark.parametrize("part", [0, 1, 2, 3])
 def test_nothing_is_opened_without_both_authorizations(bench, evidence, part):
     """V2-SAF-023, V2-PWR-013: the entry of the record and the session's own AAR are needed, and neither replaces the other. Each refusal comes before the port is opened
     and is in the journal. Then the control, once; the same AAR a second time is refused."""
-    names = list(REFUSALS)[part::2]
+    names = list(REFUSALS)[part::4]
     for name in names:
         entry, kw, why = REFUSALS[name]
         kw = dict(kw)
