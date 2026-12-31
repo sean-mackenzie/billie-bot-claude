@@ -22,6 +22,9 @@ The faults stand in for what the kernel or the scheduler can do and a PTY or the
                  Recorded for every cycle in which a command reached the gate between the first target and the driver's next look.
   watch_wheels   no fault: with this file at its start the supervisor's process records every wheel measurement it was given and how it dated it, for
                  the judgement of a confirmed standstill (e2_harness/standstill.py).
+  role           JSON {"healthy_at": t, "failed_at": t} [system time]: the Sensor Nano driver publishes its own status at the first time, whatever it says
+                 then, and finds at the second that the role verification failed, as with another device on the port. Needs the file `watch_role` when
+                 the process starts.
 
 Every terminal write and each fault applied is recorded in host-<pid>.jsonl with its wall time."""
 
@@ -143,6 +146,8 @@ def _install(control: Path) -> None:
         watch_targets(control, note)
     if (control / "watch_wheels").exists():
         watch_wheels(note)
+    if (control / "watch_role").exists():
+        watch_role(control, note)
 
 
 def contradiction(m, case):
@@ -220,6 +225,39 @@ def watch_wheels(note):
                      "held": held, "moving": moving, "taken": taken, "at": self._at if taken else None, "ticks": seen["ticks"], "gap": seen["gap"]})
         return taken
     Wheels.offer, ReceiptClock.tick = offered, ticked
+
+
+def watch_role(control, note):
+    """INC5-F05 within 0.2 s. The statuses are the driver's own, from its own executor; only their time and the failure are given."""
+    from billiebot_base import sensor_stream as st
+    from billiebot_base.sensor_nano_driver import SensorNanoDriver
+    init, drain, due = SensorNanoDriver.__init__, SensorNanoDriver._drain, []
+
+    def orders(self):
+        while True:
+            with contextlib.suppress(FileNotFoundError, ValueError):
+                order = json.loads((control / "role").read_text())
+                (control / "role").unlink()
+                for what in ("healthy_at", "failed_at"):
+                    time.sleep(max(0.0, order[what] - time.time()))
+                    due.append(what)
+                    self._ready.trigger()
+            time.sleep(0.001)
+
+    def started(self):
+        init(self)
+        threading.Thread(target=orders, args=(self,), daemon=True).start()
+
+    def drained(self):
+        while due:
+            what, self._status_key = due.pop(0), None
+            if what == "failed_at":
+                s = self.stream
+                s.state, s.role, s.role_reason = st.FAULT_ROLE, st.ROLE_FAILED, "the E2 host fault: another device"
+                s.reason = f"{st.FLT_ROLE}: {s.role_reason}"
+            note(fault="role", what=what)
+        drain(self)
+    SensorNanoDriver.__init__, SensorNanoDriver._drain = started, drained
 
 
 if os.environ.get("E2_HOST_FAULTS"):

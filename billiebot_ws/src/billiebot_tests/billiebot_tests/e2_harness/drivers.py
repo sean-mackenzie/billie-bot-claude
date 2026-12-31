@@ -105,13 +105,15 @@ class HostFaults:
     """Faults on the host side of an installed driver's port or executor: e2/host_faults/sitecustomize.py, which
     documents them. They reach the process through its environment only."""
 
-    def __init__(self, run_dir: Path, name: str, watch_targets: bool = False, watch_wheels: bool = False):
+    def __init__(self, run_dir: Path, name: str, watch_targets: bool = False, watch_wheels: bool = False, watch_role: bool = False):
         self.control = Path(run_dir) / f"{name}-host"
         self.control.mkdir()
         if watch_targets:
             (self.control / "watch_targets").touch()
         if watch_wheels:
             (self.control / "watch_wheels").touch()
+        if watch_role:
+            (self.control / "watch_role").touch()
         code = ROOT / "billiebot_ws/src/billiebot_tests/e2/host_faults"
         self.env = {"E2_HOST_FAULTS": str(self.control), "PYTHONPATH": f"{code}:{os.environ.get('PYTHONPATH', '')}"}
 
@@ -145,6 +147,10 @@ class HostFaults:
     def disk(self, delay_s: float = 0.0, fail: str = "") -> None:
         """Slow or failing flushes from now on; without arguments the storage is in order again."""
         self._order("disk", {"delay_s": delay_s, "fail": fail} if delay_s or fail else None)
+
+    def role(self, healthy_at: float, failed_at: float) -> None:
+        """The Sensor Nano driver publishes a status at the first time and finds a failed role at the second."""
+        self._order("role", {"healthy_at": healthy_at, "failed_at": failed_at})
 
     def late_command(self, on: bool) -> None:
         self._order("late_command", {} if on else None)

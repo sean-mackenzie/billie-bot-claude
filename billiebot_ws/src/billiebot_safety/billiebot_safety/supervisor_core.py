@@ -226,7 +226,8 @@ class Supervisor:
             return
         if self.mode != SHUTTING_DOWN:
             self.mode = FAULT_LATCHED
-        if self._coincident(t if when is None else when) and code != FLT_UNCOMMANDED:        # motion after a stop is not what caused the stop
+        when = t if when is None else when
+        if self._coincident(when) and code != FLT_UNCOMMANDED and not self._separate(code, when):      # motion after a stop is not what caused the stop
             self._add_causes((code,))
 
     # ---------------------------------------------------------------- causes that coincide (OD-INC5-04, INC5-F05)
@@ -234,16 +235,24 @@ class Supervisor:
     # nothing: no cancellation is asked for again and nothing is granted. Three rules, all about the date of the evidence:
     #   1. What fails at the instant of the end, whichever callback found the first cause.
     #   2. What is dated up to two evaluation periods (0.2 s) after it. The supervisor looks at everything once per period and messages wait in
-    #      queues of their own; within that time the order of two events is the order of callbacks and says nothing.
+    #      queues of their own; within that time the order of two events is the order of callbacks and says nothing. For the Sensor Nano a date can
+    #      say it: see 3.
     #   3. What a time limit shows later although the evidence had stopped before the end: the battery measurement (1.0 s) and the Sensor Nano status
     #      (3.0 s), each with the same two periods. One battery measurement taken after the end proves that device and battery were there; one record
     #      of any kind after it, stated by a driver with a verified role and a running stream, proves that the device was (`_device_at`). What fails
-    #      after such evidence failed by itself, however soon the time limit or the driver reports it.
+    #      after such evidence failed by itself, however soon the time limit or the driver reports it: also within the 0.2 s of rule 2 (`_separate`).
+    #      A report of a failure that is itself dated up to the end is about the end, whatever was seen of the device later.
     # What comes later is another event: it latches, and the cause and outcome of the mission that had ended stay. A new grant begins a new record.
     # An end by request has no cause, and none is added to it.
     def _coincident(self, when: float) -> bool:
         s = self.stop
         return s.revoked is not None and not self.authorized and bool(s.codes) and when - s.revoked <= 2 * self.cfg.timing["renewal"] + 1e-6
+
+    def _separate(self, code: str, when: float) -> bool:
+        """The Sensor Nano failed by itself: a record of it is dated after the end of authority, and the failure (when) is not dated up to that end. One date
+        on every path that can add the cause (INC5-F05). A date equal to the end shows nothing."""
+        s = self.stop
+        return code == FLT_ROLE_SENSOR and s.revoked is not None and min(self._device_at, when) > s.revoked + 1e-6
 
     def _coexisting(self, t: float, source: int, known: Sequence[str], after: bool = False) -> list[tuple[Condition, str]]:
         """The conditions of this source that fail as well, with their codes. after: the end itself has changed the state already; what follows
@@ -271,13 +280,13 @@ class Supervisor:
         if s.revoked is None or not s.codes:
             return
         if self._coincident(t):
-            self._include(t, self._coexisting(t, s.source, s.codes, after=True))
+            self._include(t, [x for x in self._coexisting(t, s.source, s.codes, after=True) if not self._separate(x[1], t)])
         if self._power_at > s.revoked:
             return
         since, periods = t - s.revoked, 2 * a["renewal"] + 1e-6
         if CND_POWER not in s.codes and since <= a["power_measurement_age"] + periods and self._c5(t, False).code == CND_POWER:
             self._add_causes((CND_POWER,))
-        if CND_POWER in s.codes and FLT_ROLE_SENSOR not in s.codes and self._device_at <= s.revoked and since <= a["sensor_status_age"] + periods and (c := self._c3(t)).code == FLT_ROLE_SENSOR:
+        if CND_POWER in s.codes and FLT_ROLE_SENSOR not in s.codes and not self._separate(FLT_ROLE_SENSOR, t) and since <= a["sensor_status_age"] + periods and (c := self._c3(t)).code == FLT_ROLE_SENSOR:
             self.latch(t, FLT_ROLE_SENSOR, f"C3: {c.reason}; found {since:.2f} s after authority ended for the battery state", s.revoked)
 
     def save(self) -> bool:
@@ -348,7 +357,12 @@ class Supervisor:
         if self.sensor.offer(m, m.status_sequence, t, instance=m.instance_id, held=held):   # not its stamp: a clock may be set
             self._date_device(m, t, held)
         if m.role_verification.value == ROLE_FAILED:
-            self.latch(t, FLT_ROLE_SENSOR, m.role_verification.reason or "; ".join(m.reasons), t - held)
+            self.latch(t, FLT_ROLE_SENSOR, m.role_verification.reason or "; ".join(m.reasons), t - self._way(m, held))
+
+    def _way(self, m: Any, held: float) -> float:
+        """[s] that this status of the Sensor Nano driver was under way, by the wait here or by its stamp. An unusable stamp dates nothing back."""
+        latency = self.wall() - stamp_ns(m.header) * 1e-9
+        return max(held, latency if 0.0 <= latency <= self.sensor.limit else 0.0)
 
     def _date_device(self, m: Any, t: float, held: float) -> None:
         """When the device was last known to work: the newest record the driver has, dated back by the way of the status. The driver says streaming for
@@ -356,11 +370,9 @@ class Supervisor:
         of its streams dates itself."""
         if m.role_verification.value != ROLE_VERIFIED or m.link_state != LINK_STREAMING:
             return
-        latency = self.wall() - stamp_ns(m.header) * 1e-9
-        way = max(held, latency if 0.0 <= latency <= self.sensor.limit else 0.0)             # an unusable stamp dates nothing back
         ages = [x.age for x in m.streams if x.age >= 0.0]                                    # false for a NaN: no record of that kind
         if ages or not m.streams:
-            self._device_at = max(self._device_at, t - way - min(ages, default=0.0))
+            self._device_at = max(self._device_at, t - self._way(m, held) - min(ages, default=0.0))
 
     def on_power(self, m: Any, t: float, held: float = 0.0) -> None:
         """IF-ROS-16. The status has its own identity, so that a status about the same measurement is seen; the measurement has its own, so
