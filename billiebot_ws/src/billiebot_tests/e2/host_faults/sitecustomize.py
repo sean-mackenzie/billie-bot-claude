@@ -16,6 +16,10 @@ The faults stand in for what the kernel or the scheduler can do and a PTY or the
   disk           JSON {"delay_s": s, "fail": "" | "file" | "directory"}: while it exists the flush of a file waits s seconds first, and
                  the flush of a file or of a directory fails, as on slow or failing storage. A rename before the failing flush of the
                  directory has happened: whether it will survive is what such an error leaves open.
+                 With "request": true only a file of the supervisor that has a request for a shutdown in it is treated so; what it wrote before lands.
+  hold_power     JSON {"policy": n, "file": path}: the first PowerStatus with this policy state or a later one is not given to anyone. The publishing thread waits in front of it until
+                 the file and its directory have been flushed with that state in it, records what is on the disk and stays there: the instant between the record and the message,
+                 where a test then ends the process.
   late_command   while the file exists the motor driver's serial thread, having computed a zero target, goes on only when the next
                  command that asks for motion has reached its gate (or after 0.1 s), as when the operating system suspends it
                  there. Needs the file `watch_targets` when the process starts; with that alone the thread is only observed.
@@ -111,7 +115,24 @@ def _install(control: Path) -> None:
     from rclpy.publisher import Publisher
     publish, count = Publisher.publish, [0]
 
+    def hold_power(msg):
+        try:
+            order = json.loads((control / "hold_power").read_text())
+        except (FileNotFoundError, ValueError):
+            return
+        if msg.policy_state < order["policy"]:
+            return
+        arrived = time.time()
+        while not (flushed and flushed[0]["critical"] and (msg.policy_state < 4 or flushed[0]["shutdown"])):
+            time.sleep(0.001)
+        note(fault="hold_power", sequence=msg.status_sequence, instance=msg.instance_id, policy=msg.policy_state, arrived=arrived, monotonic=time.monotonic(), pid=os.getpid(),
+             measured=msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9, flushed_at=flushed[1], file=flushed[0])
+        while True:
+            time.sleep(1.0)
+
     def lossy(self, msg):
+        if type(msg).__name__ == "PowerStatus":
+            hold_power(msg)
         if type(msg).__name__ == "BaseStatus" and (order := control / "contradict").exists():
             count[0] += 1
             if count[0] % 2:
@@ -129,18 +150,25 @@ def _install(control: Path) -> None:
         return publish(self, msg)
     Publisher.publish = lossy
 
-    flush = os.fsync
+    flush, flushed = os.fsync, []
 
     def disk(fd):
         with contextlib.suppress(FileNotFoundError, ValueError):
             order = json.loads((control / "disk").read_text())
             kind = "directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file"
+            if order.get("request") and (kind == "directory" or not json.loads(Path(f"/proc/self/fd/{fd}").read_text()).get("shutdown_reason")):
+                return flush(fd)
             if kind == "file" and order.get("delay_s"):
                 time.sleep(order["delay_s"])
             note(fault="disk", of=kind, delay_s=order.get("delay_s", 0.0) if kind == "file" else 0.0, failed=order.get("fail") == kind)
             if order.get("fail") == kind:
                 raise OSError(5, "refused by the E2 host fault")
-        return flush(fd)
+        done = flush(fd)
+        with contextlib.suppress(FileNotFoundError, ValueError):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                order = json.loads((control / "hold_power").read_text())
+                flushed[:] = [json.loads(Path(order["file"]).read_text()), time.time()]
+        return done
     os.fsync = disk
     if (control / "watch_targets").exists():
         watch_targets(control, note)

@@ -40,7 +40,8 @@ The harness (`billiebot_tests.e2_harness`) provides:
   positive cases. They carry the direction evidence the driver needs and authorize no operational mode;
 - `drivers.HostFaults` with `e2/host_faults/sitecustomize.py`: a write that the host accepts only in part, and an executor
   that starts no callback while other threads run, and a `BaseStatus` that reaches nobody. None can be produced by a PTY or the simulators. They are
-  imposed on an installed driver from outside, through its environment; no production file has a hook for them;
+  imposed on an installed driver from outside, through its environment; no production file has a hook for them. `hold_power` stops the battery monitor between the flush of its
+  record and the message about it, and `disk` can hold exactly the save that contains a request for a shutdown: the two instants at which one record has the event and the others do not;
 - `chain`: the complete installed chain (two `host_monitor`, `safety_supervisor`, `motion_arbiter`, both drivers) between
   synthetic upstream producers and the two simulators. Every non-zero `m` must lie in a window in which the test permitted
   motion and be covered by a lease and a command, and after a protection began no target may exceed its limit. Every start on the wire must

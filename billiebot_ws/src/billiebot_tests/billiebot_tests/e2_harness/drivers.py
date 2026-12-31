@@ -144,9 +144,13 @@ class HostFaults:
         """Every second BaseStatus contradicts itself; None: no longer."""
         self._order("contradict", None if case is None else {"case": case})
 
-    def disk(self, delay_s: float = 0.0, fail: str = "") -> None:
-        """Slow or failing flushes from now on; without arguments the storage is in order again."""
-        self._order("disk", {"delay_s": delay_s, "fail": fail} if delay_s or fail else None)
+    def disk(self, delay_s: float = 0.0, fail: str = "", request: bool = False) -> None:
+        """Slow or failing flushes from now on; without arguments the storage is in order again. request: only those of a record with a request for a shutdown."""
+        self._order("disk", {"delay_s": delay_s, "fail": fail, "request": request} if delay_s or fail else None)
+
+    def hold_power(self, policy: int, file: Path) -> None:
+        """The battery monitor stops between the flush of this policy state to `file` and the first message that would tell of it."""
+        self._order("hold_power", {"policy": policy, "file": str(file)})
 
     def role(self, healthy_at: float, failed_at: float) -> None:
         """The Sensor Nano driver publishes a status at the first time and finds a failed role at the second."""
