@@ -85,8 +85,11 @@ def records(c, name: str) -> dict:
 
 
 def logged(c, text: str, after: float = 0.0) -> float:
-    """System time of the first decision of a supervisor with this text."""
-    return next(t for t, r in sorted(c.decisions("supervisor"), key=lambda x: x[0]) if text in r["decision"] and t >= after)
+    """System time of the first decision of a supervisor with this text. Its log reaches this process later than its status may."""
+    def found():
+        return [t for t, r in c.decisions("supervisor") if text in r["decision"] and t >= after]
+    wait_for(found, 5.0, f"the logged decision {text!r}", 0.05)
+    return min(found())
 
 
 def restart(c, name: str) -> float:
@@ -155,6 +158,7 @@ def test_h2_an_older_healthy_file_neither_stops_nor_delays_the_shutdown(chain, o
     assert not left["power_history"]["critical"] and not left["power_history"]["open"], "the stimulus did not occur"
     assert before["safety_latches"]["critical_since"] is not None and before["safety_latches"]["latches"][0]["code"] == CRITICAL
     host.disk()
+    time.sleep(max(0.0, at + 3.0 + 1.5 - time.time()))       # the excursion is over, and so is the last record of it: the next monitor must not see it
     t = time.time()
     c.start("battery_monitor")
     normal_at, m = normal(c, after=t)

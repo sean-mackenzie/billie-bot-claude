@@ -20,6 +20,7 @@ import yaml
 
 from billiebot_common.qos import NOMINAL_RATE_HZ, q_cmd
 from billiebot_interfaces.msg import BaseStatus, MissionStatusV2, MotionCommand, PowerStatus, SafetyStatus
+from billiebot_tests.e2_harness import battery
 from billiebot_tests.e2_harness.chain import GATEWAY, LATENCY, MANUAL, NAVIGATION, NONE, PI_NODE, POWER, STOP_BOUND, Chain
 from billiebot_tests.e2_harness.drivers import Driver, HostFaults, qualified_inputs
 
@@ -113,6 +114,15 @@ def over(name, **fields):
     return lambda c: c.up.over.__setitem__(name, fields)
 
 
+def battery_service(c):
+    """A healthy voltage alone lets nobody clear a critical battery; a verified service after it does (INC5-F04, OD-INC5B3-01). Its evidence is synthetic."""
+    c.up.over.pop("power")
+    time.sleep(0.5)
+    refused(c, "FLT-PWR-CRITICAL", "no verified service after it")
+    battery.write_history(c.state_dir, boundary="e2-battery-service-2", resolves=battery.critical_event(c.state_dir))
+    time.sleep(1.5)                                          # the supervisor looks once a second
+
+
 def session(c):
     c.until(lambda s: s.epoch > 0, 30.0, "supervisor status", after=time.time())
     c.open()
@@ -158,8 +168,8 @@ MATRIX = {
     "FLT-SUP-RESTART": Case(crash, "previous supervisor process ended while it was authorizing motion", "a mission is still executing", end_mission,
                             also=(PUBLISHER,), again=True),
     "FLT-PWR-CRITICAL": Case(over("power", policy_state=PowerStatus.POLICY_CRITICAL, critical_latched=True, filtered_voltage=9.6), "9.60 V",
-                             "still critical", lambda c: (c.up.over.pop("power"), time.sleep(0.5)),
-                             substitute="IF-ROS-16 of the harness; with battery_monitor: test_e2_battery_chain.py"),
+                             "still critical", battery_service, chain={"policy": {}},          # a hold time of 60 s: the shutdown is not due here
+                             substitute="IF-ROS-16 and the service evidence of the harness; with battery_monitor: test_e2_battery_chain.py"),
     "FLT-NAV-FOREIGN": Case(over("mission", foreign_goal=MissionStatusV2.FOREIGN_GOAL_ACTIVE, foreign_goal_id="goal-from-rviz"), "goal-from-rviz",
                             "no later mission status states", lambda c: (c.up.over.pop("mission"), time.sleep(1.0)),
                             before=lambda c: (over("mission", foreign_goal=0)(c), time.sleep(0.6)),       # UNKNOWN is no evidence that it is gone
@@ -278,7 +288,7 @@ def test_class_a(chain, evidence, code):
 def test_concurrent_faults_are_cleared_one_by_one(chain):
     """A critical battery, a foreign goal and two stops. The first stop keeps its time. Each clear removes what it names and nothing else; the mode stays
     latched until the last one; a request that mixes a cleared with a lasting cause says which."""
-    c = chain()
+    c = chain(policy={})
     c.drive(NAVIGATION)
     t0 = time.time()
     over("power", policy_state=PowerStatus.POLICY_CRITICAL, critical_latched=True, filtered_voltage=9.6)(c)
@@ -299,8 +309,7 @@ def test_concurrent_faults_are_cleared_one_by_one(chain):
     time.sleep(1.0)
     r = c.up.call("clear", caller=GATEWAY, session_id=c.up.session, fault_codes=["FLT-NAV-FOREIGN"])
     assert list(r.cleared_codes) == ["FLT-NAV-FOREIGN"] and not c.request(MANUAL).accepted
-    c.up.over.pop("power")
-    time.sleep(0.5)
+    battery_service(c)
     r = c.up.call("clear", caller=GATEWAY, session_id=c.up.session, fault_codes=["FLT-PWR-CRITICAL", "FLT-XYZ"])
     assert list(r.cleared_codes) == ["FLT-PWR-CRITICAL"] and [x.item for x in r.refused] == ["FLT-XYZ"]
     c.settle()

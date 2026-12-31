@@ -180,6 +180,16 @@ def test_a_supervisor_without_a_valid_configuration_requests_as_well(tmp_path):
         assert bool(r.state.shutdown_reason) is asks, reading
 
 
+def test_without_a_policy_no_deadline_is_known_and_the_reason_says_so(tmp_path):
+    """The time of the event is on record, but the configuration has no resolved battery policy and so no hold time: there is no deadline to wait for, and what is missing is named."""
+    a = Alone(unresolved(tmp_path, since=0.0), t=5.0)
+    a.s.cfg = replace(a.s.cfg, power_hold=None)
+    number = a.step()
+    assert number and a.first == 5.0 and "no hold time is known" in a.s.state.shutdown_reason and "how long" not in a.s.state.shutdown_reason
+    a.start()
+    assert a.step() == number, "the same request, also with a policy again"
+
+
 # ------------------------------------------------------------------------------------ the known time: the control
 @pytest.mark.parametrize("restarts", [(), (5.0,), (30.0,), (59.0,), (5.0, 30.0, 59.0), (59.9, 60.0)], ids=str)
 def test_the_known_deadline_is_kept_exactly(tmp_path, restarts):

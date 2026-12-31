@@ -406,7 +406,7 @@ class Supervisor:
     # A critical battery ends in a shutdown, whichever process survives. The monitor asks for it while it knows; this is for the time when it does not. It waits for nobody:
     #   * the time in the critical state is known, also from before a restart on the same start of the host: the request comes when the hold time is over, whatever a monitor
     #     says meanwhile;
-    #   * it is not known, and no running monitor counts it: the hold time counts as over, in the first evaluation.
+    #   * it is not known, or no policy gives a hold time, and no running monitor counts it: the hold time counts as over, in the first evaluation.
     # The duty ends with a verified service after the event and with nothing else (`power_record`). A latch that rests on a node's word alone is no such event: there is
     # no battery behind it.
     def _event(self) -> str:
@@ -468,7 +468,8 @@ class Supervisor:
         else:
             m = self.power.current(t)
             due = self._undated == now or m is None or not self._power_critical(m)
-            why = "battery critical before a restart or a loss of its monitor; how long is not known, and there is no verified service since"
+            why = ("battery critical before a restart or a loss of its monitor; how long is not known, and there is no verified service since" if since is None else
+                   "battery critical on record; without a battery policy no hold time is known, and there is no verified service since")
         if due:
             if not first:                                    # the last look: what is on record before the decision counts
                 self._reconcile(t, LOOK)
