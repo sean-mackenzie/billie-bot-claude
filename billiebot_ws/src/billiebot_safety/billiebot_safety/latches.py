@@ -15,8 +15,8 @@ the rename of the witness and not before. If only the flush after that rename fa
 may then bring the older witness and with it the latch back, never the reverse.
 
 Beside the latches the record keeps what the shutdown after a critical battery needs (INC5-F04): since when the battery is critical, as a point on the clock
-that runs since the start of the host, and the request for a shutdown, with its number. Both mean something only for the same start of the host; the number is
-never used again.
+that runs since the start of the host, and the request for a shutdown, with its number. Both mean something only for the same start of the host. The number
+is the identity of that shutdown (`power_record.request_number`); up to INC-5B2 it was a count, and one that is in force is kept as it is.
 
 Trust boundary: the state directory, on the local disk of one host, written by this process only. NOT detected: record and witness put
 back together (a restored disk image or directory); latches set since that copy are then lost without a sign, and cleared ones are back. The critical battery alone has another record (power_history). A witness that is lost
@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import host_clock
+from .power_record import Reading, event, request_number
 
 FORMAT = "billiebot.safety_latches/4"
 FILE = "safety_latches.json"
@@ -60,7 +61,7 @@ class State:
     authority: bool = False                          # motion was authorized when this was written
     critical_since: float | None = field(default=None, compare=False)        # of FLT-PWR-CRITICAL, on this host's monotonic clock; None: not known
     critical_by_name: bool = False                   # that latch rests on nothing but the word of a node that asked for a stop
-    shutdown_number: int = 0                         # of the latest request ever; none has it again
+    shutdown_number: int = 0                         # identity of the latest request
     shutdown_reason: str = ""                        # of a request made since the start of this host; '': there is none
 
 
@@ -207,6 +208,19 @@ class Inhibited:
         if problem:
             detail = f"{detail}; earlier latches are not known: {problem}"
         self.latch(code, text, detail, wall_ns)
+
+    def critical_duty(self, r: Reading | None) -> None:
+        """A critical battery on record ends in a shutdown here as well (OD-INC5B3-02). Without a configuration the hold time is not known, so it counts as over. r: the file of
+        the battery monitor. A request that is in force stays what it is."""
+        code, s = "FLT-PWR-CRITICAL", self.state
+        known = r is not None and r.known
+        if code not in s.latches and known and r.critical:
+            s.latches[code] = Latch(code, time.time_ns(), "battery state critical", "critical in the record of the battery monitor, which this supervisor had not heard of")
+        elif code not in s.latches or s.critical_by_name or (known and not r.critical and r.resolves == event(code, s.latches[code].time_ns)):
+            return
+        if not s.shutdown_reason and self.store is not None:
+            s.shutdown_number = request_number(event(code, s.latches[code].time_ns), self.store.host_start() or f"unknown, {time.time_ns()}")
+            s.shutdown_reason, self.unsaved = "battery critical on record; without a valid configuration no hold time is known", True
 
     def latch(self, code: str, text: str, detail: str, wall_ns: int) -> None:
         if code == "FLT-PWR-CRITICAL" and code not in self.state.latches:        # it receives no battery status: a node has named the code

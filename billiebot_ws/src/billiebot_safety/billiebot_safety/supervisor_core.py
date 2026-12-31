@@ -22,7 +22,7 @@ measurement of the wheels, not of the robot. No state here isolates the motors.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Sequence
 
 from billiebot_base.authorization import (ENV_MANUAL, ENV_NEAR_DOG, ENV_NONE, ENV_NORMAL, ENV_ZERO, SOURCE_MANUAL, SOURCE_NAVIGATION,
@@ -34,6 +34,7 @@ from .compatibility import Compatibility
 from .evidence import FUTURE, Watch, Wheels
 from .hold import ProximityHold, distance_to_polygon
 from .latches import Latch, LatchStore, State, StoreError
+from .power_record import FILE, Reading, event, read, request_number
 from .settings import SafetyConfiguration
 
 STARTING, MONITORING, MANUAL, MISSION, FAULT_LATCHED, SHUTTING_DOWN = range(6)                  # SafetyStatus MODE_*
@@ -72,7 +73,7 @@ FOREIGN_NONE, FOREIGN_ACTIVE = 1, 2                                             
 OF_THE_DRIVER = {FLT_ROLE_MOTOR, FLT_COMM, FLT_RESTART, FLT_NO_MOTION, FLT_TRACK, FLT_UNCOMMANDED, FLT_PUBLISHER}
 STORE_READY = 1
 STORE_AGE = HOST_AGE = 5.0                                   # [s] IF-ROS-40, -41 (SW §11.5); reporting only, no authority depends on them
-RECONCILE = 10.0                                             # [s] a supervisor that does not know the time left waits this long for the monitor's word; engineering judgement
+LOOK, LOOK_PERIOD = 0.1, 1.0                                 # [s] what a decision allows a reading of the monitor's file; from one reading to the next while it matters
 THERMAL, ACOUSTIC, PI_LINK = "thermal_camera", "acoustic_monitor", "CND-PI-LINK"
 
 
@@ -119,7 +120,8 @@ def stamp_ns(header: Any) -> int:
 
 class Supervisor:
     def __init__(self, cfg: SafetyConfiguration, compatibility: Compatibility, store: LatchStore, t: float, wall: Callable[[], float],
-                 new_session: Callable[[], str]):
+                 new_session: Callable[[], str], power_record: Callable[[float], Reading | None] | None = None):
+        """power_record: the file of the battery monitor, read within the given time [s]; default: read here and now, from the directory of `store`."""
         self.cfg, self.compat, self.store, self.wall, self._new_session = cfg, compatibility, store, wall, new_session
         self.state, problem = store.load()
         self.epoch = max(self.state.epoch + 1, int(wall() * 1e9))
@@ -159,7 +161,12 @@ class Supervisor:
         self.hold = ProximityHold(s["hold_enter"], s["hold_release"], s["hold_release_time"], a["dog_state_age"])
         authority = self.state.authority
         self.state.epoch, self.state.authority = self.epoch, False
-        self._unanswered: float | None = None                # since when nobody says what became of a critical battery
+        self.power_record = power_record or (lambda wait: read(store.directory / FILE, store.clock, store.since_start, store.host_start))
+        self._looked = self._history_read = False            # at that file; and it was there and trustworthy
+        self._look_again = -math.inf
+        self._resolved = ""                                  # the critical event that a verified service came after
+        self._critical_from = ""                             # the process of the monitor that reported the event on record
+        self._undated = self._event() if self.state.critical_since is None else ""      # an event nobody can date
         if self.state.latches:
             self.mode = FAULT_LATCHED
         if self.state.shutdown_reason:                       # requested since the start of this host: the same request, for good
@@ -378,9 +385,7 @@ class Supervisor:
         """IF-ROS-16. The status has its own identity, so that a status about the same measurement is seen; the measurement has its own, so
         that such a status does not renew it (OD-INC5-01)."""
         if self._power_critical(m):
-            self._date_critical(m, t, held)
-            self.latch(t, FLT_POWER, f"policy state {m.policy_state}, filtered voltage {m.filtered_voltage:.2f} V, uncertainty {m.voltage_uncertainty:.2f} V, "
-                                     f"validity {m.validity}, measurement {m.measurement_instance}/{m.measurement_generation}/{m.measurement_sequence}", t - held)
+            self._critical(m, t, held)
         known = self.power.value
         if known is not None and m.instance_id != known.instance_id:
             self.power.value, self._power_at, self._power_id = None, -math.inf, None      # nothing said by the previous process counts now
@@ -397,38 +402,80 @@ class Supervisor:
             self._request_shutdown(t, "battery policy: shutdown requested")
         self._critical_duty(t)
 
-    def _date_critical(self, m: Any, t: float, held: float) -> None:
-        """Before the latch is set. The time in the critical state is known only to a supervisor that saw it begin: the status before this one, of the same
-        monitor and still current, was not critical. Anything else may have begun long ago."""
-        before, state = self.power.value, self.state
-        if FLT_POWER in state.latches and not state.critical_by_name:
+    # ---------------------------------------------------------------- the critical battery and the shutdown (INC5-F04; OD-INC5B2-03, OD-INC5B3-01, -02)
+    # A critical battery ends in a shutdown, whichever process survives. The monitor asks for it while it knows; this is for the time when it does not. It waits for nobody:
+    #   * the time in the critical state is known, also from before a restart on the same start of the host: the request comes when the hold time is over, whatever a monitor
+    #     says meanwhile;
+    #   * it is not known, and no running monitor counts it: the hold time counts as over, in the first evaluation.
+    # The duty ends with a verified service after the event and with nothing else (`power_record`). A latch that rests on a node's word alone is no such event: there is
+    # no battery behind it.
+    def _event(self) -> str:
+        """The critical battery on record; '': none."""
+        x = self.state.latches.get(FLT_POWER)
+        return "" if x is None or self.state.critical_by_name else event(FLT_POWER, x.time_ns)
+
+    def _serviced(self) -> bool:
+        return bool(self._resolved) and self._resolved == self._event()
+
+    def _critical(self, m: Any, t: float, held: float) -> None:
+        """A status says that the battery is critical: the event on record, or another one after a service. Only the process that reported the former one may still speak of that."""
+        if not self._looked or (self._event() and m.instance_id != self._critical_from):
+            self._reconcile(t, LOOK)
+        detail = (f"policy state {m.policy_state}, filtered voltage {m.filtered_voltage:.2f} V, uncertainty {m.voltage_uncertainty:.2f} V, validity {m.validity}, "
+                  f"measurement {m.measurement_instance}/{m.measurement_generation}/{m.measurement_sequence}")
+        if self._event() and not (self._serviced() and m.instance_id != self._critical_from):
+            self.latch(t, FLT_POWER, detail, t - held)
+        else:
+            # The time in the critical state is known only to a supervisor that saw it begin: the status before this one, of the same monitor and still current, was not critical.
+            before = self.power.value
+            seen = before is not None and self.power.fresh(t) and before.instance_id == m.instance_id and not self._power_critical(before)
+            age = m.measurement_age if 0.0 <= m.measurement_age <= self.cfg.timing["power_measurement_age"] else 0.0     # the monitor counts from the measurement
+            self._new_event(t, t - held - age if seen else None, detail, t - held)
+        self._critical_from = m.instance_id
+
+    def _new_event(self, t: float, since: float | None, detail: str, when: float | None = None) -> None:
+        old = self.state.latches.pop(FLT_POWER, None)
+        self.state.critical_since, self.state.critical_by_name, self.unsaved = since, False, True
+        self.latch(t, FLT_POWER, detail, when)
+        new = self.state.latches[FLT_POWER]
+        if old is not None and new.time_ns <= old.time_ns:   # the clock was set back: still another event
+            self.state.latches[FLT_POWER] = replace(new, time_ns=old.time_ns + 1)
+
+    def _reconcile(self, t: float, wait: float) -> None:
+        """What the file of the monitor adds to this record: a service after the event, or a critical battery that this supervisor never heard of."""
+        r = self.power_record(wait)
+        self._looked, self._look_again = True, t + LOOK_PERIOD
+        if r is None or not r.known:
             return
-        seen = before is not None and self.power.fresh(t) and before.instance_id == m.instance_id and not self._power_critical(before)
-        age = m.measurement_age if 0.0 <= m.measurement_age <= self.cfg.timing["power_measurement_age"] else 0.0     # the monitor counts from the measurement
-        state.critical_since, state.critical_by_name, self.unsaved = t - held - age if seen else None, False, True
+        first, self._history_read, now = not self._history_read, True, self._event()
+        if now and r.resolves == now and not self._serviced():
+            self._resolved = now
+            self.log.append((t, f"boundary {r.boundary!r} is a verified service after {now}: no shutdown for it; the latch waits for the operator"))
+        if r.critical and (self._serviced() or (first and not now)):
+            self._new_event(t, r.critical_since, "critical in the record of the battery monitor, which this supervisor had not heard of")
+            if r.critical_since is None:
+                self._undated = self._event()
 
     def _critical_duty(self, t: float) -> None:
-        """A critical battery ends in a shutdown, whichever process survives (INC5-F04; OD-INC5B2-03). The monitor asks for it while it knows. This is for
-        the time when it does not: it is gone, or was restarted and found a history that does not show what this supervisor has on record. Then
-          * the time in the critical state is known, also from before a restart on the same start of the host: the request comes when the hold time is over;
-          * it is not known: the hold time counts as over, once the monitor has had its word. A monitor that states a lost history has given it; one that
-            says nothing, or is still marking its file, gets RECONCILE.
-        A monitor that states a known history without a critical battery stands on a new boundary. Then there is no duty, and the latch waits for the operator.
-        A latch that rests on a node's word alone is none either."""
-        state = self.state
-        if FLT_POWER not in state.latches or state.critical_by_name or self.shutdown_id:
+        first = not self._looked
+        if first or (t >= self._look_again and (self._event() or not self._history_read)):
+            self._reconcile(t, LOOK if first else 0.0)
+        now, since, hold = self._event(), self.state.critical_since, self.cfg.power_hold
+        if not now or self.shutdown_id or self._serviced():
             return
-        m, hold = self.power.current(t), self.cfg.power_hold
-        if m is not None and (self._power_critical(m) or m.history_established):
-            self._unanswered = None
-            return
-        if state.critical_since is not None and hold is not None:
-            if t - state.critical_since >= hold - 1e-6:
-                self._request_shutdown(t, f"battery critical for {hold:g} s; the battery monitor no longer says so")
-            return
-        self._unanswered = t if self._unanswered is None else self._unanswered
-        if (m is not None and faults.NOT_MARKED not in m.reasons) or t - self._unanswered >= RECONCILE:
-            self._request_shutdown(t, "battery critical before a restart; how long is not known, and the battery monitor does not know of it")
+        if since is not None and hold is not None:
+            due, why = t - since >= hold - 1e-6, f"battery critical for {hold:g} s, and no verified service since"
+        else:
+            m = self.power.current(t)
+            due = self._undated == now or m is None or not self._power_critical(m)
+            why = "battery critical before a restart or a loss of its monitor; how long is not known, and there is no verified service since"
+        if due:
+            if not first:                                    # the last look: what is on record before the decision counts
+                self._reconcile(t, LOOK)
+            if self._event() != now:
+                self._critical_duty(t)
+            elif not self._serviced():
+                self._request_shutdown(t, why)
 
     def _date_measurement(self, m: Any, t: float, held: float) -> None:
         """The age the monitor states grows with the wait here; the age of the measurement's own stamp includes it. The older one counts, and
@@ -646,6 +693,8 @@ class Supervisor:
             ("battery warning: no new mission", new_mission and (m.policy_state == POLICY_WARNING or m.warning_latched))) if x]
         if self._power_critical(m) and bad == [f"policy state {m.policy_state}"]:
             code = FLT_POWER                                 # a good measurement of a critical battery is not a battery state that is not known
+        if not bad and self._event() and not self._serviced():
+            bad, code = ["a critical battery is on record and no verified service after it"], FLT_POWER
         return self._row("C5", "; ".join(bad), age, code)
 
     def _c6(self, source: int) -> Condition:
@@ -996,6 +1045,8 @@ class Supervisor:
             why.append("no fault code given")
         if why:
             return [], [(c, why[0]) for c in codes], why
+        if FLT_POWER in codes and self._event():
+            self._reconcile(t, LOOK)
         cleared, refused = [], []
         for code in dict.fromkeys(codes):
             problem = "not latched" if code not in self.state.latches else self.cause(code, t)
@@ -1047,10 +1098,13 @@ class Supervisor:
 
     def _request_shutdown(self, t: float, reason: str) -> None:
         """Inhibits first, for good; the coordinator does the rest when it sees the number (IF-ROS-17). The request is on record after it has been
-        published, and a later supervisor on the same start of the host repeats it with its number, so that nobody takes it for a second one."""
+        published, and a later supervisor on the same start of the host repeats it with its number, so that nobody takes it for a second one. The number is the identity
+        of the shutdown (`request_number`): a supervisor that lost the request, but not the critical battery, finds the same one again."""
         if self.shutdown_id:
             return
-        self.state.shutdown_number += 1
+        start = self.store.host_start() or f"unknown, epoch {self.epoch}"                     # without it no later process can tell: another number is the safe side
+        of = self._event() if self._event() and not self._serviced() else f"request {int(self.wall() * 1e9)}, epoch {self.epoch}"
+        self.state.shutdown_number = request_number(of, start)
         self.state.shutdown_reason, self.unsaved = reason, True
         if self.authorized:
             self._end(t, SHUTTING_DOWN, f"shutdown: {reason}")

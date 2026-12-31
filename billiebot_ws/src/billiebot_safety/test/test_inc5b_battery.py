@@ -172,7 +172,7 @@ class Host:
         return ph.HistoryStore(self.dir, lambda: self.t, lambda: self.t + 7.0, lambda: self.boot) if NEW else ph.HistoryStore(self.dir)
 
     def service(self, name="service-1", **latched):
-        """The synthetic verified boundary."""
+        """The synthetic verified boundary. resolves: the critical event it came after (`critical_event`); without it nothing shows that."""
         assert self.store().save(History(name, **latched)) == ""
         return self
 

@@ -33,12 +33,13 @@ from billiebot_common.runtime_identity import message as identity_message
 from billiebot_common.runtime_identity import qos as identity_qos
 from billiebot_interfaces import msg, srv
 
-from . import settings
+from . import host_clock, settings
 from .compatibility import Compatibility, Identity
 from .evidence import ReceiptClock
 from .latches import Inhibited, LatchStore, StoreError
 from . import faults
 from . import supervisor_core as core
+from . import power_record
 from .node_common import PARAMETERS, envelope_message, parameters, run, snapshot, status_publisher
 from .spaced import Spaced
 
@@ -67,12 +68,14 @@ class SafetySupervisor(Node):
             own = Identity(msg.InterfaceVersion.VERSION, msg.InterfaceVersion.DEFINITIONS_SHA256, cfg.shared_sha, cfg.motion_sha,
                            cfg.configuration_sha, cfg.data_source)
             self.core = core.Supervisor(cfg, Compatibility(own, p["host_id"], p["peer_host_id"]), LatchStore(p["state_dir"]),
-                                        time.monotonic(), time.time, lambda: uuid.uuid4().hex)
+                                        time.monotonic(), time.time, lambda: uuid.uuid4().hex, self._power_record(p["state_dir"]))
             self.node_status.configuration(cfg.configuration_sha, cfg.motion_sha)
         except (ConfigurationInvalid, StoreError, OSError) as exc:
             self.invalid = str(exc)
             self.get_logger().error(f"FLT-CFG: motion stays inhibited until a restart: {exc}")
             self.inhibited = Inhibited(p["state_dir"], core.FLT_CFG, core.TEXT[core.FLT_CFG], self.invalid, time.time_ns())
+            if p["state_dir"]:
+                self.inhibited.critical_duty(self._power_record(p["state_dir"])(core.LOOK))
         self._offer_services()
         if self.core is None:
             self.create_timer(STANDBY_PERIOD, self._invalid_cycle)
@@ -84,6 +87,11 @@ class SafetySupervisor(Node):
         self.create_timer(TICK, self._tick)
         self.create_timer(0.1, self._graph)
         self.create_timer(cfg.timing["renewal"], self._renew)
+
+    @staticmethod
+    def _power_record(state_dir: str) -> power_record.Reader:
+        path = Path(state_dir) / power_record.FILE
+        return power_record.Reader(lambda: power_record.read(path, time.monotonic, host_clock.since_start, host_clock.host_start))
 
     # -------------------------------------------------------------------------------- inputs
     def _listen(self) -> None:
@@ -172,8 +180,8 @@ class SafetySupervisor(Node):
 
     def _after(self, renew: bool = False) -> None:
         s = self.core
-        if not renew and s.authorized and self._key() != self._last:
-            self._evaluate()
+        if not renew and (self._last is None or (s.authorized and self._key() != self._last)):
+            self._evaluate()                                 # nothing is published before the first evaluation, whichever input came first
         now, key = time.monotonic(), self._key()
         changed = key != self._last
         self._last = key

@@ -22,7 +22,13 @@ from world import GW, HOST, OWN, PEER, World, configuration
 HOLD = 60.0
 POWER = core.FLT_POWER
 DEEP = 860.0
-OLD = not hasattr(core, "RECONCILE")                # H1: no hold time and no host clock to give
+OLD = not hasattr(core.Supervisor, "_critical_duty")      # H1: no hold time and no host clock to give
+
+
+def critical_event(directory):
+    """What a verified service names: the critical battery in the supervisor's record, as nobody can name it before it happened."""
+    x, = (x for x in json.loads((directory / "safety_latches.json").read_text())["latches"] if x["code"] == POWER)
+    return f"{x['code']}@{x['time_ns']}"
 
 
 @pytest.fixture
@@ -40,7 +46,7 @@ class Robot:
     coordinator, whose owners answer at once."""
 
     def __init__(self, host, monitor=True, coordinator=True):
-        self.host, self.w, self.k, self.asked, self.names = host, None, None, [], 0
+        self.host, self.w, self.k, self.asked, self.names, self.numbers = host, None, None, [], 0, []
         cfg = configuration()
         self.cfg = cfg if OLD else replace(cfg, power_hold=HOLD)
         LatchStore(host.dir).save(State({}, 5))
@@ -84,6 +90,7 @@ class Robot:
         if self.s is not None:
             self.s.step(self.host.t)
             self.s.lease()
+            _ = self.requested
 
     def run(self, seconds, count=None, save=True):
         for _ in range(round(seconds / 0.2)):
@@ -116,7 +123,13 @@ class Robot:
 
     @property
     def requested(self):
-        return self.s.shutdown_id if self.s is not None else None
+        """The how-manieth shutdown the supervisor asks for: 0 none; the number itself is an identity and no count (INC-5B3)."""
+        if self.s is None:
+            return None
+        n = self.s.shutdown_id
+        if n and n not in self.numbers:
+            self.numbers.append(n)
+        return self.numbers.index(n) + 1 if n else 0
 
 
 STEPS = [sc.FLUSH, sc.MARKER, sc.NOTIFY, sc.STOP_PI, sc.STOP_JETSON]
@@ -236,18 +249,19 @@ def test_h1_a_latch_that_only_the_record_has_leads_to_the_request(host):
     r.store().save(State({POWER: Latch(POWER, 1, "", "")}, 9))
     r.monitor()
     r.supervisor()
-    assert r.requested == 0
-    assert r.run(2.0, GOOD).requested == 1
+    r.s.step(host.t)
+    assert r.requested == 1, "in the first evaluation (OD-INC5B3-02)"
+    assert steps(r.run(2.0, GOOD)) == STEPS
 
 
-def test_h1_without_any_monitor_the_duty_waits_for_a_bounded_time_only(host):
+def test_h1_without_any_monitor_the_duty_does_not_wait_for_one(host):
+    """7bafce4 waited 10 s for a word of the monitor; the owner has rejected that (OD-INC5B3-02)."""
     r = lost(healthy(host), DEEP, 1.2)
     r.crash("monitor", "supervisor")
     host.boot = "start-2"
     r.supervisor()
-    r.run(core.RECONCILE - 1.0 if not OLD else 9.0)
-    assert r.requested == 0, "the monitor of the same start may still have to say what it knows"
-    assert r.run(1.6).requested
+    r.s.step(host.t)
+    assert r.requested == 1
 
 
 # ------------------------------------------------------------------ what is not a duty
@@ -256,7 +270,7 @@ def test_a_verified_service_ends_the_duty_and_the_operator_clears(host):
     r = lost(healthy(host), DEEP, 1.2)
     r.crash("monitor", "supervisor")
     host.boot = "start-2"
-    host.service("service-2")
+    host.service("service-2", resolves=critical_event(host.dir))
     r.monitor()
     r.supervisor()
     r.run(HOLD + 20.0, GOOD)
@@ -268,15 +282,13 @@ def test_a_verified_service_ends_the_duty_and_the_operator_clears(host):
     assert r.run(HOLD + 5.0, GOOD).requested == 0 and not r.s.state.latches
 
 
-def test_the_start_of_the_monitor_is_no_lost_history(host):
-    """Between its first status and the mark in its file the history does not count as established. That is not taken for a lost one."""
-    if OLD:
-        pytest.skip("nothing to tell apart")
+def test_the_start_of_the_monitor_does_not_matter_after_a_service(host):
+    """Between its first status and the mark in its file the history does not count as established. The service is on record all the same, and the supervisor reads it."""
     r = healthy(host)
     r.crash("monitor", "supervisor")
     r.store().save(State({POWER: Latch(POWER, 1, "", "")}, 9))
     host.boot = "start-2"
-    host.service("service-2")
+    host.service("service-2", resolves=critical_event(host.dir))
     r.supervisor()
     host.disk = "hanging"
     r.monitor()
@@ -314,12 +326,12 @@ def test_h1_a_request_outlives_the_supervisor_and_is_not_carried_out_twice(host)
 def test_h1_a_supervisor_that_restarts_during_the_sequence_continues_it(host):
     r = lost(healthy(host, coordinator=False), EMPTY)
     r.coordinator()
-    r.k.on_status(r.name, r.requested, r.s.shutdown_reason, sc.Stop(True, True), host.t)
+    r.k.on_status(r.name, r.s.shutdown_id, r.s.shutdown_reason, sc.Stop(True, True), host.t)
     assert r.k.step(host.t) == sc.FLUSH
     r.asked.append((host.t, sc.FLUSH))
     r.crash("supervisor")
     r.supervisor()
-    r.k.on_status(r.name, r.requested, r.s.shutdown_reason, sc.Stop(True, True), host.t)
+    r.k.on_status(r.name, r.s.shutdown_id, r.s.shutdown_reason, sc.Stop(True, True), host.t)
     r.k.answer(sc.FLUSH, r.k.key, True, [], host.t)
     r.run(5.0)
     assert r.requested == 1 and steps(r) == STEPS and r.k.clean
@@ -346,7 +358,7 @@ def test_h1_the_request_of_the_operator_outlives_the_supervisor_and_not_the_host
     assert r.requested == 0 and r.s.mode != core.SHUTTING_DOWN, "the hosts were started again since"
 
 
-def test_h1_the_next_request_has_the_next_number(host):
+def test_h1_the_request_after_another_start_of_the_host_is_another_one(host):
     """After another start of the hosts with the battery still critical: the duty again, and a coordinator that knew the former one sees that it is another."""
     r = lost(healthy(host), EMPTY).run(2.0)
     r.crash("monitor", "supervisor")

@@ -375,7 +375,7 @@ def test_the_battery_policy_requests_the_shutdown_after_the_latch(w):
     w.moving(NAV)
     w.over["power"].update(policy_state=4, critical_latched=True)
     w.run(0.3)
-    assert w.s.mode == core.SHUTTING_DOWN and latched(w) == {core.FLT_POWER} and w.s.shutdown_id == 1 and "battery policy" in w.s.shutdown_reason
+    assert w.s.mode == core.SHUTTING_DOWN and latched(w) == {core.FLT_POWER} and w.s.shutdown_id and "battery policy" in w.s.shutdown_reason
     assert w.s.stop.outcome == SAFETY and w.s.stop.cancellation == core.CANCEL_REQUESTED and not w.s.lease().grants_motion()
 
 
@@ -385,8 +385,8 @@ def test_the_operator_requests_a_shutdown_and_nothing_follows_it(w):
         assert not w.s.request_shutdown(caller, sid, evidence, "", w.t)[0] and w.s.authorized
     assert w.s.request_shutdown(GW, w.sid, "click", "end of day", w.t) == (True, [])
     assert w.s.mode == core.SHUTTING_DOWN and (w.s.stop.outcome, w.s.stop.cancellation) == (CANCELED, core.CANCEL_REQUESTED)
-    reason = w.s.shutdown_reason
-    assert w.s.request_shutdown(GW, w.sid, "click", "again", w.t)[0] and (w.s.shutdown_id, w.s.shutdown_reason) == (1, reason)
+    number, reason = w.s.shutdown_id, w.s.shutdown_reason
+    assert w.s.request_shutdown(GW, w.sid, "click", "again", w.t)[0] and number and (w.s.shutdown_id, w.s.shutdown_reason) == (number, reason)
     w.run(3.0)
     assert not w.request(MAN)[0] and not w.request(NAV)[0] and w.s.mode == core.SHUTTING_DOWN
 

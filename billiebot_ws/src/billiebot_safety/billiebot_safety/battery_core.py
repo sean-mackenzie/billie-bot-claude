@@ -134,6 +134,7 @@ class History:
     problem: str = ""
     shutdown: bool = False                           # requested
     critical_since: float | None = field(default=None, compare=False)        # on this host's monotonic clock; None: not known
+    resolves: str = ""                               # the critical event of the supervisor's record that the service at the boundary came after (power_record)
 
     def key(self) -> tuple:
         """What must be on record."""

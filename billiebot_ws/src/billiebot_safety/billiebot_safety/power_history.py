@@ -18,6 +18,9 @@ and only an orderly end that has written everything closes it. A file found open
 The time in CRITICAL is kept as a point on the clock that runs since the start of the host, with the identity of that start. No restart gives a
 new hold time, and the date plays no part. After another start of the host, or if the point is missing or ahead, it is not known and counts as passed.
 
+`resolves` names the critical event of the supervisor's record after which the service at the boundary was made. The monitor carries it on from file to file and never makes
+one (`power_record`, which also has the format).
+
 What this cannot show: an older closed file put back in place of the current one; and a latch of a monitor that could never mark the file
 because the storage failed from its start on (that monitor never reported an established history). The supervisor's own record of
 FLT-PWR-CRITICAL is independent of it; both put back together are not recognized.
@@ -28,7 +31,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
-import math
 import os
 import threading
 import time
@@ -38,18 +40,12 @@ from typing import Callable
 from . import host_clock
 from .battery_core import History
 from .faults import NOT_MARKED
+from .power_record import FILE, FORMAT, digest, parse
 from .spaced import RETRY
 
-FORMAT, FILE = "billiebot.power_history/2", "power_history.json"
-FLAGS = ("warning", "critical", "shutdown", "open")
-KEYS = ("format", "boundary", *FLAGS, "critical_since", "host_start")
 NOT_CLOSED = "the previous battery monitor did not close its power history: what it latched last is not known, a critical battery included"
 LATE = 1.0                                           # [s] a write that takes longer is reported
 CLOSE = 2.0                                          # [s] an orderly end waits this long
-
-
-def _digest(body: dict) -> str:
-    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 class HistoryStore:
@@ -67,12 +63,7 @@ class HistoryStore:
         except (OSError, UnicodeDecodeError) as exc:
             return History(problem=f"power history unreadable: {type(exc).__name__}: {exc}")
         try:
-            doc = json.loads(text)
-            body = {k: doc[k] for k in KEYS}
-            since = body["critical_since"]
-            if doc["sha256"] != _digest(body) or body["format"] != FORMAT or not all(isinstance(body[k], str) for k in ("boundary", "host_start")) \
-                    or not all(isinstance(body[k], bool) for k in FLAGS) or not (since is None or type(since) in (int, float) and math.isfinite(since)):
-                raise ValueError("digest, format or content mismatch")
+            body = parse(text)
         except (ValueError, KeyError, TypeError) as exc:
             keep = self.path.with_name(f"{FILE}.unreadable-{hashlib.sha256(text.encode()).hexdigest()[:12]}")
             with contextlib.suppress(OSError):
@@ -80,7 +71,7 @@ class HistoryStore:
             return History(problem=f"power history not trusted ({exc}); kept as {keep.name}")
         critical, unfinished = body["critical"], body["open"]
         return History(body["boundary"], body["warning"], critical, NOT_CLOSED if unfinished and not critical else "",
-                       critical and (body["shutdown"] or unfinished), self._local(since, body["host_start"]) if critical else None)
+                       critical and (body["shutdown"] or unfinished), self._local(body["critical_since"], body["host_start"]) if critical else None, body["resolves"])
 
     def _local(self, since: float | None, host_start: str) -> float | None:
         return host_clock.from_record(since, host_start, self.clock(), self.since_start(), self.host_start())
@@ -88,7 +79,7 @@ class HistoryStore:
     def body(self, h: History, in_use: bool = False) -> dict:
         """What the file says of a history. One that is not known is written without a boundary: it stays unknown."""
         return {"format": FORMAT, "boundary": h.boundary if h.established else "", "warning": h.warning, "critical": h.critical, "shutdown": h.shutdown,
-                "open": in_use, "critical_since": host_clock.to_record(h.critical_since, self.clock(), self.since_start()), "host_start": self.host_start()}
+                "open": in_use, "critical_since": host_clock.to_record(h.critical_since, self.clock(), self.since_start()), "host_start": self.host_start(), "resolves": h.resolves}
 
     def save(self, h: History, in_use: bool = False) -> str:
         """'' or why it is not on record."""
@@ -99,7 +90,7 @@ class HistoryStore:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({**body, "sha256": _digest(body)}, f, sort_keys=True, indent=1)
+                json.dump({**body, "sha256": digest(body)}, f, sort_keys=True, indent=1)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, self.path)
