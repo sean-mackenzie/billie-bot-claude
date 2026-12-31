@@ -4,7 +4,7 @@ std_msgs/Header header
 
 string instance_id                    # process instance
 string supervisor_instance
-uint64 shutdown_request               # [seq] 0: no shutdown requested
+uint64 shutdown_request               # [1] SafetyStatus.shutdown_request; 0: no shutdown requested
 uint8 PHASE_NONE=0
 uint8 PHASE_WAIT_INHIBITED=1          # authority revoked and the mission ended, or the bounded wait for it
 uint8 PHASE_FLUSH_RECORDS=2

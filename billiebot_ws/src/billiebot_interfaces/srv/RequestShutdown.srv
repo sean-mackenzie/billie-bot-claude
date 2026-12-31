@@ -7,5 +7,5 @@ string operator_action_evidence
 string reason
 ---
 bool accepted
-uint64 shutdown_request               # [seq] SafetyStatus.shutdown_request; 0 when refused
+uint64 shutdown_request               # [1] SafetyStatus.shutdown_request; 0 when refused
 string[] reasons

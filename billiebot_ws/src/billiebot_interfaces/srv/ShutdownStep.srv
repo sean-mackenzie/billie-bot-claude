@@ -3,6 +3,9 @@
 #   /shutdown/notify_operator                        operator_gateway
 #   /shutdown/stop_pi, /shutdown/stop_jetson         host services
 # The answer states what the owner did. No answer in time is a failure of the step, never a success.
+# shutdown_request and step together identify what is asked. A coordinator that was started again, or lost an answer, asks for the same step of the same shutdown again: an owner that
+# has done it, also before a restart of its own, answers completed and does not do it a second time. It must be able to tell; the asking side cannot see whether an unanswered request
+# had an effect. Another number is another shutdown, whether higher or lower.
 uint8 STEP_UNKNOWN=0
 uint8 STEP_FLUSH_RECORDS=1
 uint8 STEP_WRITE_CLEAN_MARKER=2
@@ -10,8 +13,8 @@ uint8 STEP_NOTIFY_OPERATOR=3
 uint8 STEP_STOP_PI=4
 uint8 STEP_STOP_JETSON=5
 uint8 step                            # [enum] STEP_*
-string supervisor_instance            # with shutdown_request: identifies the shutdown; a repeated request is answered, not repeated
-uint64 shutdown_request               # [seq]
+string supervisor_instance            # process that made the request; information, no part of the identity
+uint64 shutdown_request               # [1] identity of the shutdown
 string text                           # notice to the operator, or the reason
 ---
 bool completed

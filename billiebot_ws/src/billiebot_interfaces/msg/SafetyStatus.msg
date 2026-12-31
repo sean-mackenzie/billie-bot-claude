@@ -28,5 +28,5 @@ StopEvidence stop_evidence            # latest loss of authority
 string[] degraded_functions           # DEG-*: reason; class C, without effect on motion authority
 bool latch_record_current             # the local latch record holds what this message states; false: storage_problem says why
 string storage_problem
-uint64 shutdown_request               # [seq] 0: none; ending the supervisor process is not a request to shut the hosts down
+uint64 shutdown_request               # [1] 0: none; else the identity of the shutdown, equal for the same one and compared for equality only; ending the supervisor process is not a request to shut the hosts down
 string shutdown_reason
