@@ -1484,12 +1484,14 @@ claims:
       then not established, and a critical one counts as requested), nor with an older healthy history that the
       next monitor finds; only a synthetic service that names the critical event as the one it came after does,
       and the supervisor's latch needs the operator as well. A critical battery that only the supervisor's record
-      shows still ends in the shutdown, at the time of the uninterrupted case; with an unknown time, in the first evaluation. Counts, accepted constants, policy
+      shows still ends in the shutdown, at the time of the uninterrupted case; with an unknown time, in the first evaluation. So does one that only the monitor's
+      record shows, for a supervisor that goes on running as for one that starts; a shutdown requested on that record is requested in the first evaluation with it,
+      whatever time the supervisor's record has. Counts, accepted constants, policy
       and the producers other than the Sensor Nano driver are synthetic.
     outstanding: >-
       The operator's display of the warning (INC-10) and the mission manager (INC-12). Nothing in production
-      establishes a verified service: there the latches stay (OD-INC4C-03). A critical battery that reached neither record
-      before both processes crashed cannot be told from a crash of healthy ones: motion is inhibited, the
+      establishes a verified service: there the latches stay (OD-INC4C-03). A critical battery that reached neither record nor
+      the supervisor before the crash cannot be told from a crash of healthy ones: motion is inhibited, the
       history is reported as not known, and a shutdown is requested only once the battery measures critical again
       (OD-INC5B3-01; the hosts go on draining a battery that rebounded).
     tests:
@@ -1510,6 +1512,12 @@ claims:
          cases: [test_h2_a_critical_battery_of_unknown_age_is_requested_in_the_first_evaluation,
                  test_h2_an_older_healthy_file_neither_stops_nor_delays_the_shutdown]}
       - {tier: E1, module: billiebot_safety.test.test_inc5b3_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b4_review,
+         cases: [test_h3_the_last_record_of_a_monitor_that_dies_unheard_is_found,
+                 test_h3_a_healthy_end_begins_nothing_and_a_late_record_is_requested_at_once,
+                 "test_h3_the_recorded_request_outweighs_an_older_time[goes on]",
+                 "test_h3_the_recorded_request_outweighs_an_older_time[restarted]"]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b4_recovery, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-PWR-009
     issues: [90, 44]
@@ -1551,10 +1559,13 @@ claims:
       of the steps are simulated and nothing is shut down. A refused, silent or absent owner is reported and
       never a clean shutdown. A coordinator that is killed between, during or after the steps goes on with the
       same shutdown: a step with a recorded result is not asked again, one without is, and the simulated owners,
-      which recognize shutdown and step, have one effect each.
+      which recognize shutdown and step, have one effect each. One critical battery has one shutdown also when the
+      supervisor's record of it never reached the disk, or only one of the three records survives; a battery that is
+      critical after a verified service has another.
     outstanding: >-
       The production owners of the steps (#96, INC-6, INC-7, INC-10) and their proof that a repeated request has
-      no second effect, the bounds of each step on the hosts, E6 (#105).
+      no second effect, the bounds of each step on the hosts, E6 (#105). When neither the history nor the supervisor's record of
+      the event is left after a restart of both, nothing names the battery: found critical again, its shutdown is requested once more.
     tests:
       - {tier: E2, module: e2.test_e2_battery_chain,
          cases: [test_the_battery_policy_shuts_down_in_order, "test_an_operator_shutdown_with_a_failure_is_never_clean[flush-refused]",
@@ -1571,6 +1582,13 @@ claims:
                  test_h2_a_coordinator_that_is_killed_at_every_critical_instant_does_nothing_twice]}
       - {tier: E1, module: billiebot_safety.test.test_inc5b3_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_safety.test.test_inc5b3_coordinator, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b4_review,
+         cases: [test_h3_the_last_record_of_a_monitor_that_dies_unheard_is_found,
+                 "test_h3_the_recorded_request_outweighs_an_older_time[goes on]",
+                 "test_h3_the_recorded_request_outweighs_an_older_time[restarted]",
+                 "test_h3_a_request_that_was_never_saved_keeps_its_identity[hangs]",
+                 "test_h3_a_request_that_was_never_saved_keeps_its_identity[lands]"]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b4_recovery, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-PWR-012
     issues: [44]
