@@ -38,6 +38,8 @@ uint8 POLICY_SHUTDOWN_REQUESTED=4
 uint8 policy_state                    # [enum] POLICY_*
 bool warning_latched
 bool critical_latched
+string critical_event                 # name of the critical battery, the same in the monitor's record; empty while critical_latched is false.
+                                      # One per interval between two verified services, through every restart and repeated finding
 
 float64 filtered_voltage              # [V] pack voltage; NaN unless validity is VALID
 float64 voltage_uncertainty           # [V] bound in force (AN-06); NaN when not established, never zero for unknown

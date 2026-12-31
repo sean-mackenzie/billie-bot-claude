@@ -22,7 +22,7 @@ ENVELOPES = {ENV_NORMAL: Envelope(ENV_NORMAL, 0.20, 0.8, 0.25, 0.5, 1.5), ENV_NE
 SQUARE = ((-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1))
 NAV, MAN = 1, 2
 GW, MM = "operator_gateway", "mission_manager"
-OWN = Identity("4.0.0", "d" * 64, "a" * 64, "b" * 64, "c" * 64, "MOCK")
+OWN = Identity("5.0.0", "d" * 64, "a" * 64, "b" * 64, "c" * 64, "MOCK")
 MOCK = msg.DataSource(value=3)
 #: producer -> period [s] at which the world publishes it
 PERIODS = dict(heartbeat=0.5, base=1 / 30, sensor=1.0, power=0.2, mission=0.5, nodes=1.0, peer=1.0, scan=0.1, dog=0.2, ekf=1 / 30,

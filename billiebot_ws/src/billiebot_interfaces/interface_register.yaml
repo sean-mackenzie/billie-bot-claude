@@ -13,7 +13,7 @@
 # digest and therefore needs a new version entry here (an interface version change, ICP §6.5).
 # Recompute with: python3 scripts/interface_digest.py
 
-interface_version: 4.0.0
+interface_version: 5.0.0
 version_history:
   2.0.0: 56466a243c08333239e5d380a858834d4caf26129308bc072d92d8f0a11e88c1
   # 3.0.0 (INC-4, OD-INC4-01): authorization interruption, stop and fault evidence, process instances, and the
@@ -23,6 +23,9 @@ version_history:
   # qualification stage, scope and unmet prerequisites, stop causes and navigation cancellation, foreign goals, orderly
   # shutdown. New fields change the wire type: incompatible.
   4.0.0: dbb23ce5c77a1ecf7b0c9917618da3ac35c51d891be30ab217f74b16200696bd
+  # 5.0.0 (INC-5B4, INC5-F04-F): PowerStatus.critical_event, the name of the critical battery. A new field changes the wire type:
+  # incompatible.
+  5.0.0: 6298ec2388d67cfc8f6c11c3badb2360a81a5c11879ddc4425c23c3056072954
 
 v2:
   # ---- Motion chain and safety (SW §13, §23) ----

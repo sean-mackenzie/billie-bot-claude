@@ -63,6 +63,14 @@ Incompatible with 3.0.0. A consumer of another version or digest is not connecte
 | `StopEvidence`, `MissionStatusV2` | cancellation requested, answered, refused or not confirmed; the identity of a goal that is not the mission's |
 | `ShutdownStatus`, `RequestShutdown.srv`, `ShutdownStep.srv` (new) | the ordered shutdown (SW §29): what was asked, what each owner confirmed, what failed. They have no IF-ROS number in the design's register |
 
+### 5.0.0 (INC-5, INC5-F04-F)
+
+Incompatible with 4.0.0 in the same way.
+
+| Definition | Why the existing fields were not enough |
+|---|---|
+| `PowerStatus.critical_event` | the name of the critical battery, as in the monitor's record. While a disk stands still the supervisor can neither read that record nor save its own; the status is then the only thing that tells which battery its shutdown is for. Without the name a supervisor that starts after that would ask for a second shutdown of the same one |
+
 A change to any V2 definition changes the digest, and the tests fail until the version changes:
 
 1. Edit the definition(s); raise `VERSION` in `InterfaceVersion.msg` and `interface_version` in
