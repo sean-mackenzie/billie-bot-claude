@@ -1481,15 +1481,17 @@ claims:
       A warning refuses a new mission and lets manual driving and a running authorization continue; a critical
       battery revokes, ends the mission as ABORTED_SAFETY and latches. Neither ends with a rebound, a restart
       of the monitor or of the supervisor, a gap, or a crash whose latch did not reach the disk (the history is
-      then not established, and a critical one counts as requested); only a new service boundary in the synthetic history ends
-      the battery's own, and the supervisor's needs the operator as well. A critical battery that only the
-      supervisor's record shows still ends in the shutdown, at the time of the uninterrupted case. Counts, accepted constants, policy
+      then not established, and a critical one counts as requested), nor with an older healthy history that the
+      next monitor finds; only a synthetic service that names the critical event as the one it came after does,
+      and the supervisor's latch needs the operator as well. A critical battery that only the supervisor's record
+      shows still ends in the shutdown, at the time of the uninterrupted case; with an unknown time, in the first evaluation. Counts, accepted constants, policy
       and the producers other than the Sensor Nano driver are synthetic.
     outstanding: >-
       The operator's display of the warning (INC-10) and the mission manager (INC-12). Nothing in production
-      establishes a service boundary: there the latches stay. A critical battery that reached neither record
-      before both processes crashed cannot be told from a crash of healthy ones: motion is inhibited, and a shutdown
-      is requested only if the battery measures critical again (open, owner decision).
+      establishes a verified service: there the latches stay (OD-INC4C-03). A critical battery that reached neither record
+      before both processes crashed cannot be told from a crash of healthy ones: motion is inhibited, the
+      history is reported as not known, and a shutdown is requested only once the battery measures critical again
+      (OD-INC5B3-01; the hosts go on draining a battery that rebounded).
     tests:
       - {tier: E2, module: e2.test_e2_battery_chain,
          cases: [test_warning_and_critical_outlast_rebound_restarts_and_gaps, test_critical_first_and_the_gap_after_it]}
@@ -1501,11 +1503,13 @@ claims:
          cases: [test_h0_a_warning_that_did_not_reach_the_disk_is_not_forgotten, test_critical_outlasts_the_crash_of_monitor_and_supervisor]}
       - {tier: E1, module: billiebot_safety.test.test_inc5b_battery, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E2, module: e2.test_e2_inc5b2_review,
-         cases: ["test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[monitor]",
-                 "test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[both]",
-                 test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time,
+         cases: [test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time,
                  test_h1_a_restarted_supervisor_repeats_its_request_and_nobody_is_asked_twice]}
       - {tier: E1, module: billiebot_safety.test.test_inc5b2_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b3_review,
+         cases: [test_h2_a_critical_battery_of_unknown_age_is_requested_in_the_first_evaluation,
+                 test_h2_an_older_healthy_file_neither_stops_nor_delays_the_shutdown]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b3_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-PWR-009
     issues: [90, 44]
@@ -1532,6 +1536,9 @@ claims:
       - {tier: E2, module: e2.test_e2_inc5b2_review,
          cases: [test_h1_a_device_that_fails_later_is_not_the_cause_of_the_earlier_end, test_h1_one_lost_record_on_a_fast_clock_ends_normal]}
       - {tier: E1, module: billiebot_safety.test.test_inc5b2_causes, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b3_review,
+         cases: [test_h2_a_role_that_fails_within_two_periods_of_the_end_is_not_its_cause]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b3_causes, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-PWR-011
     issues: [44]
@@ -1542,10 +1549,12 @@ claims:
       Policy and operator shutdown through the installed supervisor and coordinator: revocation first, bounded
       flush, truthful marker, notice that the battery bus remains energized, then Pi, then Jetson. The owners
       of the steps are simulated and nothing is shut down. A refused, silent or absent owner is reported and
-      never a clean shutdown.
+      never a clean shutdown. A coordinator that is killed between, during or after the steps goes on with the
+      same shutdown: a step with a recorded result is not asked again, one without is, and the simulated owners,
+      which recognize shutdown and step, have one effect each.
     outstanding: >-
-      The production owners of the steps (#96, INC-6, INC-7, INC-10), the bounds of each step on the hosts, E6
-      (#105).
+      The production owners of the steps (#96, INC-6, INC-7, INC-10) and their proof that a repeated request has
+      no second effect, the bounds of each step on the hosts, E6 (#105).
     tests:
       - {tier: E2, module: e2.test_e2_battery_chain,
          cases: [test_the_battery_policy_shuts_down_in_order, "test_an_operator_shutdown_with_a_failure_is_never_clean[flush-refused]",
@@ -1553,11 +1562,15 @@ claims:
                  "test_an_operator_shutdown_with_a_failure_is_never_clean[no-owner]"]}
       - {tier: E1, module: billiebot_safety.test.test_shutdown_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E2, module: e2.test_e2_inc5b2_review,
-         cases: ["test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[monitor]",
-                 "test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot[both]",
-                 test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time,
+         cases: [test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time,
                  test_h1_a_restarted_supervisor_repeats_its_request_and_nobody_is_asked_twice]}
       - {tier: E1, module: billiebot_safety.test.test_inc5b2_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b3_review,
+         cases: [test_h2_a_critical_battery_of_unknown_age_is_requested_in_the_first_evaluation,
+                 test_h2_an_older_healthy_file_neither_stops_nor_delays_the_shutdown,
+                 test_h2_a_coordinator_that_is_killed_at_every_critical_instant_does_nothing_twice]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b3_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b3_coordinator, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-PWR-012
     issues: [44]

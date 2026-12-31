@@ -153,7 +153,7 @@ def test_critical_outlasts_the_crash_of_monitor_and_supervisor(chain, evidence, 
     c.until(lambda s: s.system_mode == S.MODE_SHUTTING_DOWN, 25.0, "SHUTTING_DOWN", after=t)
     c.until(lambda m: m.validity == P.VALIDITY_VALID and m.filtered_voltage > 11.5, 25.0, "a recovered voltage", POWER, t + 1.0)
     s = c.status()
-    assert s.system_mode == S.MODE_SHUTTING_DOWN and s.shutdown_request == 1 and CRITICAL in c.latched()
+    assert s.system_mode == S.MODE_SHUTTING_DOWN and s.shutdown_request and CRITICAL in c.latched()
     c.up.speed.update(manual=(0.1, 0.0), navigation=(0.1, 0.0))
     assert not c.request(NAVIGATION).accepted and not c.request(MANUAL).accepted
     c.finish()

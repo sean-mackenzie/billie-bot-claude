@@ -23,7 +23,6 @@ from test_e2_inc5b_review import CRITICAL, POWER, bench, chain, ended, normal   
 from test_e2_qualification import motor, stamp
 
 P, S = PowerStatus, SafetyStatus
-HOLD = 60.0                                                  # [s] power.policy.shutdown_hold_time of the synthetic configuration
 INVALID, ROLE = "CND-PWR-INVALID", "FLT-ROLE-SENSOR"
 
 
@@ -167,50 +166,7 @@ def test_h1_a_device_that_fails_later_is_not_the_cause_of_the_earlier_end(chain,
 
 
 # --------------------------------------------------------------------------------- F04: the shutdown after a critical battery
-@pytest.mark.parametrize("killed", ["monitor", "both"])
-def test_h1_the_shutdown_comes_at_its_time_although_the_monitor_forgot(chain, owners, run_dir, evidence, killed):    # noqa: F811
-    """The disk of the monitor's record fails, a deep excursion makes the battery critical, and the monitor is killed, alone or with the supervisor. Its record is the older healthy one, and the
-    voltage recovers. The supervisor's record has the latch and its time: the shutdown is requested when the 60 s of the uninterrupted case are over, and every owner is asked once, in order."""
-    o = owners()
-    host = HostFaults(run_dir, "battery")
-    c = chain(battery_chain=True, coordinator=True, env={"battery_monitor": host.env}, sensor_faults=[battery.level(9.55, 1, 3.0)])
-    normal(c)
-    c.drive(NAVIGATION)
-    host.disk(0.0, "file")
-    at = c.signal_sensor()
-    s = ended(c, at)
-    began = revoked(s)
-    c.forbid(began + 0.30)
-    assert s.stop_evidence.cause_codes[0] == CRITICAL
-    c.until(lambda s: CRITICAL in {f.code for f in s.latched_faults} and s.latch_record_current, 3.0, "the latch on record", after=at)
-    time.sleep(0.5)
-    c.kill("battery_monitor")
-    assert not json.loads((c.state_dir / "power_history.json").read_text())["critical"], "the stimulus did not occur"
-    if killed == "both":
-        c.kill("supervisor")
-        c.up.mission, c.up.session = (c.up.mission[0], False), ""
-        c.up.emit("mission")
-    host.disk()
-    t = time.time()
-    c.start("battery_monitor")
-    if killed == "both":
-        c.start("supervisor")
-    _, m = c.until(lambda m: m.validity == P.VALIDITY_VALID and m.filtered_voltage > 11.5, 25.0, "a recovered voltage", POWER, t + 1.0)
-    assert not m.history_established and not m.critical_latched, "the monitor alone does not know"
-    s = c.status()
-    assert s.shutdown_request == 0 and CRITICAL in c.latched() and time.time() < began + HOLD - 5.0
-    requested, _ = c.until(lambda s: s.shutdown_request, HOLD + 10.0, "the request", after=t)
-    done = shutdown(c)
-    evidence.set(critical_to_request_s=round(requested - began, 3))
-    assert abs(requested - began - HOLD) < 1.0
-    assert [x["owner"] for x in o.calls] == ORDER and "The battery bus remains energized" in done.notice and done.clean_marker_written
-    s = c.status()
-    assert s.system_mode == S.MODE_SHUTTING_DOWN and s.shutdown_request == 1 and CRITICAL in c.latched()
-    for source in (NAVIGATION, MANUAL):
-        assert not c.request(source).accepted
-    c.finish()
-
-
+# The crash of the monitor, and of the supervisor, within the hold time: test_e2_inc5b3_review.py::test_h2_an_older_healthy_file_neither_stops_nor_delays_the_shutdown.
 def test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time(chain, owners, evidence):            # noqa: F811
     """Monitor and supervisor are killed in use, so that the history is not known. Then the running monitor measures a critical battery: since when it is critical nothing shows, and the request
     comes with the latch. H1 gave it another 60 s."""
@@ -227,7 +183,7 @@ def test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time(chain, o
     critical, _ = c.until(lambda m: m.critical_latched, 8.0, "critical", POWER, at)
     requested, s = c.until(lambda s: s.shutdown_request, 5.0, "the request", after=at)
     evidence.set(critical_to_request_s=round(requested - critical, 3))
-    assert requested - critical < 1.0 and s.shutdown_request == 1 and CRITICAL in c.latched()
+    assert requested - critical < 1.0 and s.shutdown_request and CRITICAL in c.latched()
     shutdown(c)
     assert [x["owner"] for x in o.calls] == ORDER
     c.finish()
@@ -244,18 +200,18 @@ def test_h1_a_restarted_supervisor_repeats_its_request_and_nobody_is_asked_twice
     s = ended(c, at)
     c.forbid(revoked(s) + 0.30)
     shutdown(c)
-    c.until(lambda s: s.shutdown_request == 1 and s.latch_record_current, 5.0, "the request on record", after=at)
-    old = c.status().instance_id
+    _, s = c.until(lambda s: s.shutdown_request and s.latch_record_current, 5.0, "the request on record", after=at)
+    old, number = c.status().instance_id, s.shutdown_request
     c.kill("supervisor")
     c.up.mission, c.up.session = (c.up.mission[0], False), ""
     c.up.emit("mission")
     t = time.time()
     c.start("supervisor")
     _, first = c.until(lambda s: s.instance_id != old, 30.0, "the restarted supervisor", after=t)
-    assert (first.system_mode, first.shutdown_request) == (S.MODE_SHUTTING_DOWN, 1), "from its first status on"
+    assert (first.system_mode, first.shutdown_request) == (S.MODE_SHUTTING_DOWN, number), "from its first status on"
     time.sleep(6.0)
     s = c.status()
     evidence.set(calls=json.dumps([x["owner"] for x in o.calls]), request=s.shutdown_request)
     assert [x["owner"] for x in o.calls] == ORDER, "nobody is asked twice"
-    assert s.system_mode == S.MODE_SHUTTING_DOWN and s.shutdown_request == 1 and "battery" in s.shutdown_reason
+    assert s.system_mode == S.MODE_SHUTTING_DOWN and s.shutdown_request == number and "battery" in s.shutdown_reason
     c.finish()

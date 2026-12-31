@@ -309,7 +309,7 @@ def test_warning_and_critical_outlast_rebound_restarts_and_gaps(chain, evidence)
     assert m.critical_latched and m.warning_latched and m.history_established and m.policy_state in (P.POLICY_CRITICAL, P.POLICY_SHUTDOWN_REQUESTED)
     # The verified boundary, which no operational code can make.
     c.running["battery_monitor"].stop()
-    battery.write_history(c.state_dir, boundary="e2-battery-service-2")
+    battery.write_history(c.state_dir, boundary="e2-battery-service-2", resolves=battery.critical_event(c.state_dir))
     c.start("battery_monitor")
     valid(c, after=time.time() + 1.0)
     assert "FLT-PWR-CRITICAL" in c.latched(), "the supervisor's latch is its own"
@@ -370,12 +370,12 @@ def shutdown(c, after=0.0, timeout_s=60.0):
 
 
 @pytest.fixture
-def owners(domain):
+def owners(domain, run_dir):
     """The substitutes for the owners, by default all of them, each completing its step."""
     made = []
 
     def make(names=ORDER, **answers):
-        made.append(Owners(domain, {n: DONE for n in names} | answers))
+        made.append(Owners(domain, {n: DONE for n in names} | answers, run_dir / "owner-ledger.jsonl"))
         return made[-1]
     yield make
     for o in made:
@@ -395,8 +395,8 @@ def test_the_battery_policy_shuts_down_in_order(chain, owners, evidence):
     assert "FLT-PWR-CRITICAL" in s.stop_evidence.cause_codes
     done = shutdown(c)
     s = c.status()
-    assert s.system_mode == S.MODE_SHUTTING_DOWN and s.shutdown_request == 1 and "battery" in s.shutdown_reason
-    assert [x["owner"] for x in o.calls] == ORDER and [x["step"] for x in o.calls] == [1, 2, 3, 4, 5]
+    assert s.system_mode == S.MODE_SHUTTING_DOWN and s.shutdown_request and "battery" in s.shutdown_reason
+    assert [x["owner"] for x in o.calls] == [x["owner"] for x in o.effects] == ORDER and [x["step"] for x in o.calls] == [1, 2, 3, 4, 5]
     assert all(x["t"] > t for x in o.calls) and len({(x["supervisor"], x["request"]) for x in o.calls}) == 1
     assert "The battery bus remains energized" in o.calls[2]["text"] and "The battery bus remains energized" in done.notice
     assert done.records_flushed and done.clean_marker_written and done.operator_notified and list(done.failures) == []
@@ -421,9 +421,12 @@ def test_an_operator_shutdown_with_a_failure_is_never_clean(chain, owners, case)
     t = time.time()
     wrong = c.up.call("shutdown", caller="operator_gateway", session_id="another", operator_action_evidence="e2", reason="end of work")
     assert not wrong.accepted and c.status().shutdown_request == 0
+    numbers = set()
     for _ in range(2):
         r = c.up.call("shutdown", caller="operator_gateway", session_id=c.up.session, operator_action_evidence="e2", reason="end of work")
-        assert r.accepted and r.shutdown_request == 1
+        assert r.accepted and r.shutdown_request
+        numbers.add(r.shutdown_request)
+    assert len(numbers) == 1, "the second request is the first one"
     c.forbid(time.time() + 0.30)
     done = shutdown(c)
     asked = [x["owner"] for x in o.calls]

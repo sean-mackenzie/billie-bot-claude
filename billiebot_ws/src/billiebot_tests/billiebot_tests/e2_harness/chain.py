@@ -383,7 +383,7 @@ class Chain:
                 own = {"host_id": HOST, "host_role": HOST}
                 if name == "supervisor":
                     own.update(peer_host_id=PEER, state_dir=self.state_dir)
-                if name == "battery_monitor":
+                if name in ("battery_monitor", "shutdown_coordinator"):
                     own.update(state_dir=self.state_dir)
             a = {"output_dir": out, "data_source": "MOCK", **(inputs or (self.peer_inputs if name == "peer" else self.inputs)), **own, **args}
             argv = ["ros2", "launch", package, f"{launch}.launch.py"] + [f"{k}:={v}" for k, v in a.items() if str(v)]
@@ -597,7 +597,11 @@ class Chain:
                   for t, m in seen["/safety/status"]]
         (self.run_dir / "chain.json").write_text(json.dumps({
             "clock_offset_s": self.clock, "windows": [{**w, "end": min(w["end"], 1e12)} for w in self.windows], "trials": self.trials, "caps": [{**c, "end": min(c["end"], 1e12)} for c in self.caps], "wire": trace, "status": status,
-            "leases": leases, "commands": commands, "base": base, "upstream": self.up.sent, "upstream_times": self.up.times,
+            "leases": leases, "commands": commands, "base": base, "requests": [[stamp_s(m.header), m.instance_id, m.shutdown_request, m.shutdown_reason, m.system_mode] for _, m in seen["/safety/status"]],
+            "shutdown": [[stamp_s(m.header), m.instance_id, m.shutdown_request, m.phase, m.records_flushed, m.clean_marker_written, m.operator_notified, list(m.failures)]
+                         for _, m in seen["/safety/shutdown_status"]],
+            "power": [[stamp_s(N(stamp=m.status_stamp)), m.instance_id, m.policy_state, m.critical_latched, m.history_established, m.validity] for _, m in seen["/power/status"]],
+            "upstream": self.up.sent, "upstream_times": self.up.times,
             **{key: [ln for p in self.procs.processes if p.name.startswith(name) for ln in p.output().splitlines() if f'"{kind}"' in ln]
                for key, name, kind in (("decisions", "supervisor", "decision"), ("driver_decisions", "motor_nano_driver", "decision"),
                                        ("driver_diagnostics", "motor_nano_driver", "diagnostic"))}}))
@@ -635,7 +639,8 @@ class Chain:
         """Whatever the outcome: the record goes to the evidence of the run."""
         self.up.close()
         if self.state_dir.is_dir():
-            shutil.copytree(self.state_dir, self.run_dir / "state", dirs_exist_ok=True)
+            shutil.copytree(self.state_dir, self.run_dir / "state", dirs_exist_ok=True,
+                            ignore=lambda d, names: [n for n in names if (Path(d) / n).is_fifo()])      # a test's own; to open one waits for ever
             shutil.rmtree(self.state_dir)
 
     def decisions(self, name: str) -> list[tuple[float, dict[str, Any]]]:
