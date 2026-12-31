@@ -21,6 +21,9 @@ new hold time, and the date plays no part. After another start of the host, or i
 `resolves` names the critical event of the supervisor's record after which the service at the boundary was made. The monitor carries it on from file to file and never makes
 one (`power_record`, which also has the format).
 
+`interval` names the time since the last verified service, and with it the one critical battery that can be in it (`power_record`, INC5-F04-F). It is carried on like
+`resolves`, also by a file that is found open and has lost its boundary. Where no trustworthy file is found the interval gets a new name: nobody can say that it is the former one.
+
 What this cannot show: an older closed file put back in place of the current one; and a latch of a monitor that could never mark the file
 because the storage failed from its start on (that monitor never reported an established history). The supervisor's own record of
 FLT-PWR-CRITICAL is independent of it; both put back together are not recognized.
@@ -34,6 +37,7 @@ import json
 import os
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Callable
 
@@ -59,19 +63,23 @@ class HistoryStore:
         try:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
-            return History(problem=f"no power history at {self.path}: earlier warnings are not known")
+            return self._unknown(f"no power history at {self.path}: earlier warnings are not known")
         except (OSError, UnicodeDecodeError) as exc:
-            return History(problem=f"power history unreadable: {type(exc).__name__}: {exc}")
+            return self._unknown(f"power history unreadable: {type(exc).__name__}: {exc}")
         try:
             body = parse(text)
         except (ValueError, KeyError, TypeError) as exc:
             keep = self.path.with_name(f"{FILE}.unreadable-{hashlib.sha256(text.encode()).hexdigest()[:12]}")
             with contextlib.suppress(OSError):
                 os.replace(self.path, keep)
-            return History(problem=f"power history not trusted ({exc}); kept as {keep.name}")
+            return self._unknown(f"power history not trusted ({exc}); kept as {keep.name}")
         critical, unfinished = body["critical"], body["open"]
         return History(body["boundary"], body["warning"], critical, NOT_CLOSED if unfinished and not critical else "",
-                       critical and (body["shutdown"] or unfinished), self._local(body["critical_since"], body["host_start"]) if critical else None, body["resolves"])
+                       critical and (body["shutdown"] or unfinished), self._local(body["critical_since"], body["host_start"]) if critical else None, body["resolves"], body["interval"])
+
+    @staticmethod
+    def _unknown(problem: str) -> History:
+        return History(problem=problem, interval=f"no earlier record, {uuid.uuid4().hex}")
 
     def _local(self, since: float | None, host_start: str) -> float | None:
         return host_clock.from_record(since, host_start, self.clock(), self.since_start(), self.host_start())
@@ -79,7 +87,8 @@ class HistoryStore:
     def body(self, h: History, in_use: bool = False) -> dict:
         """What the file says of a history. One that is not known is written without a boundary: it stays unknown."""
         return {"format": FORMAT, "boundary": h.boundary if h.established else "", "warning": h.warning, "critical": h.critical, "shutdown": h.shutdown,
-                "open": in_use, "critical_since": host_clock.to_record(h.critical_since, self.clock(), self.since_start()), "host_start": self.host_start(), "resolves": h.resolves}
+                "open": in_use, "critical_since": host_clock.to_record(h.critical_since, self.clock(), self.since_start()), "host_start": self.host_start(), "resolves": h.resolves,
+                "interval": h.named_interval}
 
     def save(self, h: History, in_use: bool = False) -> str:
         """'' or why it is not on record."""

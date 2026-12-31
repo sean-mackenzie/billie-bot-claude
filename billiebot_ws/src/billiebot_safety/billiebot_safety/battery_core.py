@@ -61,6 +61,8 @@ from dataclasses import dataclass, field
 from statistics import median
 from typing import Any, Mapping
 
+from .power_record import critical_event, interval_name
+
 UNKNOWN, VALID, STALE, INVALID, UNAVAILABLE = range(5)                                   # PowerStatus VALIDITY_*
 VALIDITY_NAMES = ("UNKNOWN", "VALID", "STALE", "INVALID", "UNAVAILABLE")
 NOMINAL, ACCEPTED, OVERRIDE = range(3)                                                   # PowerStatus CALIBRATION_BASIS_*
@@ -135,6 +137,16 @@ class History:
     shutdown: bool = False                           # requested
     critical_since: float | None = field(default=None, compare=False)        # on this host's monotonic clock; None: not known
     resolves: str = ""                               # the critical event of the supervisor's record that the service at the boundary came after (power_record)
+    interval: str = field(default="", compare=False)                         # name of the time since that service, also when the boundary is no longer known; '': by the boundary
+
+    @property
+    def named_interval(self) -> str:
+        return self.interval or interval_name(self.boundary, self.resolves)
+
+    @property
+    def event(self) -> str:
+        """The name of the critical battery, the same in the file and in every status; '' while there is none."""
+        return critical_event(self.named_interval) if self.critical else ""
 
     def key(self) -> tuple:
         """What must be on record."""

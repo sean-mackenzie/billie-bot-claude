@@ -10,6 +10,15 @@ the latch, which nobody can write before the event. A readable file, a new name 
 
     format 3 = format 2 + `resolves`. A file of format 2 names no event.
 
+A critical battery has one name in every record and message, whoever finds it and however often (INC5-F04-F). It comes from the service interval: the time from one verified
+service to the next, which can have one critical battery only, as nothing but a service ends it. The file names the interval from its start on, before anything is critical, and
+the name stays when the boundary is no longer known. The monitor states the name of the event in its status as well, for a reader that cannot read the file just then. So a
+supervisor that lost its own record, or a monitor that finds the battery critical once more, speaks of the same event; the one after a service has another name.
+
+    format 4 = format 3 + `interval`. In an older file it follows from boundary and `resolves`, for every reader alike.
+
+`shutdown` is the monitor's own request, explicit and on record. It is no statement about the time, which `critical_since` gives when it is known (INC5-F04-E).
+
 Only the isolated test representation of a verified service writes that name. No operational function does, as with the boundary itself (OD-INC4C-03).
 """
 
@@ -25,11 +34,13 @@ from typing import Any, Callable
 
 from . import host_clock
 
-FORMATS = {"billiebot.power_history/3": ("resolves",), "billiebot.power_history/2": ()}      # what each adds to the common keys; the first one is written
+FORMATS = {"billiebot.power_history/4": ("resolves", "interval"), "billiebot.power_history/3": ("resolves",), "billiebot.power_history/2": ()}
+#                                                      what each adds to the common keys; the first one is written
 FORMAT, FILE = next(iter(FORMATS)), "power_history.json"
 FLAGS = ("warning", "critical", "shutdown", "open")
 TEXTS = ("boundary", "host_start")
 KEYS = ("format", *TEXTS, *FLAGS, "critical_since")
+EVERY = 0.25                                             # [s] from the end of one look at the file to the next
 
 
 def digest(body: dict[str, Any]) -> str:
@@ -47,11 +58,22 @@ def parse(text: str) -> dict[str, Any]:
     if doc["sha256"] != digest(body) or not all(isinstance(body[k], str) for k in (*TEXTS, *added)) or not all(isinstance(body[k], bool) for k in FLAGS) \
             or not (since is None or type(since) in (int, float) and math.isfinite(since)):
         raise ValueError("digest or content mismatch")
-    return {"resolves": "", **body}
+    resolves = body.get("resolves", "")
+    return {"resolves": resolves, "interval": interval_name(body["boundary"], resolves), **body}
+
+
+def interval_name(boundary: str, resolves: str) -> str:
+    """Of an interval that no file has named yet: by the service it began with and the event that this service came after."""
+    return f"{boundary}|{resolves}"
+
+
+def critical_event(interval: str) -> str:
+    """The name of the critical battery of an interval."""
+    return f"FLT-PWR-CRITICAL in {interval}"
 
 
 def event(code: str, time_ns: int) -> str:
-    """The identity of what a latch stands for."""
+    """The identity of what a latch stands for: the name that a verified service gives it, and that of an event nobody else has named."""
     return f"{code}@{time_ns}"
 
 
@@ -69,6 +91,8 @@ class Reading:
     resolves: str = ""
     critical: bool = False
     critical_since: float | None = None                  # on the clock of this process; None: not known
+    shutdown: bool = False                               # the monitor has requested the shutdown for it
+    event: str = ""                                      # name of the critical battery; '' while there is none
 
 
 def read(path: Path, clock: Callable[[], float], since_start: Callable[[], float], host_start: Callable[[], str]) -> Reading:
@@ -78,34 +102,39 @@ def read(path: Path, clock: Callable[[], float], since_start: Callable[[], float
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return Reading(problem=f"{type(exc).__name__}: {exc}")
     since = host_clock.from_record(body["critical_since"], body["host_start"], clock(), since_start(), host_start())
-    return Reading(True, "", body["boundary"], body["resolves"], body["critical"], since if body["critical"] and not body["shutdown"] else None)
+    critical = body["critical"]
+    return Reading(True, "", body["boundary"], body["resolves"], critical, since if critical else None, critical and body["shutdown"], critical_event(body["interval"]) if critical else "")
 
 
 class Reader:
-    """Reads in a thread of its own: a disk that hangs costs a decision the time it allows, and no more."""
+    """Looks at the file in a thread of its own, every EVERY seconds and at once for a decision that asks (INC5-F04-D). A record can appear at any time, also after the
+    monitor has ended and long after a healthy one was read, so there is no last look. A disk that hangs costs a decision the time it allows, and no more."""
 
-    def __init__(self, read_now: Callable[[], Reading]):
-        self._read, self._cv = read_now, threading.Condition()
+    def __init__(self, read_now: Callable[[], Reading], every: float = EVERY):
+        self._read, self._every, self._cv = read_now, every, threading.Condition()
         self._asked = self._done = 0
         self._latest: Reading | None = None
         threading.Thread(target=self._run, name="power-record", daemon=True).start()
 
     def __call__(self, wait: float) -> Reading | None:
-        """The newest reading, None before the first. wait > 0: one that begins now, if it ends within that time."""
+        """The newest reading, None before the first; it returns at once. wait > 0: one that begins now, if it ends within that time."""
         with self._cv:
-            self._asked += 1
-            mine = self._asked
-            self._cv.notify_all()
             if wait > 0:
+                self._asked += 1
+                mine = self._asked
+                self._cv.notify_all()
                 self._cv.wait_for(lambda: self._done >= mine, wait)
             return self._latest
 
     def _run(self) -> None:
         while True:
             with self._cv:
-                self._cv.wait_for(lambda: self._asked > self._done)
+                self._cv.wait_for(lambda: self._asked > self._done, self._every)
                 mine = self._asked
-            got = self._read()
+            try:
+                got = self._read()
+            except Exception as exc:  # noqa: BLE001 - whatever is wrong with this file, the next look must take place
+                got = Reading(problem=f"{type(exc).__name__}: {exc}")
             with self._cv:
                 self._latest, self._done = got, mine
                 self._cv.notify_all()

@@ -34,7 +34,7 @@ from .compatibility import Compatibility
 from .evidence import FUTURE, Watch, Wheels
 from .hold import ProximityHold, distance_to_polygon
 from .latches import Latch, LatchStore, State, StoreError
-from .power_record import FILE, Reading, event, read, request_number
+from .power_record import FILE, Reading, read, request_number
 from .settings import SafetyConfiguration
 
 STARTING, MONITORING, MANUAL, MISSION, FAULT_LATCHED, SHUTTING_DOWN = range(6)                  # SafetyStatus MODE_*
@@ -73,7 +73,8 @@ FOREIGN_NONE, FOREIGN_ACTIVE = 1, 2                                             
 OF_THE_DRIVER = {FLT_ROLE_MOTOR, FLT_COMM, FLT_RESTART, FLT_NO_MOTION, FLT_TRACK, FLT_UNCOMMANDED, FLT_PUBLISHER}
 STORE_READY = 1
 STORE_AGE = HOST_AGE = 5.0                                   # [s] IF-ROS-40, -41 (SW §11.5); reporting only, no authority depends on them
-LOOK, LOOK_PERIOD = 0.1, 1.0                                 # [s] what a decision allows a reading of the monitor's file; from one reading to the next while it matters
+SAME = 0.01                                                  # [s] two dates of one critical battery that are less apart are the same one, converted between two clocks
+LOOK = 0.1                                                   # [s] what a decision allows for a reading of the monitor's file; without one it takes the newest there is
 THERMAL, ACOUSTIC, PI_LINK = "thermal_camera", "acoustic_monitor", "CND-PI-LINK"
 
 
@@ -121,7 +122,8 @@ def stamp_ns(header: Any) -> int:
 class Supervisor:
     def __init__(self, cfg: SafetyConfiguration, compatibility: Compatibility, store: LatchStore, t: float, wall: Callable[[], float],
                  new_session: Callable[[], str], power_record: Callable[[float], Reading | None] | None = None):
-        """power_record: the file of the battery monitor, read within the given time [s]; default: read here and now, from the directory of `store`."""
+        """power_record: the newest reading of the battery monitor's file, or one that begins now and ends within the given time [s]; default: read here and
+        now, from the directory of `store`."""
         self.cfg, self.compat, self.store, self.wall, self._new_session = cfg, compatibility, store, wall, new_session
         self.state, problem = store.load()
         self.epoch = max(self.state.epoch + 1, int(wall() * 1e9))
@@ -162,9 +164,8 @@ class Supervisor:
         authority = self.state.authority
         self.state.epoch, self.state.authority = self.epoch, False
         self.power_record = power_record or (lambda wait: read(store.directory / FILE, store.clock, store.since_start, store.host_start))
-        self._looked = self._history_read = False            # at that file; and it was there and trustworthy
-        self._look_again = -math.inf
-        self._resolved = ""                                  # the critical event that a verified service came after
+        self._looked = False                                 # at that file
+        self._explicit = ""                                  # the event for which the monitor has requested the shutdown, on its record
         self._critical_from = ""                             # the process of the monitor that reported the event on record
         self._undated = self._event() if self.state.critical_since is None else ""      # an event nobody can date
         if self.state.latches:
@@ -176,7 +177,8 @@ class Supervisor:
             self.latch(t, FLT_CFG, f"earlier latches are not known: {problem}")
         if authority:
             self.latch(t, FLT_SUP_RESTART, "the previous supervisor process ended while it was authorizing motion")
-        self.save()
+        # Nothing is written here: what this start has to say, a shutdown above all, is published before a disk that hangs can stop it (INC5-F04-F). The first cycle saves, and
+        # nothing is granted before that (`request_motion`); until then a successor finds the former record and draws the same conclusions from it.
 
     # ----------------------------------------------------------------------------- authority
     @property
@@ -404,22 +406,26 @@ class Supervisor:
 
     # ---------------------------------------------------------------- the critical battery and the shutdown (INC5-F04; OD-INC5B2-03, OD-INC5B3-01, -02)
     # A critical battery ends in a shutdown, whichever process survives. The monitor asks for it while it knows; this is for the time when it does not. It waits for nobody:
+    #   * the monitor has requested the shutdown, in a status or on its record: the request comes in the first evaluation with that evidence, whatever time this record gives;
     #   * the time in the critical state is known, also from before a restart on the same start of the host: the request comes when the hold time is over, whatever a monitor
-    #     says meanwhile;
+    #     says meanwhile. Of two times for the same battery the earlier one counts;
     #   * it is not known, or no policy gives a hold time, and no running monitor counts it: the hold time counts as over, in the first evaluation.
-    # The duty ends with a verified service after the event and with nothing else (`power_record`). A latch that rests on a node's word alone is no such event: there is
-    # no battery behind it.
+    # The monitor's file is evidence of its own, in every evaluation: its last record may never have become a status, and may appear long after a healthy one was read. The
+    # evaluation takes the newest reading there is and does not wait for the disk (`power_record.Reader`).
+    # A request is never withdrawn. Only when its battery has been serviced and another one is critical does the request for that one take its place (`State.outlived`).
+    # The duty ends with a verified service after the event and with nothing else (`power_record`). A healthy file, a file that is gone and a lesser state in it take nothing away.
+    # A latch that rests on a node's word alone is no such event: there is no battery behind it.
     def _event(self) -> str:
         """The critical battery on record; '': none."""
-        x = self.state.latches.get(FLT_POWER)
-        return "" if x is None or self.state.critical_by_name else event(FLT_POWER, x.time_ns)
+        return self.state.battery_latch()
 
     def _serviced(self) -> bool:
-        return bool(self._resolved) and self._resolved == self._event()
+        return self.state.serviced()
 
     def _critical(self, m: Any, t: float, held: float) -> None:
         """A status says that the battery is critical: the event on record, or another one after a service. Only the process that reported the former one may still speak of that."""
-        if not self._looked or (self._event() and m.instance_id != self._critical_from):
+        same = bool(m.critical_event) and m.critical_event == self.state.critical_event and not self._serviced()
+        if not self._looked or (self._event() and m.instance_id != self._critical_from and not same):
             self._reconcile(t, LOOK)
         detail = (f"policy state {m.policy_state}, filtered voltage {m.filtered_voltage:.2f} V, uncertainty {m.voltage_uncertainty:.2f} V, validity {m.validity}, "
                   f"measurement {m.measurement_instance}/{m.measurement_generation}/{m.measurement_sequence}")
@@ -430,40 +436,49 @@ class Supervisor:
             before = self.power.value
             seen = before is not None and self.power.fresh(t) and before.instance_id == m.instance_id and not self._power_critical(before)
             age = m.measurement_age if 0.0 <= m.measurement_age <= self.cfg.timing["power_measurement_age"] else 0.0     # the monitor counts from the measurement
-            self._new_event(t, t - held - age if seen else None, detail, t - held)
+            self._new_event(t, t - held - age if seen else None, detail, m.critical_event, t - held)
         self._critical_from = m.instance_id
 
-    def _new_event(self, t: float, since: float | None, detail: str, when: float | None = None) -> None:
-        old = self.state.latches.pop(FLT_POWER, None)
-        self.state.critical_since, self.state.critical_by_name, self.unsaved = since, False, True
+    def _new_event(self, t: float, since: float | None, detail: str, named: str, when: float | None = None) -> None:
+        old, s = self.state.latches.pop(FLT_POWER, None), self.state
+        s.critical_since, s.critical_by_name, s.critical_event, self.unsaved = since, False, s.new_name(named), True
         self.latch(t, FLT_POWER, detail, when)
-        new = self.state.latches[FLT_POWER]
+        new = s.latches[FLT_POWER]
         if old is not None and new.time_ns <= old.time_ns:   # the clock was set back: still another event
-            self.state.latches[FLT_POWER] = replace(new, time_ns=old.time_ns + 1)
+            s.latches[FLT_POWER] = replace(new, time_ns=old.time_ns + 1)
 
     def _reconcile(self, t: float, wait: float) -> None:
-        """What the file of the monitor adds to this record: a service after the event, or a critical battery that this supervisor never heard of."""
-        r = self.power_record(wait)
-        self._looked, self._look_again = True, t + LOOK_PERIOD
+        """What the file of the monitor adds to this record: a service after the event, a critical battery that this supervisor never heard of, an earlier time, or the monitor's
+        request for the shutdown. Nothing in it makes less of what is here."""
+        r, s = self.power_record(wait), self.state
+        self._looked = True
         if r is None or not r.known:
             return
-        first, self._history_read, now = not self._history_read, True, self._event()
+        now = self._event()
         if now and r.resolves == now and not self._serviced():
-            self._resolved = now
+            s.critical_over, self.unsaved = s.incident(), True
             self.log.append((t, f"boundary {r.boundary!r} is a verified service after {now}: no shutdown for it; the latch waits for the operator"))
-        if r.critical and (self._serviced() or (first and not now)):
-            self._new_event(t, r.critical_since, "critical in the record of the battery monitor, which this supervisor had not heard of")
+        if not r.critical or s.superseded(r):                # an older file of an event that is over begins nothing
+            return
+        if not now or self._serviced():
+            self._new_event(t, r.critical_since, "critical in the record of the battery monitor", r.event)
             if r.critical_since is None:
                 self._undated = self._event()
+        elif r.critical_since is not None and s.critical_since is not None and s.critical_since - r.critical_since > SAME:
+            # The earlier of two times. A time that is not known here stays unknown: what the monitor has on record may be the second beginning.
+            s.critical_since, self.unsaved = r.critical_since, True
+        if r.shutdown:                                       # under another name as well: without a service there is one critical battery
+            self._explicit = self._event()
 
     def _critical_duty(self, t: float) -> None:
         first = not self._looked
-        if first or (t >= self._look_again and (self._event() or not self._history_read)):
-            self._reconcile(t, LOOK if first else 0.0)
+        self._reconcile(t, LOOK if first else 0.0)
         now, since, hold = self._event(), self.state.critical_since, self.cfg.power_hold
-        if not now or self.shutdown_id or self._serviced():
+        if not now or self._serviced() or (self.shutdown_id and not self.state.outlived(self._host_start())):
             return
-        if since is not None and hold is not None:
+        if self._explicit == now:
+            due, why = True, "battery policy: shutdown requested, on the record of the battery monitor, and no verified service since"
+        elif since is not None and hold is not None:
             due, why = t - since >= hold - 1e-6, f"battery critical for {hold:g} s, and no verified service since"
         else:
             m = self.power.current(t)
@@ -1100,11 +1115,12 @@ class Supervisor:
     def _request_shutdown(self, t: float, reason: str) -> None:
         """Inhibits first, for good; the coordinator does the rest when it sees the number (IF-ROS-17). The request is on record after it has been
         published, and a later supervisor on the same start of the host repeats it with its number, so that nobody takes it for a second one. The number is the identity
-        of the shutdown (`request_number`): a supervisor that lost the request, but not the critical battery, finds the same one again."""
-        if self.shutdown_id:
+        of the shutdown (`request_number`). For a battery it follows from the name of the event, which is the same in every record and status (INC5-F04-F): a supervisor that lost the
+        request, or its whole record of the event, finds the same one again."""
+        start = self._host_start()
+        if self.shutdown_id and not self.state.outlived(start):
             return
-        start = self.store.host_start() or f"unknown, epoch {self.epoch}"                     # without it no later process can tell: another number is the safe side
-        of = self._event() if self._event() and not self._serviced() else f"request {int(self.wall() * 1e9)}, epoch {self.epoch}"
+        of = self.state.incident() if self._event() and not self._serviced() else f"request {int(self.wall() * 1e9)}, epoch {self.epoch}"
         self.state.shutdown_number = request_number(of, start)
         self.state.shutdown_reason, self.unsaved = reason, True
         if self.authorized:
@@ -1112,6 +1128,9 @@ class Supervisor:
             self.stop.outcome = faults.OUTCOME_CANCELED if self.stop.mission else faults.OUTCOME_NONE
         self.mode, self.shutdown_id, self.shutdown_reason = SHUTTING_DOWN, self.state.shutdown_number, reason
         self.log.append((t, f"shutdown requested: {reason}"))
+
+    def _host_start(self) -> str:
+        return self.store.host_start() or f"unknown, epoch {self.epoch}"                      # without it no later process can tell: another number is the safe side
 
     def shutdown(self, t: float) -> None:
         """This process ends."""

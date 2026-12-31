@@ -293,7 +293,7 @@ def test_the_start_of_the_monitor_does_not_matter_after_a_service(host):
     host.disk = "hanging"
     r.monitor()
     assert any("not marked as in use yet" in x for x in host.m.last.reasons)
-    assert r.run(1.0, GOOD).requested == 0
+    assert r.run(1.0, GOOD, save=False).requested == 0       # the supervisor's own write would hang here as well: it has a service to note (INC-5B4)
     host.disk = "good"
 
 

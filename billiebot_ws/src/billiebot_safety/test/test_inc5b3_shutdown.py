@@ -414,7 +414,7 @@ def test_a_file_of_format_2_is_read_and_written_on(host):                       
     """What 7bafce4 left: closed, healthy, without the name of an event. Then the same with a critical battery."""
     f = host.dir / ph.FILE
     for critical in (False, True):
-        body = {k: v for k, v in json.loads(f.read_text()).items() if k not in ("resolves", "sha256")}
+        body = {k: v for k, v in json.loads(f.read_text()).items() if k not in ("resolves", "interval", "sha256")}
         body.update(format="billiebot.power_history/2", critical=critical, open=False)
         f.write_text(json.dumps({**body, "sha256": pr.digest(body)}))
         assert pr.read(f, lambda: host.t, lambda: host.t + 7.0, lambda: host.boot).known

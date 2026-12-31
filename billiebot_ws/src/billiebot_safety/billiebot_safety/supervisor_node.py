@@ -73,9 +73,10 @@ class SafetySupervisor(Node):
         except (ConfigurationInvalid, StoreError, OSError) as exc:
             self.invalid = str(exc)
             self.get_logger().error(f"FLT-CFG: motion stays inhibited until a restart: {exc}")
+            self.record = self._power_record(p["state_dir"]) if p["state_dir"] else None
             self.inhibited = Inhibited(p["state_dir"], core.FLT_CFG, core.TEXT[core.FLT_CFG], self.invalid, time.time_ns())
-            if p["state_dir"]:
-                self.inhibited.critical_duty(self._power_record(p["state_dir"])(core.LOOK))
+            if self.record is not None:
+                self.inhibited.critical_duty(self.record(core.LOOK))
         self._offer_services()
         if self.core is None:
             self.create_timer(STANDBY_PERIOD, self._invalid_cycle)
@@ -281,6 +282,8 @@ class SafetySupervisor(Node):
         m = msg.SafetyStatus(system_mode=msg.SafetyStatus.MODE_FAULT_LATCHED, epoch=self._epoch, instance_id=self.node_status.instance_id)
         m.header.stamp = self.get_clock().now().to_msg()
         r = self.inhibited
+        if self.record is not None:
+            r.critical_duty(self.record(0.0))
         m.latched_faults = [msg.LatchedFault(code=x.code, fault_class=msg.LatchedFault.CLASS_A_LATCHING, time=Time(nanoseconds=x.time_ns).to_msg(),
                                              clearable=False, reason=x.reason, detail=x.detail) for _, x in sorted(r.state.latches.items())]
         m.latch_record_current, m.storage_problem = not r.unsaved, r.problem

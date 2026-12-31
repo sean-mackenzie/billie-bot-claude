@@ -126,7 +126,7 @@ class BatteryMonitor(Node):
         m.calibration_basis = core.NOMINAL if self._expired else c.basis
         m.calibrated = c.calibrated and not self._expired
         m.policy_established, m.history_established = s.policy_established, h.established and not self.storage
-        m.warning_latched, m.critical_latched = s.warning, s.critical
+        m.warning_latched, m.critical_latched, m.critical_event = s.warning, s.critical, h.event
         m.filtered_voltage, m.measurement_age, m.validity_losses = s.filtered, s.age, s.losses
         if s.validity == core.VALID:
             m.voltage_uncertainty = c.uncertainty

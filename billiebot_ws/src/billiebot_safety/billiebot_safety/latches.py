@@ -17,6 +17,9 @@ may then bring the older witness and with it the latch back, never the reverse.
 Beside the latches the record keeps what the shutdown after a critical battery needs (INC5-F04): since when the battery is critical, as a point on the clock
 that runs since the start of the host, and the request for a shutdown, with its number. Both mean something only for the same start of the host. The number
 is the identity of that shutdown (`power_record.request_number`); up to INC-5B2 it was a count, and one that is in force is kept as it is.
+Format 5 adds two names to format 4 (INC5-F04-F): `critical_event`, that of the critical battery as the monitor gives it, from which the number of the request follows; and
+`critical_over`, that of the last one with a verified service on record, so that an older file that turns up again does not begin it anew. A record of format 4 is read as it is:
+its critical battery keeps the name it had there, that of the latch, and with it the number.
 
 Trust boundary: the state directory, on the local disk of one host, written by this process only. NOT detected: record and witness put
 back together (a restored disk image or directory); latches set since that copy are then lost without a sign, and cleared ones are back. The critical battery alone has another record (power_history). A witness that is lost
@@ -38,7 +41,9 @@ from typing import Any, Callable
 from . import host_clock
 from .power_record import Reading, event, request_number
 
-FORMAT = "billiebot.safety_latches/4"
+FORMATS = {"billiebot.safety_latches/5": ("critical_event", "critical_over"), "billiebot.safety_latches/4": ()}          # what each adds to KEYS; the first one is written
+FORMAT = next(iter(FORMATS))
+BATTERY = "FLT-PWR-CRITICAL"
 FILE = "safety_latches.json"
 WITNESS, WITNESS_FORMAT = "safety_latches.revision", "billiebot.safety_latches_revision/1"
 KEYS = ("format", "revision", "epoch", "latches", "base_events", "authority", "removed", "authority_before", "host_start", "critical_since", "critical_by_name",
@@ -63,6 +68,32 @@ class State:
     critical_by_name: bool = False                   # that latch rests on nothing but the word of a node that asked for a stop
     shutdown_number: int = 0                         # identity of the latest request
     shutdown_reason: str = ""                        # of a request made since the start of this host; '': there is none
+    critical_event: str = ""                         # name of the critical battery the latest FLT-PWR-CRITICAL latch stands for; '': it has none but `battery_latch`
+    critical_over: str = ""                          # `incident` of the latest one that a verified service came after
+
+    def battery_latch(self) -> str:
+        """The critical battery on record, by the name a service gives it; '' none. A latch that rests on a node's word alone has no battery behind it."""
+        x = self.latches.get(BATTERY)
+        return "" if x is None or self.critical_by_name else event(BATTERY, x.time_ns)
+
+    def incident(self) -> str:
+        """The same battery event by the name that outlasts this record."""
+        return self.critical_event or self.battery_latch()
+
+    def serviced(self) -> bool:
+        return bool(self.battery_latch()) and self.critical_over == self.incident()
+
+    def new_name(self, given: str) -> str:
+        """For a new critical battery. One that comes after a service is another event whatever it is called: under the former name its shutdown would count as done."""
+        return "" if given == self.critical_over else given
+
+    def outlived(self, start: str) -> bool:
+        """The shutdown on record was for a battery that has been serviced since, and another one is critical now: that one needs a shutdown of its own, also on the same start of the
+        host. The former request is not withdrawn by this; its sequence comes to its end first (shutdown_core)."""
+        return bool(self.critical_over and self.battery_latch()) and not self.serviced() and self.shutdown_number == request_number(self.critical_over, start)
+
+    def superseded(self, r: Reading) -> bool:
+        return bool(r.event) and r.event == self.critical_over
 
 
 class StoreError(RuntimeError):
@@ -103,13 +134,14 @@ class LatchStore:
             return State({}), f"latch record unreadable: {type(exc).__name__}: {exc}"
         try:
             doc = json.loads(text)
-            body = {k: doc[k] for k in KEYS}
-            if doc["sha256"] != _digest(body) or body["format"] != FORMAT:
+            body = {k: doc[k] for k in (*KEYS, *FORMATS.get(doc["format"], ()))}
+            if doc["sha256"] != _digest(body) or body["format"] not in FORMATS:
                 raise ValueError("digest or format mismatch")
+            body = {"critical_event": "", "critical_over": "", **body}
             latches, removed = ([Latch(**x) for x in body[k]] for k in ("latches", "removed"))
             if not _count(body["revision"]) or not _count(body["epoch"]) or not all(isinstance(body[k], bool) for k in ("authority", "authority_before")) \
                     or not all(isinstance(x.code, str) and x.code for x in latches + removed) or not _count(body["shutdown_number"]) \
-                    or not all(isinstance(body[k], str) for k in ("host_start", "shutdown_reason")) or not isinstance(body["critical_by_name"], bool) \
+                    or not all(isinstance(body[k], str) for k in ("host_start", "shutdown_reason", "critical_event", "critical_over")) or not isinstance(body["critical_by_name"], bool) \
                     or not (body["critical_since"] is None or type(body["critical_since"]) in (int, float) and math.isfinite(body["critical_since"])):
                 raise ValueError("malformed content")
         except (ValueError, KeyError, TypeError) as exc:
@@ -120,6 +152,7 @@ class LatchStore:
         start = self.host_start()
         state.critical_since = host_clock.from_record(body["critical_since"], body["host_start"], self.clock(), self.since_start(), start)
         state.critical_by_name, state.shutdown_number = body["critical_by_name"], body["shutdown_number"]
+        state.critical_event, state.critical_over = body["critical_event"], body["critical_over"]
         state.shutdown_reason = body["shutdown_reason"] if start and body["host_start"] == start else ""
         self._revision = max(self._revision, body["revision"])
         if body["revision"] < noted:                 # what it says did happen, so its latches stay; what is missing is not known
@@ -151,7 +184,8 @@ class LatchStore:
                 "base_events": state.base_events, "authority": state.authority, "removed": [asdict(x) for x in removed],
                 "authority_before": self._authority, "host_start": self.host_start(),
                 "critical_since": host_clock.to_record(state.critical_since, self.clock(), self.since_start()), "critical_by_name": state.critical_by_name,
-                "shutdown_number": state.shutdown_number, "shutdown_reason": state.shutdown_reason}
+                "shutdown_number": state.shutdown_number, "shutdown_reason": state.shutdown_reason,
+                "critical_event": state.critical_event, "critical_over": state.critical_over}
         self._held, self._authority = {**self._held, **state.latches}, self._authority or state.authority
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
@@ -210,20 +244,21 @@ class Inhibited:
         self.latch(code, text, detail, wall_ns)
 
     def critical_duty(self, r: Reading | None) -> None:
-        """A critical battery on record ends in a shutdown here as well (OD-INC5B3-02). Without a configuration the hold time is not known, so it counts as over. r: the file of
-        the battery monitor. A request that is in force stays what it is."""
-        code, s = "FLT-PWR-CRITICAL", self.state
-        known = r is not None and r.known
-        if code not in s.latches and known and r.critical:
-            s.latches[code] = Latch(code, time.time_ns(), "battery state critical", "critical in the record of the battery monitor, which this supervisor had not heard of")
-        elif code not in s.latches or s.critical_by_name or (known and not r.critical and r.resolves == event(code, s.latches[code].time_ns)):
-            return
-        if not s.shutdown_reason and self.store is not None:
-            s.shutdown_number = request_number(event(code, s.latches[code].time_ns), self.store.host_start() or f"unknown, {time.time_ns()}")
+        """A critical battery on record ends in a shutdown here as well (OD-INC5B3-02). Without a configuration the hold time is not known, so it counts as over. r: the newest reading
+        of the monitor's file, looked at again in every cycle. A request that is in force stays what it is."""
+        s = self.state
+        if r is not None and r.known:
+            if (now := s.battery_latch()) and r.resolves == now and not s.serviced():
+                s.critical_over, self.unsaved = s.incident(), True
+            if r.critical and not s.superseded(r) and (not s.battery_latch() or s.serviced()):
+                s.latches[BATTERY] = Latch(BATTERY, time.time_ns(), "battery state critical", "critical in the record of the battery monitor")
+                s.critical_event, s.critical_since, s.critical_by_name, self.unsaved = s.new_name(r.event), r.critical_since, False, True
+        if s.battery_latch() and not s.serviced() and self.store is not None and (not s.shutdown_reason or s.outlived(self.store.host_start())):
+            s.shutdown_number = request_number(s.incident(), self.store.host_start() or f"unknown, {time.time_ns()}")
             s.shutdown_reason, self.unsaved = "battery critical on record; without a valid configuration no hold time is known", True
 
     def latch(self, code: str, text: str, detail: str, wall_ns: int) -> None:
-        if code == "FLT-PWR-CRITICAL" and code not in self.state.latches:        # it receives no battery status: a node has named the code
+        if code == BATTERY and code not in self.state.latches:        # it receives no battery status: a node has named the code
             self.state.critical_since, self.state.critical_by_name = None, True
         self.state.latches.setdefault(code, Latch(code, wall_ns, text, detail[:500]))
         self.unsaved = True

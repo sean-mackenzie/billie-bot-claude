@@ -597,9 +597,20 @@ def test_an_active_driver_or_mission_at_the_start_latches(tmp_path):
 
 def test_an_epoch_is_never_reused_when_the_clock_was_set_back(w):
     first = w.s.epoch
+    assert w.s.unsaved and w.s.save()                        # as the node does after its first publication; no grant comes before it
     w.wall0 -= 10**6
     w.start()
     assert w.s.epoch == first + 1
+
+
+def test_the_first_grant_puts_the_epoch_on_record_before_it_exists(w):
+    """Also when no cycle has saved yet: the record names the epoch and the authority, and only then is there a lease that permits motion."""
+    written = []
+    real = w.s.store.save
+    w.s.store.save = lambda state: (written.append((state.epoch, state.authority, w.s.authorized)), real(state))[1]
+    w.ready()
+    w.s.unsaved = True
+    assert w.request()[0] and (w.s.epoch, True, False) in written and w.s.authorized
 
 
 @pytest.mark.parametrize("damage", ["delete", "truncate", "edit", "garbage"])
