@@ -20,6 +20,11 @@ Faults (SW §31.4):
   crc_self_check_failure  at every boot while active, the unframed line `E,crc16_self_check_failed` CR LF
   adc_out_of_range        value: the `B` record carries this mean instead (re-framed with a valid CRC); not
                           producible by the committed firmware's arithmetic beyond 1023 - a host input test
+  adc_level               value: the `B` record carries this mean instead, as after a change of the pack voltage
+  truncated               the formed record stops after `bytes` bytes (default: half of it), without its LF. The next record
+                          continues the line: the host sees one damaged line and two missing sequence numbers
+  interleaved             the formed record is mixed with the next one (one pair per application); both sequence numbers are lost.
+                          mode insert (default): the next record in the middle of this one; alternate: byte by byte
   frozen_value            records (default all of I, M, B, P): measurement values hold their value at
                           activation while sequence numbers and time stamps keep advancing
   wrong_role              the port is a Motor Nano: it resets and then sends nothing (RevB only answers
@@ -94,11 +99,14 @@ class SensorNanoDevice(SimDevice):
         "rate_change": {"record", "period_us"},
         "crc_self_check_failure": set(),
         "adc_out_of_range": {"value"},
+        "adc_level": {"value"},
+        "truncated": {"bytes"},
+        "interleaved": {"mode"},
         "frozen_value": {"records"},
         "wrong_role": set(),
     }
     one_shot = frozenset({"reset"})
-    fault_triggers = ("at_us", "at_record")
+    fault_triggers = ("at_us", "at_signal", "at_record")
     # State faults are only queried, never applied: a count could not clear them. reinit_pause ends by
     # re-initialization (recovers: true) or after a duration.
     fault_clears = {"rate_change": ("duration_us",), "crc_self_check_failure": ("duration_us",),
@@ -119,6 +127,7 @@ class SensorNanoDevice(SimDevice):
         self.records_formed = 0
         self._nominal_periods = dict(self.fw.periods)
         self.impostor = False
+        self._held: tuple[bytes, str, int, str] | None = None        # first record of an interleaved pair
         self.power_on()
 
     @property
@@ -170,6 +179,7 @@ class SensorNanoDevice(SimDevice):
 
     # ----------------------------------------------------------------------------- device hooks
     def _on_app_start(self) -> None:
+        self._held = None
         if self.impostor:
             return
         for fw_t, kind, data in self.fw.power_on():
@@ -198,16 +208,39 @@ class SensorNanoDevice(SimDevice):
             self.log.add("RECORD_LOST_IN_TRANSPORT", record=kind, seq=seq)
             return
         if kind == "B":
-            f = self.faults.apply("adc_out_of_range")
-            if f is not None:
-                payload = data.split(b"*", 1)[0].decode("ascii").rsplit(",", 1)[0]
-                data = frame(f"{payload},{dtostrf(float(f.params.get('value', 1100.0)), 2)}")
-                self.log.add("ADC_OUT_OF_RANGE_INJECTED", seq=seq, value=f.params.get("value", 1100.0))
+            for name, default in (("adc_level", 400.0), ("adc_out_of_range", 1100.0)):
+                f = self.faults.apply(name)
+                if f is not None:
+                    value = f.params.get("value", default)
+                    payload = data.split(b"*", 1)[0].decode("ascii").rsplit(",", 1)[0]
+                    data = frame(f"{payload},{dtostrf(float(value), 2)}")
+                    self.log.add(f"{name.upper()}_INJECTED", seq=seq, value=value)
         f = self.faults.apply("crc_error")
         if f is not None:
             data = self._corrupt(data, f.params.get("mode", "payload"), f.applied)
             self.log.add("CRC_ERROR_INJECTED", record=kind, seq=seq, mode=f.params.get("mode", "payload"))
+        if self._held is not None:
+            first, kind1, seq1, mode = self._held
+            self._held = None
+            self.log.add("RECORDS_INTERLEAVED", records=[kind1, kind], seqs=[seq1, seq], mode=mode)
+            self._send(self._interleave(first, data, mode), t_us)
+            return
+        if (f := self.faults.apply("interleaved")) is not None:
+            self._held = data, kind, seq, f.params.get("mode", "insert")
+            return
+        if (f := self.faults.apply("truncated")) is not None:
+            data = data[:min(int(f.params.get("bytes", len(data) // 2)), len(data) - 1)]
+            self.log.add("RECORD_TRUNCATED", record=kind, seq=seq, bytes=len(data))
         self._send(data, t_us)
+
+    @staticmethod
+    def _interleave(a: bytes, b: bytes, mode: str) -> bytes:
+        if mode == "insert":
+            return a[:len(a) // 2] + b + a[len(a) // 2:]
+        if mode == "alternate":
+            n = min(len(a), len(b))
+            return bytes(x for pair in zip(a, b) for x in pair) + a[n:] + b[n:]
+        raise ValueError(f"interleaved: unknown mode {mode!r}")
 
     def _corrupt(self, data: bytes, mode: str, n: int) -> bytes:
         rng = random.Random(f"{self.seed}:crc_error:{n}")

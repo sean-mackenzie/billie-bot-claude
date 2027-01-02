@@ -1,0 +1,92 @@
+# Schema of an activity authorization record (AAR; ICP §12.1): the owner's authorization of ONE session of one commissioning activity.
+#
+# The owner's comment on the governing issue is the authorization; this file is its transcription for the tool, named by `reference`. It is separate from
+# the entry in the physical qualification record: the entry permits commands for an activity, the AAR permits a session. Neither replaces the
+# other. An AAR is used once (commissioning.py), lies outside the repository's configuration, and grants no operational mode.
+schema_id: billiebot.aar/1
+definitions:
+  sha256: {type: string, pattern: "[0-9a-f]{64}"}
+  firmware:
+    type: map
+    nullable: true
+    required: [source_commit, build]
+    fields:
+      source_commit: {type: string, pattern: "[0-9a-f]{7,40}"}
+      build: {type: string, non_empty: true}
+  command:
+    type: map
+    required: [command, target, max_magnitude, max_burst]
+    fields:
+      command: {type: string, enum: [b, e, r, m, o, u]}
+      target: {type: string, enum: [NONE, ZERO_ONLY, NONZERO]}
+      max_magnitude: {type: number, exclusive_min: 0, nullable: true}
+      max_burst: {type: quantity, unit: s, exclusive_min: 0, nullable: true}
+      arguments: {type: list, items: {type: string, non_empty: true}}
+root:
+  type: map
+  required: [schema_version, illustrative, record_id, activity, procedure, configuration, tool, devices, commands, preconditions, operating_limits,
+             physical_restrictions, validity, owner_approval, evidence_required]
+  fields:
+    schema_version: {type: integer, min: 1, max: 1}
+    illustrative: {type: bool, doc: true = example; authorizes nothing}
+    record_id: {type: string, pattern: "AAR-[A-Z0-9][A-Z0-9-]{0,62}"}
+    activity: {type: string, pattern: "C[AB]-[0-9]{1,2}"}
+    procedure:
+      type: map
+      required: [file, revision]
+      fields:
+        file: {type: string, non_empty: true}
+        revision: {type: string, non_empty: true}
+    configuration:
+      type: map
+      required: [physical_configuration, source_commit, deployment_profile, configuration_sha256, motor_nano, sensor_nano, harness_identity,
+                 dd01_identity, accepted_calibration_sha256, pqr_version, pqr_sha256]
+      doc: null = not established, and must then be so when the session starts
+      fields:
+        physical_configuration: {type: string, pattern: "PC-[0-9]", doc: not observable by software}
+        source_commit: {type: string, pattern: "[0-9a-f]{40}"}
+        deployment_profile: {type: string, enum: [jetson_commissioning, pi_commissioning]}
+        configuration_sha256: {type: ref, name: sha256}
+        motor_nano: {type: ref, name: firmware}
+        sensor_nano: {type: ref, name: firmware}
+        harness_identity: {type: string, non_empty: true, nullable: true}
+        dd01_identity: {type: string, non_empty: true, nullable: true}
+        accepted_calibration_sha256: {type: ref, name: sha256, nullable: true}
+        pqr_version: {type: integer, min: 0}
+        pqr_sha256: {type: ref, name: sha256}
+    tool: {type: string, non_empty: true}
+    devices: {type: list, min_items: 1, items: {type: string, non_empty: true}}
+    commands: {type: list, items: {type: ref, name: command}, doc: at most those of the entry}
+    preconditions:
+      type: list
+      min_items: 1
+      items:
+        type: map
+        required: [row, evidence]
+        fields:
+          row: {type: string, non_empty: true}
+          evidence: {type: string, non_empty: true}
+    operating_limits:
+      type: map
+      required: [supply_voltage, supply_current, speed]
+      doc: set and observed by the operator; null = does not apply
+      fields:
+        supply_voltage: {type: quantity, unit: V, exclusive_min: 0, nullable: true}
+        supply_current: {type: quantity, unit: A, exclusive_min: 0, nullable: true}
+        speed: {type: quantity, unit: m/s, exclusive_min: 0, nullable: true}
+    physical_restrictions: {type: list, min_items: 1, items: {type: string, non_empty: true}}
+    validity:
+      type: map
+      required: [not_before, not_after, max_duration]
+      fields:
+        not_before: {type: timestamp}
+        not_after: {type: timestamp}
+        max_duration: {type: quantity, unit: s, exclusive_min: 0}
+    owner_approval:
+      type: map
+      required: [name, date, reference]
+      fields:
+        name: {type: string, non_empty: true}
+        date: {type: timestamp}
+        reference: {type: string, pattern: "issue #[1-9][0-9]*.*"}
+    evidence_required: {type: list, min_items: 1, items: {type: string, non_empty: true}}

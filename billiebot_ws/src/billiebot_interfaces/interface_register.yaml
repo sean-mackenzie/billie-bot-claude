@@ -13,12 +13,19 @@
 # digest and therefore needs a new version entry here (an interface version change, ICP §6.5).
 # Recompute with: python3 scripts/interface_digest.py
 
-interface_version: 3.0.0
+interface_version: 5.0.0
 version_history:
   2.0.0: 56466a243c08333239e5d380a858834d4caf26129308bc072d92d8f0a11e88c1
   # 3.0.0 (INC-4, OD-INC4-01): authorization interruption, stop and fault evidence, process instances, and the
   # association of commands with sessions, missions and intervals. New fields change the wire type: incompatible.
   3.0.0: 9dad18917536e11ff3a90efdff8098735f7a0af10c0dc57095d59e752777e341
+  # 4.0.0 (INC-5, OD-INC5-01, -03, -04): separate status and measurement identity of the battery path, stream generations,
+  # qualification stage, scope and unmet prerequisites, stop causes and navigation cancellation, foreign goals, orderly
+  # shutdown. New fields change the wire type: incompatible.
+  4.0.0: dbb23ce5c77a1ecf7b0c9917618da3ac35c51d891be30ab217f74b16200696bd
+  # 5.0.0 (INC-5B4, INC5-F04-F): PowerStatus.critical_event, the name of the critical battery. A new field changes the wire type:
+  # incompatible.
+  5.0.0: 6298ec2388d67cfc8f6c11c3badb2360a81a5c11879ddc4425c23c3056072954
 
 v2:
   # ---- Motion chain and safety (SW §13, §23) ----
@@ -36,8 +43,11 @@ v2:
   msg/AuthorizationCondition.msg: {supporting: [SafetyStatus]}
   msg/MotionChainStatus.msg: {supporting: [SafetyStatus]}
   msg/StopEvidence.msg: {supporting: [SafetyStatus]}
+  msg/ShutdownStatus.msg: {register: IF-ROS-17, extends: progress of the orderly shutdown (V2-PWR-011)}
   msg/QualificationStatus.msg: {supporting: [SafetyStatus, RuntimeIdentity]}
   srv/RequestStop.srv: {register: IF-ROS-18, appendix_a: RequestStop}
+  srv/RequestShutdown.srv: {register: IF-ROS-18, extends: operator shutdown request (V2-PWR-011)}
+  srv/ShutdownStep.srv: {register: IF-ROS-18, extends: ordered shutdown steps asked of their owners (V2-PWR-011)}
   srv/ClearFault.srv: {register: IF-ROS-19, appendix_a: ClearFault}
   srv/ConfirmAreaClear.srv: {register: IF-ROS-19, extends: release rule (b) of the proximity hold}
   srv/RequestMotion.srv: {register: IF-ROS-20, appendix_a: RequestMotion}
@@ -80,7 +90,7 @@ v2:
   action/ExecuteMission.action: {register: IF-ROS-37, appendix_a: ExecuteMission}
   msg/MissionStatusV2.msg: {register: IF-ROS-38, appendix_a: MissionStatus, renamed: collides with legacy msg/MissionStatus.msg}
   msg/MissionType.msg: {supporting: [ExecuteMission, MissionStatusV2]}
-  msg/MissionOutcome.msg: {supporting: [ExecuteMission, MissionStatusV2]}
+  msg/MissionOutcome.msg: {supporting: [ExecuteMission, MissionStatusV2, StopEvidence]}
   msg/BudgetValue.msg: {supporting: [ExecuteMission, MissionStatusV2]}
   # ---- Records (SW §24) ----
   srv/IngestRecords.srv: {register: IF-ROS-39, appendix_a: IngestRecords}

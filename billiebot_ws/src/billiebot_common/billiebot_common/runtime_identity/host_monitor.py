@@ -25,8 +25,8 @@ execution contract, a snapshot that fails its integrity check, is not the launch
 malformed or inconsistent firmware or qualification status) the node logs why and exits non-zero
 without publishing:
 an identity is never fabricated. Out of scope here: the rest of host_monitor (resources,
-temperatures, clock monitoring), comparison between hosts (supervisor, INC-4), qualification
-enforcement (INC-5) and persistence (record store, INC-7).
+temperatures, clock monitoring), comparison between hosts and qualification enforcement (both the
+supervisor's) and persistence (record store, INC-7).
 """
 
 from __future__ import annotations

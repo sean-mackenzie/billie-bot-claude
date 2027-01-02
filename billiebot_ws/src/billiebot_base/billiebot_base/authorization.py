@@ -44,6 +44,9 @@ Between other envelopes a renewal does not interrupt motion. A held command is l
 and by the lease it was issued under, so a relaxed limit applies only to commands issued after it.
 A validity above the configured lease validity is limited to it.
 
+Diagnostics (OD-INC4C-02). The gate keeps its last INPUTS inputs in the order in which it took them, with what each did, and a decision says
+after which of them it was made and what it would take to permit motion again (NEEDS). Nothing is decided from either.
+
 At exactly the limit (to within EPS, the resolution of the arithmetic) a lease or command is expired.
 """
 
@@ -51,7 +54,7 @@ from __future__ import annotations
 
 import math
 import threading
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 
 SOURCE_NONE, SOURCE_NAVIGATION, SOURCE_MANUAL = 0, 1, 2
@@ -62,6 +65,11 @@ SOURCE_ENVELOPES = {SOURCE_NAVIGATION: (ENV_NORMAL, ENV_NEAR_DOG, ENV_ZERO),
 ENVELOPE_NAMES = {ENV_NONE: "NONE", ENV_NORMAL: "NORMAL", ENV_NEAR_DOG: "NEAR_DOG", ENV_MANUAL: "MANUAL", ENV_ZERO: "ZERO"}
 FLT_PUBLISHER = "FLT-ARB-PUBLISHER"
 EPS = 1e-9                                        # [s]
+INPUTS = 12
+# What a refused decision waits for. COMMAND: the grant is valid and only an acceptable command is missing, which may be the held one as soon as
+# the lease it names has been received. The others outlast that: a command issued under a lease received later; a renewal of a lease that ran
+# out; a new authorization by the supervisor; a new process.
+COMMAND, NEW_COMMAND, LEASE, AUTHORIZATION, PROCESS = NEEDS = ("command", "new command", "lease", "authorization", "process")
 LIMIT_FIELDS = ("linear", "angular", "wheel", "linear_acceleration", "angular_acceleration")
 
 
@@ -172,6 +180,26 @@ class Decision:
     lease_valid: bool = False
     lease_epoch: int = 0
     lease_sequence: int = 0
+    # Diagnostics only.
+    lease_age: float = math.nan
+    lease_interruption: int = 0                  # the supervisor's count in the newest lease
+    command_epoch: int = 0                       # what the held command names; 0: none is held
+    command_sequence: int = 0
+    command_age: float = math.nan
+    needs: str = ""                              # one of NEEDS; '': permitted
+    after_input: int = 0                         # number of the last input taken before this decision
+
+
+@dataclass(frozen=True)
+class Input:
+    """Something the gate took, or did by the clock."""
+    number: int
+    t: float
+    what: str                                    # "lease", "command", "limit", "publishers", "driver"
+    epoch: int
+    sequence: int                                # of the lease, or of the lease a command names
+    interruption: int
+    effect: str
 
 
 @dataclass
@@ -216,9 +244,21 @@ class AuthorizationGate:
         self._why_no_command = "no authorized command received"
         self._conflict = ""
         self._interruptions = 0
+        self._lost = AUTHORIZATION               # what a missing grant waits for
+        self._command_needs = COMMAND            # what a missing command waits for
+        self._inputs: deque[Input] = deque(maxlen=INPUTS)
+        self._number = 0
 
     # ------------------------------------------------------------------------------ inputs
-    def set_publishers(self, command: int, lease: int) -> None:
+    def _took(self, now: float, what: str, effect: str, epoch: int = 0, sequence: int = 0, interruption: int = 0) -> None:
+        self._number += 1
+        self._inputs.append(Input(self._number, now, what, epoch, sequence, interruption, effect))
+
+    def recent(self) -> tuple[Input, ...]:
+        with self._lock:
+            return tuple(self._inputs)
+
+    def set_publishers(self, command: int, lease: int, now: float = math.nan) -> None:
         with self._lock:
             conflict = "; ".join(f"{n} publishers on {t}" for n, t in
                                  ((command, "/motion/cmd_authorized"), (lease, "/safety/motion_authorization")) if n > 1)
@@ -226,89 +266,108 @@ class AuthorizationGate:
                 self.counters.conflicts += 1
                 self._drop(f"{FLT_PUBLISHER}: {conflict}")
                 self._armed = False
+                self._took(now, "publishers", conflict)
             self._conflict = f"{FLT_PUBLISHER}: {conflict}" if conflict else ""
 
     def on_lease(self, lease: Lease, now: float) -> None:
         with self._lock:
             self._expire(now)
-            if (why := lease.problem()) is not None:
-                self.counters.malformed_leases += 1
-                self._drop(f"malformed lease: {why}")
-                return
-            if lease.epoch in self._old_epochs:
-                self.counters.stale_leases += 1
-                return
-            if lease.epoch != self._epoch:
-                if self._epoch is not None:
-                    self._old_epochs[self._epoch] = None
-                    while len(self._old_epochs) > 64:
-                        self._old_epochs.popitem(last=False)
-                    self._drop("a new supervisor epoch needs a new operator authorization")
-                self._epoch, self._sequence, self._armed, self._interval = lease.epoch, -1, False, lease.interruption
-            if lease.sequence <= self._sequence:
-                self.counters.stale_leases += 1
-                if lease.sequence == self._sequence and not lease.grants_motion() and self._grant is not None:
-                    self._revoke()
-                elif self._grant is not None and (lease.envelope.envelope_id == ENV_ZERO or not lease.grants_motion()):
-                    if lease.sequence == self._sequence:
-                        self._grant.lease = lease
-                    self._disqualify(lease.sequence, "a hold or revocation was received late")
-                return
-            self._sequence = lease.sequence
-            if lease.interruption < self._interval:
-                self.counters.malformed_leases += 1
-                self._armed = False
-                self._drop("malformed lease: its interruption count decreased")
-                return
-            self._interval = lease.interruption
-            if not lease.grants_motion():
-                if self._grant is not None:
-                    self._revoke()
-                else:
-                    self._why_no_lease = "no motion authorized by the supervisor"
-                self._armed = not self._conflict
-                return
-            if not self._armed or self._conflict:
-                self.counters.unarmed_leases += 1
-                self._why_no_lease = ("the lease's epoch has not been seen without motion authority since this driver "
-                                      "started or lost it: a new operator authorization is needed")
-                return
-            if self._grant is not None and self._grant.lease.context() != lease.context():
-                self._drop("the lease's source, session or mission changed")
-            validity = lease.validity if self.lease_validity is None else min(lease.validity, self.lease_validity)
-            if self._grant is None:
-                self._drop("no command received under the current lease")
-                self._grant = _Grant(lease, now, validity)
-            g = self._grant
-            held, hold = (x.envelope.envelope_id == ENV_ZERO for x in (g.lease, lease))
-            if held != hold:
-                self._disqualify(None, "motion is held (ZERO envelope)" if hold else "the hold was released")
-            elif lease.interruption != g.lease.interruption:
-                self.counters.missed_interruptions += 1
-                self._disqualify(None, "an interruption of authority that was not received")
-            g.lease, g.received, g.validity = lease, now, validity
-            g.history[lease.sequence] = (now, validity, lease.envelope)
-            while len(g.history) > 32:
-                g.history.popitem(last=False)
+            self._took(now, "lease", self._lease(lease, now), lease.epoch, lease.sequence, lease.interruption)
+
+    def _lease(self, lease: Lease, now: float) -> str:
+        """What it did."""
+        if (why := lease.problem()) is not None:
+            self.counters.malformed_leases += 1
+            self._drop(f"malformed lease: {why}")
+            return "malformed"
+        if lease.epoch in self._old_epochs:
+            self.counters.stale_leases += 1
+            return "of an old epoch"
+        if lease.epoch != self._epoch:
+            if self._epoch is not None:
+                self._old_epochs[self._epoch] = None
+                while len(self._old_epochs) > 64:
+                    self._old_epochs.popitem(last=False)
+                self._drop("a new supervisor epoch needs a new operator authorization")
+            self._epoch, self._sequence, self._armed, self._interval = lease.epoch, -1, False, lease.interruption
+        if lease.sequence <= self._sequence:
+            self.counters.stale_leases += 1
+            if lease.sequence == self._sequence and not lease.grants_motion() and self._grant is not None:
+                self._revoke()
+            elif self._grant is not None and (lease.envelope.envelope_id == ENV_ZERO or not lease.grants_motion()):
+                if lease.sequence == self._sequence:
+                    self._grant.lease = lease
+                self._disqualify(lease.sequence, "a hold or revocation was received late")
+                return "late hold or revocation"
+            return "not new"
+        self._sequence = lease.sequence
+        if lease.interruption < self._interval:
+            self.counters.malformed_leases += 1
+            self._armed = False
+            self._drop("malformed lease: its interruption count decreased")
+            return "malformed"
+        self._interval = lease.interruption
+        if not lease.grants_motion():
+            held = self._grant is not None
+            if held:
+                self._revoke()
+            else:
+                self._why_no_lease, self._lost = "no motion authorized by the supervisor", AUTHORIZATION
+            self._armed = not self._conflict
+            return "revocation" if held else "no motion authority"
+        if not self._armed or self._conflict:
+            self.counters.unarmed_leases += 1
+            self._why_no_lease = ("the lease's epoch has not been seen without motion authority since this driver "
+                                  "started or lost it: a new operator authorization is needed")
+            self._lost = AUTHORIZATION
+            return "refused: new authorization needed"
+        if self._grant is not None and self._grant.lease.context() != lease.context():
+            self._drop("the lease's source, session or mission changed")
+        validity = lease.validity if self.lease_validity is None else min(lease.validity, self.lease_validity)
+        effect = "renewal"
+        if self._grant is None:
+            effect = "grant"
+            self._drop("no command received under the current lease")
+            self._grant = _Grant(lease, now, validity)
+        g = self._grant
+        held, hold = (x.envelope.envelope_id == ENV_ZERO for x in (g.lease, lease))
+        if held != hold:
+            effect = "hold" if hold else "release of a hold"
+            self._disqualify(None, "motion is held (ZERO envelope)" if hold else "the hold was released")
+        elif lease.interruption != g.lease.interruption:
+            effect = "renewal after a missed interruption"
+            self.counters.missed_interruptions += 1
+            self._disqualify(None, "an interruption of authority that was not received")
+        g.lease, g.received, g.validity = lease, now, validity
+        g.history[lease.sequence] = (now, validity, lease.envelope)
+        while len(g.history) > 32:
+            g.history.popitem(last=False)
+        return effect
 
     def on_command(self, command: Command, now: float) -> None:
         with self._lock:
             self._expire(now)
-            if (why := command.problem()) is not None:
-                self.counters.malformed_commands += 1
-                self._command, self._why_no_command = None, f"malformed command: {why}"
-                return
-            if self._last_stamp is not None and command.stamp_ns <= self._last_stamp[0]:
-                self.counters.stale_commands += 1   # repeated or reordered output: refreshes nothing
-                return
-            self._last_stamp = (command.stamp_ns, now)
-            self._command = (command, now)
+            self._took(now, "command", self._take(command, now), command.epoch, command.sequence)
 
-    def interrupt(self, why: str) -> None:
+    def _take(self, command: Command, now: float) -> str:
+        if (why := command.problem()) is not None:
+            self.counters.malformed_commands += 1
+            self._command, self._why_no_command, self._command_needs = None, f"malformed command: {why}", COMMAND
+            return "malformed"
+        if self._last_stamp is not None and command.stamp_ns <= self._last_stamp[0]:
+            self.counters.stale_commands += 1   # repeated or reordered output: refreshes nothing
+            return "not new"
+        self._last_stamp = (command.stamp_ns, now)
+        self._command = (command, now)
+        known = self._grant is not None and command.epoch == self._grant.lease.epoch and command.sequence in self._grant.history
+        return "held" if known else "held, its lease is not"
+
+    def interrupt(self, why: str, now: float = math.nan) -> None:
         """A fault of the receiver itself: authority ends, and a new operator authorization is needed."""
         with self._lock:
             self._drop(why)
             self._armed = False
+            self._took(now, "driver", why.split(":")[0])
 
     # ------------------------------------------------------------------------------ decision
     def held(self, now: float) -> tuple[Lease | None, float, int, str]:
@@ -326,7 +385,13 @@ class AuthorizationGate:
             self._expire(now)
             g = self._grant
             held = dict(interruptions=self._interruptions, lease_valid=g is not None, lease_epoch=g.lease.epoch if g else 0,
-                        lease_sequence=g.lease.sequence if g else 0)
+                        lease_sequence=g.lease.sequence if g else 0, after_input=self._number)
+            if g is not None:
+                held.update(lease_age=now - g.received, lease_interruption=g.lease.interruption)
+            if self._command is not None:
+                x, since = self._command
+                held.update(command_epoch=x.epoch, command_sequence=x.sequence, command_age=now - since)
+            needs = PROCESS if self.blocks else AUTHORIZATION if self._conflict or not self._armed else self._lost if g is None else ""
             reasons = list(self.blocks)
             if self._conflict:
                 reasons.append(self._conflict)
@@ -334,10 +399,14 @@ class AuthorizationGate:
                 reasons.append(self._why_no_lease)
             if self._command is None:
                 reasons.append(self._why_no_command)
+                needs = needs or self._command_needs
             elif g is not None and (why := self._binding(self._command[0], g, now)) is not None:
                 reasons.append(why)
+                c = self._command[0]                 # the lease it names may still be on its way
+                ahead = c.lease_present and (c.epoch, c.source) == (g.lease.epoch, g.lease.source) and c.sequence > g.lease.sequence
+                needs = needs or (COMMAND if ahead else NEW_COMMAND)
             if reasons:
-                return Decision(False, tuple(reasons), **held)
+                return Decision(False, tuple(reasons), needs=needs, **held)
             assert g is not None and self._command is not None
             c = self._command[0]
             v, w = (0.0, 0.0) if g.lease.envelope.envelope_id == ENV_ZERO else (c.v, c.w)
@@ -367,10 +436,14 @@ class AuthorizationGate:
         g = self._grant
         if g is not None and expired(g.received, g.validity, now):
             self._drop("the lease expired")
+            self._lost = LEASE
+            self._took(now, "limit", "the lease expired", g.lease.epoch, g.lease.sequence, g.lease.interruption)
         if self.freshness is None:
             self._command = None
         elif self._command is not None and expired(self._command[1], self.freshness, now):
-            self._command, self._why_no_command = None, "the authorized command is stale"
+            old = self._command[0]
+            self._command, self._why_no_command, self._command_needs = None, "the authorized command is stale", COMMAND
+            self._took(now, "limit", "the command is stale", old.epoch, old.sequence)
         if self._last_stamp is not None and self.freshness is not None and expired(self._last_stamp[1], self.freshness, now):
             self._last_stamp = None                # a restarted arbiter or a stepped clock can resume
 
@@ -384,7 +457,7 @@ class AuthorizationGate:
             self._interruptions += 1
         if self._command is not None and (upto is None or self._command[0].sequence <= upto):
             self._command = None
-            self._why_no_command = f"no authorized command received since {why}"
+            self._why_no_command, self._command_needs = f"no authorized command received since {why}", NEW_COMMAND
 
     def _revoke(self) -> None:
         self.counters.revocations += 1
@@ -394,5 +467,5 @@ class AuthorizationGate:
         self._interruptions += 1
         self._grant = None
         self._command = None
-        self._why_no_lease = why
-        self._why_no_command = "no authorized command received since authority was lost"
+        self._why_no_lease, self._lost = why, AUTHORIZATION
+        self._why_no_command, self._command_needs = "no authorized command received since authority was lost", NEW_COMMAND

@@ -59,6 +59,11 @@ owners:
     format: v2_parameter_file
     status: implemented
     description: Motion envelopes and proximity and localization bounds of billiebot_safety (provisional, requalification-required)
+  power_policy:
+    file: billiebot_ws/src/billiebot_safety/config/power_policy.yaml
+    format: v2_parameter_file
+    status: implemented
+    description: Battery plausibility, filter, persistence and policy of billiebot_safety (provisional; thresholds unresolved, AN-07)
   site:
     format: site_configuration
     status: per_site
@@ -217,8 +222,10 @@ parameters:
       value: 6.0
       provenance: >-
         configured nominal value (not derived from the measured resistors). Authority: the Sensor
-        Nano battery path (A0) and its future consumer battery_monitor (SW §14, IG-025)
+        Nano battery path (A0); consumer battery_monitor (SW §15; IG-025)
     consumers: []
+    ros_parameters:
+      - {node: battery_monitor, name: battery_divider_ratio}
     legacy_copies:
       - {file: billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml, key: sensor_nano.battery.divider_ratio,
          note: bench copy}
@@ -240,13 +247,88 @@ parameters:
       owner: registry
       value: 5.0
       provenance: >-
-        nominal Nano reference. Authority: the Sensor Nano battery path and its future consumer
-        battery_monitor (SW §14, IG-025); the Nano AVcc depends on the USB/regulator supply
+        nominal Nano reference. Authority: the Sensor Nano battery path; consumer battery_monitor
+        (SW §15; IG-025); the Nano AVcc depends on the USB/regulator supply
     consumers: []
+    ros_parameters:
+      - {node: battery_monitor, name: adc_reference_voltage}
     legacy_copies:
       - {file: billiebot_ws/src/billiebot_sensor_tests/config/sensor_bench.yaml, key: sensor_nano.battery.adc_reference_voltage,
          note: bench copy}
     notes: Historical 4.650 V rail measurement and ~4.573 V inferred reference are evidence only; no accepted record exists.
+  # Battery policy (owner power_policy). `required: false`: deliberately unresolved until its evidence exists (AN-07).
+  power.plausible.minimum:
+    {register: P-PWR-04, kind: scalar, unit: V, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.plausible.maximum:
+    {register: P-PWR-04, kind: scalar, unit: V, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.plausible.maximum_step:
+    {register: P-PWR-04, kind: scalar, unit: V, constraint: positive, required: false, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.plausible.step_persistence:
+    {register: P-PWR-04, kind: scalar, unit: s, constraint: positive, required: false, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.frozen_detection_time:
+    {register: P-PWR-04, kind: scalar, unit: s, constraint: positive, required: false, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.uncertainty.characterized:
+    {register: AN-06, kind: scalar, unit: V, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.uncertainty.uncharacterized:
+    {register: AN-06, kind: scalar, unit: V, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.policy.warning_threshold:
+    {register: P-PWR-05, kind: scalar, unit: V, constraint: positive, required: false, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.policy.critical_threshold:
+    {register: P-PWR-06, kind: scalar, unit: V, constraint: positive, required: false, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.policy.shutdown_threshold:
+    {register: P-PWR-07, kind: scalar, unit: V, constraint: positive, required: false, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.policy.shutdown_hold_time:
+    {register: P-PWR-07, kind: scalar, unit: s, constraint: positive, required: false, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.policy.filter_window:
+    {register: P-PWR-08, kind: scalar, unit: s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.policy.filter_records:
+    {register: P-PWR-08, kind: integer, unit: "1", constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.policy.warning_persistence:
+    {register: P-PWR-08, kind: scalar, unit: s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.policy.critical_persistence:
+    {register: P-PWR-08, kind: scalar, unit: s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.policy.deep_excursion_time:
+    {register: P-PWR-08, kind: scalar, unit: s, constraint: positive, required: true, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.policy.deep_excursion_margin:
+    {register: P-PWR-08, kind: scalar, unit: V, constraint: positive, required: false, change_class: RQ,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.validity_response_bound:
+    {register: P-PWR-09, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.derivation.converter_minimum:
+    {register: AN-07, kind: scalar, unit: V, constraint: positive, required: false, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.derivation.distribution_drop:
+    {register: AN-07, kind: scalar, unit: V, constraint: positive, required: false, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.derivation.load_sag:
+    {register: AN-07, kind: scalar, unit: V, constraint: positive, required: false, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.derivation.cell_minimum:
+    {register: AN-07, kind: scalar, unit: V, constraint: positive, required: false, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.derivation.stop_margin:
+    {register: AN-07, kind: scalar, unit: V, constraint: positive, required: false, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
+  power.derivation.warning_reserve:
+    {register: AN-07, kind: scalar, unit: V, constraint: positive, required: false, change_class: EA,
+     motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: power_policy}}
 
   # ------------------------------------------------------------- frames (calibration)
   frames.imu_link.rpy:
@@ -474,6 +556,10 @@ parameters:
   safety.stop_confirmation_time:
     {register: P-SAF-06, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
      motion_relevant: true, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
+
+  timing.clock_offset_bound:
+    {register: P-TIM-01, kind: scalar, unit: s, constraint: positive, required: true, change_class: EA,
+     motion_relevant: false, calibration_eligible: false, override_eligible: false, nominal: {owner: safety_timing}}
 
   # ------------------------------------------------- motion envelopes (RQ; billiebot_safety)
   motion.wheel_speed_limit:

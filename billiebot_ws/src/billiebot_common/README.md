@@ -18,6 +18,8 @@ utilities of §10.3 belong to later increments.
 | `launch_support` | `resolve_for_launch()` and `parameter_files()` for launch files |
 | `strict_yaml`, `schema`, `schemas/` | YAML without duplicate keys or aliases; closed-mapping schemas with units |
 
+`billiebot_common.commissioning` is the authorization of commissioning sessions (below).
+
 The parameter registry is [`config/parameter_registry.yaml`](config/parameter_registry.yaml).
 It is the parameter schema and the single source of nominal ownership. The SW §26.7 register is
 descriptive and is never read.
@@ -96,10 +98,23 @@ mode (`prerequisites`, `modes.<mode>.unmet`) and, not decided here, the supervis
 **authorization** (all conditions of SW §23.4).
 
 - `manual_authorized` / `mission_authorized` are true only when the record is valid, declares the mode, applies to the running system and every applicable prerequisite is `SATISFIED`. That is condition C6 at the record level.
-- Prerequisites for both operational modes: firmware applicability, configuration identity, accepted-calibration record identity, VO-06 signs (corroborated by accepted sign calibration), start-up and reset behaviour, F1, F2, F3 for the restricted, supervised envelope (ICP OD-03), battery calibration (corroborated by the accepted calibration in effect), battery policy thresholds and the qualified envelope. `MISSION` also needs at least one permitted map.
-- A prerequisite whose authoritative input arrives later is `NOT_EVALUATED` and never counts as satisfied. Today this is the battery policy thresholds (P-PWR-05 to -08, `battery_monitor`), so no record can be qualified yet.
+- Prerequisites for both operational modes: firmware applicability, configuration identity, accepted-calibration record identity, VO-06 signs (each wheel with its signs and its negative feedback; corroborated by accepted sign calibration), hardware identity (harness, DD-01), owner acceptance, stage evidence, start-up and reset behaviour, F1, F2, F3 for the restricted, supervised envelope (ICP OD-03), battery calibration (corroborated by the accepted calibration in effect), battery policy thresholds and the qualified envelope. `MISSION` also needs at least one permitted map.
+- A prerequisite without its authoritative input never counts as satisfied. The battery policy (P-PWR-05 to -08, `billiebot_safety/config/power_policy.yaml`) has no threshold, so no record can be qualified yet.
+- **Acceptance** is shown by the history beside the record (`<record>.history.yaml`): each accepted version with its SHA-256, its predecessor and the owner's decision. A name in the record is not acceptance. A version put back, changed under the same number or without history authorizes nothing; an unchanged reload does. So do an acceptance or a record date after the time of the evaluation (the exact instant counts, in any time zone) and dates in the wrong order; each mode and entry also carries the time from which all of its evidence is valid (acceptance of the record and, where it is needed, of the calibration; creation of an override), which every consumer compares with its own clock, so a clock set back permits nothing. Record and history put back together are not recognized offline.
+- `record_version` counts accepted changes; `qualification_stage` (`v0` to `v3`, ICP §17.2) says what the evidence permits: commissioning entries only; `MANUAL`; `MISSION` for integrated verification; `MISSION` restricted to MV-01. The software never creates or raises either.
 - Unrestricted autonomous operation is never qualified by a record; this is always listed in `restrictions`.
-- Commissioning activities are listed for every valid record, version 0 included, without the operational prerequisites (V2-SAF-023). Their per-activity checks belong to the commissioning tooling (INC-5).
+- Commissioning entries are structured permissions: activity, profile, tool, devices, commands with magnitude and burst, duration, monitoring, preconditions, applicability and validity. They are evaluated for every valid record, version 0 included, without the operational prerequisites (V2-SAF-023), and grant no mode.
+
+### Commissioning sessions (`billiebot_common.commissioning`)
+
+The one place where a commissioning tool obtains permission. `admit()` before the device is opened needs both an entry in force and the owner's activity authorization
+record of this session (AAR); neither replaces the other. What is left after entry, AAR and request are combined must be usable by itself: commands need the Motor Nano
+in every layer, and non-zero output needs a permitted `m 0 0`. Nothing is added to repair an incomplete AAR. `Session.open()` opens the device, and
+`Session.dispatch(line, write)` writes a line; both judge everything again after the record of the intent is on disk, immediately before they act. `stop_due()` ends a burst.
+The stop never waits: files are read and written by a thread of their own, every line but `m 0 0` that waits for its permission when a stop is due is refused, diagnostics included, and what
+could not be recorded is counted in the journal. After a line with a digit other than zero that the port took only in part nothing more is written, not even a zero, which would complete it. The AAR is used once. A target on either wheel needs an explicit non-zero permission and both wheels qualified with internal negative feedback;
+pins and servos are never permitted. After the end only `m 0 0` is left. It opens no device: the tools, their device locks and profiles are #103 (INC-6). **No AAR and no entry
+exists**, and nothing here verifies DD-01 or a row of the ladder.
 
 ### Temporary overrides
 
@@ -119,8 +134,9 @@ mode (`prerequisites`, `modes.<mode>.unmet`) and, not decided here, the supervis
 
 None of these files exists, and INC-1 creates none of them:
 - an accepted-calibration file (`hardware/calibration/accepted_calibration.yaml`);
-- a PQR (`hardware/calibration/physical_qualification.yaml`);
-- the V2 safety-timing and envelope files (`billiebot_safety`, a later increment).
+- a PQR (`hardware/calibration/physical_qualification.yaml`) or its history;
+- an activity authorization record;
+- a battery threshold (`billiebot_safety/config/power_policy.yaml` names the parameters and states none).
 
 Their parameters are reported as *not established*, and the constraints that depend on them as
 *not evaluated*. Range bounds marked provisional in the registry await owner review.

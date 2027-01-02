@@ -11,7 +11,7 @@ Integration tests of BillieBot.
 ## E2 mocked-integration tier
 
 E2 runs the device simulators of `billiebot_sim` on Linux PTYs and real ROS processes (`host_monitor`
-publishing IF-ROS-26, the installed `safety_supervisor` and `motion_arbiter`, and the installed `motor_nano_driver` and `sensor_nano_driver`) in an isolated environment. Every result is labelled
+publishing IF-ROS-26, the installed `safety_supervisor`, `motion_arbiter`, `battery_monitor` and `shutdown_coordinator`, and the installed `motor_nano_driver` and `sensor_nano_driver`) in an isolated environment. Every result is labelled
 environment **E2** and data source **MOCK**; none establishes physical behaviour, serial timing on
 the targets, installed firmware or a wheel's real direction.
 
@@ -40,7 +40,8 @@ The harness (`billiebot_tests.e2_harness`) provides:
   positive cases. They carry the direction evidence the driver needs and authorize no operational mode;
 - `drivers.HostFaults` with `e2/host_faults/sitecustomize.py`: a write that the host accepts only in part, and an executor
   that starts no callback while other threads run, and a `BaseStatus` that reaches nobody. None can be produced by a PTY or the simulators. They are
-  imposed on an installed driver from outside, through its environment; no production file has a hook for them;
+  imposed on an installed driver from outside, through its environment; no production file has a hook for them. `hold_power` stops the battery monitor between the flush of its
+  record and the message about it, and `disk` can hold exactly the save that contains a request for a shutdown: the two instants at which one record has the event and the others do not;
 - `chain`: the complete installed chain (two `host_monitor`, `safety_supervisor`, `motion_arbiter`, both drivers) between
   synthetic upstream producers and the two simulators. Every non-zero `m` must lie in a window in which the test permitted
   motion and be covered by a lease and a command, and after a protection began no target may exceed its limit. Every start on the wire must
@@ -56,6 +57,13 @@ The harness (`billiebot_tests.e2_harness`) provides:
   `billiebot_safety.eligibility.evaluate` in the supervisor and arbiter processes of a test, from outside, through their environment. It
   is not installed, refuses to work outside the non-physical contract or for `PHYSICAL`, and asserts that the production function refused
   every mode. The snapshot, the runtime identity and the driver keep saying that nothing is authorized;
+- `standstill`: whether the measurements of the driver show the standstill that a supervisor confirmed: the revocation, the logged decision, its delay and the two measurements must
+  belong together. What cannot be associated is `unverifiable`, never a confirmation;
+- `battery`, `owners`: the synthetic battery policy, its history and levels; the owners of the shutdown steps, which answer as a test says and shut nothing down;
+- `commissioning_adapter`: a commissioning tool for the simulated Motor Nano. It decides nothing: `billiebot_common.commissioning` admits it and every line. The simulator's
+  record of what it received is the audit. It refuses `PHYSICAL` and any process outside the non-physical contract, and the boundary admits only a workspace built from a clean commit;
+- three kinds of evidence on qualification records (`test_e2_qualification.py`): the installed resolver's evaluation, the refusal of a permitting snapshot by every
+  nonphysical node, and controls behind the synthetic eligibility. The last never shows C6;
 - `ros`: a unique ROS domain per test (60-99, locked), `ROS_LOCALHOST_ONLY=1`, HOME and ROS logs in
   the run directory, an in-process probe on the same domain; IF-ROS-26 probes subscribe with
   `IF_ROS_26_SUBSCRIBER` (OD-INC2-01);

@@ -1,7 +1,8 @@
 """The complete installed authorization chain between synthetic upstream producers and two device simulators (INC-4).
 
   Upstream (this module)  operator_gateway, mission_manager, localization, Nav2, perception, power: their contracts only
-  installed processes     host_monitor of two hosts, safety_supervisor, motion_arbiter, sensor_nano_driver, motor_nano_driver
+  installed processes     host_monitor of two hosts, safety_supervisor, motion_arbiter, sensor_nano_driver, motor_nano_driver;
+                          with `battery=True` battery_monitor, and then no power publisher in this module (#44)
   simulators              Motor Nano (RevB) and Sensor Nano on PTYs
 
 Nothing here publishes IF-ROS-03, -04, -05, -12, -17 or -26 of the two hosts. What is synthetic: the upstream producers, the
@@ -23,17 +24,20 @@ import json
 import math
 import os
 import shutil
+import signal
 import tempfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace as N
 from typing import Any, Callable
 
 import yaml
 
 from billiebot_common.qos import NOMINAL_RATE_HZ, Q_CMD_UNTIMED, Q_LATCHED, Q_SENSOR, Q_STATE, q_cmd
 
-from . import timing
+from . import battery, standstill, timing
+from .battery import POWER
 from .drivers import (MANUAL, NAVIGATION, NONE, ROOT, Driver, check_restarts, events, overlapping, qualified_inputs, replies, start_driver, unauthorized,
                       wire)
 from .processes import wait_for
@@ -46,7 +50,6 @@ DETECTOR, PI_NODE = "oakd_detector", "thermal_camera"
 MAP = "e2-map"
 CYCLE, SUPERVISOR_CYCLE, REPLY = 1 / 30, 0.1, 0.020
 LATENCY = 0.050                                      # allowance for ROS delivery and container scheduling, as for the driver tests
-POWER = {"power.battery_divider_ratio": (6.0, "ratio", "CAL-BATT-01"), "power.adc_reference_voltage": (5.0, "V", "CAL-BATT-01")}
 STOP_BOUND = SUPERVISOR_CYCLE + 2 * CYCLE + REPLY    # one cycle of each process and one open transaction
 
 
@@ -61,14 +64,14 @@ class Upstream:
                "location": 0.5, "costmaps": 0.5, "context": 0.5, "manual": 0.1, "navigation": 0.05,
                **{f"node:{n}": 1.0 for n in (*SERVERS, DETECTOR, PI_NODE)}}
 
-    def __init__(self, domain: int):
+    def __init__(self, domain: int, power: bool = True):
         import rclpy
         from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist
         from nav_msgs.msg import Odometry
         from rclpy.context import Context
         from rclpy.executors import SingleThreadedExecutor
         from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-        from sensor_msgs.msg import LaserScan
+        from sensor_msgs.msg import BatteryState, LaserScan
         from tf2_msgs.msg import TFMessage
 
         from billiebot_interfaces import msg, srv
@@ -96,28 +99,37 @@ class Upstream:
             "manual": n.create_publisher(msg.ManualCommand, "/motion/cmd_manual", cmd("/motion/cmd_manual")),
             "navigation": n.create_publisher(Twist, "/motion/cmd_nav", Q_CMD_UNTIMED),
             **{f"node:{x}": n.create_publisher(msg.NodeStatus, "/system/node_status", Q_LATCHED) for x in (*SERVERS, DETECTOR, PI_NODE)}}
+        if not power:                                        # battery_monitor is the one publisher of IF-ROS-16
+            n.destroy_publisher(self.pubs.pop("power"))
         # The observer keeps everything: a deep queue, no deadline.
         deep = lambda durable: QoSProfile(reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, depth=1000,   # noqa: E731
                                           durability=DurabilityPolicy.TRANSIENT_LOCAL if durable else DurabilityPolicy.VOLATILE)
         self.seen: dict[str, list[tuple[float, Any]]] = {}
         for kind, topic, durable in ((msg.MotionAuthorization, "/safety/motion_authorization", False), (msg.MotionCommand, "/motion/cmd_authorized", False),
                                      (msg.BaseStatus, "/base/status", False), (msg.SafetyStatus, "/safety/status", True),
-                                     (msg.NodeStatus, "/system/node_status", True), (Odometry, "/odom", False), (msg.RuntimeIdentity, "/system/runtime_identity", True)):
+                                     (msg.NodeStatus, "/system/node_status", True), (msg.PowerStatus, "/power/status", True),
+                                     (msg.BatteryRaw, "/sensor_nano/battery_raw", False), (BatteryState, "/battery_state", False), (msg.SensorNanoStatus, "/sensor_nano/status", True),
+                                     (msg.ShutdownStatus, "/safety/shutdown_status", True), (Odometry, "/odom", False), (msg.RuntimeIdentity, "/system/runtime_identity", True)):
             got = self.seen.setdefault(topic, [])
             n.create_subscription(kind, topic, lambda m, got=got: got.append((time.time(), m)), deep(durable))
         s = {"open": (srv.OpenSession, "/operator/open_session"), "close": (srv.CloseSession, "/operator/close_session"),
              "request": (srv.RequestMotion, "/safety/request_motion"), "release": (srv.ReleaseMotion, "/safety/release_motion"),
              "stop": (srv.RequestStop, "/safety/stop"), "clear": (srv.ClearFault, "/safety/clear_fault"),
-             "confirm": (srv.ConfirmAreaClear, "/safety/confirm_area_clear")}
+             "confirm": (srv.ConfirmAreaClear, "/safety/confirm_area_clear"), "shutdown": (srv.RequestShutdown, "/safety/request_shutdown")}
         self.services = {k: (t, n.create_client(t, name)) for k, (t, name) in s.items()}
         self.session, self.beat = "", 0
         self.mission = ("mission-1", False)                 # identifier, active
         self.speed: dict[str, tuple[float, float] | None] = {"manual": None, "navigation": None}
         self.positions: float | None = None                 # distance of the dog ahead of the footprint [m]
         self.identities = ("", "")                          # configuration, motion
-        self.silent: set[str] = set()
+        self.silent: set[str] = set() if power else {"power"}
+        # How this mission manager answers a cancellation request of the supervisor: (result, delay [s]); None: not at all.
+        self.cancel: tuple[int, float] | None = (msg.MissionStatusV2.CANCEL_CONFIRMED, 0.0)
+        self.asked: tuple[int, int] = (0, 0)                 # epoch and number of the latest request
+        self._answer_at = math.inf
+        self.power_n = 0
         self.over: dict[str, dict[str, Any]] = {}
-        self.held = {"manual": 0.004}                        # [s] from the operator's input at the gateway to its publication
+        self.held = {"manual": 0.004, "power": 0.05}                        # [s] from the operator's input at the gateway to its publication
         self.times: dict[str, list[float]] = {}
         self.sent: list[dict[str, Any]] = []                 # motion commands
         self.bound = (0, 0, 0)                               # epoch, interruption, first seen [ns]
@@ -155,6 +167,10 @@ class Upstream:
         if s is not None and (s.epoch, s.interruption) != self.bound[:2]:
             self.bound = (s.epoch, s.interruption, self.node.get_clock().now().nanoseconds)
             self._due["context"] = 0.0
+        if s is not None and s.stop_evidence.cancellation_request and (s.epoch, s.stop_evidence.cancellation_request) != self.asked:
+            self.asked = (s.epoch, s.stop_evidence.cancellation_request)
+            self._answer_at = math.inf if self.cancel is None else time.monotonic() + self.cancel[1]
+            self._due["mission"] = min(self._due["mission"], self._answer_at)
 
     # -- one message of a producer
     def emit(self, name: str, **fields) -> float:
@@ -186,12 +202,21 @@ class Upstream:
         return self.msg.OperatorHeartbeat(session_id=self.session, heartbeat_sequence=self.beat, round_trip_time=0.01)
 
     def _power(self):
-        m = self.msg.PowerStatus(validity=1, calibration_basis=1, calibrated=True, policy_established=True, policy_state=1, filtered_voltage=11.8,
-                                 voltage_uncertainty=0.1, measurement_age=0.05)
+        """A new measurement, 0.05 s old, with every status."""
+        self.power_n += 1
+        m = self.msg.PowerStatus(validity=1, calibration_basis=1, calibrated=True, policy_established=True, history_established=True, policy_state=1,
+                                 filtered_voltage=11.8, voltage_uncertainty=0.1, measurement_age=0.05, instance_id="e2-power", status_sequence=self.power_n,
+                                 measurement_known=True, measurement_instance="e2-sensor", measurement_generation=1, measurement_sequence=self.power_n)
+        m.status_stamp = self.node.get_clock().now().to_msg()
         return m
 
     def _mission(self):
-        return self.msg.MissionStatusV2(mission_id=self.mission[0], mission_active=self.mission[1], map_identity=MAP)
+        m = self.msg.MissionStatusV2(mission_id=self.mission[0], mission_active=self.mission[1], map_identity=MAP,
+                                     foreign_goal=self.msg.MissionStatusV2.FOREIGN_GOAL_NONE)
+        if time.monotonic() >= self._answer_at:
+            m.supervisor_epoch, m.cancellation_request = self.asked
+            m.cancellation_result = self.cancel[0]
+        return m
 
     def _scan(self):
         m = self.types["LaserScan"](range_min=0.1, range_max=12.0, angle_min=-math.pi, angle_max=math.pi, angle_increment=math.pi / 90, ranges=[3.0] * 180)
@@ -288,9 +313,10 @@ FRONT = 0.281                                                # [m] foremost foot
 class Chain:
     def __init__(self, procs, run_dir: Path, domain: int, evidence, *, inputs: dict[str, str] | None = None, eligible: dict | None = None,
                  motor_faults=(), motor_config: dict | None = None, sensor_faults=(), env: dict[str, dict[str, str]] | None = None,
-                 peer_inputs: dict[str, str] | None = None, wait: bool = True, absent=(), durable: bool = False):
+                 peer_inputs: dict[str, str] | None = None, wait: bool = True, absent=(), durable: bool = False,
+                 battery_chain: bool = False, policy: dict | None = None, history: dict | None = {}, volts: float = 11.8, coordinator: bool = False):
         self.procs, self.run_dir, self.domain, self.evidence, self.env = procs, Path(run_dir), domain, evidence, env or {}
-        self.inputs = inputs or qualified_inputs(self.run_dir / "inputs", accept=POWER)
+        self.inputs = inputs or qualified_inputs(self.run_dir / "inputs", accept=POWER, policy=policy if policy is not None else {} if battery_chain else None)
         self.peer_inputs = peer_inputs or self.inputs
         # The supervisor writes its latch record through to the disk before each grant and does nothing else meanwhile. On a shared CI
         # disk that took up to 0.34 s, longer than the 0.2 s its inputs may age, and it withdrew what it had just granted. These tests
@@ -298,6 +324,8 @@ class Chain:
         # run directory, for the tests of the storage itself.
         memory = Path("/dev/shm")
         self.state_dir = Path(tempfile.mkdtemp(prefix="billiebot-e2-state-", dir=self.run_dir if durable else memory if os.access(memory, os.W_OK) else None))
+        if battery_chain and history is not None:            # None: none is known, as on a robot
+            battery.write_history(self.state_dir, **history)
         self.altered: set[tuple[str, int]] = set()           # statuses a host fault changed: (instance, sequence)
         self.clock = [time.time() - time.monotonic()]
         self.provider = self.run_dir / "eligibility.json"
@@ -307,16 +335,21 @@ class Chain:
             self.provider.write_text(json.dumps(spec))
             code = ROOT / "billiebot_ws/src/billiebot_tests/e2/synthetic_eligibility"
             self.eligible_env = {"E2_SYNTHETIC_ELIGIBILITY": str(self.provider), "PYTHONPATH": f"{code}:{os.environ.get('PYTHONPATH', '')}"}
-        self.motor = self._simulator("motor", "motor_nano", motor_faults, {"boot_silent_ms": 1000, **(motor_config or {})})
-        self.sensor = self._simulator("sensor", "sensor_nano", sensor_faults, {"boot_silent_ms": 500})
-        self.up = Upstream(domain)
+        self.replaced: list = []                             # Motor Nano simulators no longer connected; their wire is judged as well
+        self.motor_config = {"boot_silent_ms": 1000, **(motor_config or {})}
+        self.sensor_config = {"boot_silent_ms": 500, "sources": {"adc_count": round(battery.count(volts))}}
+        self.motor = self._simulator("motor", "motor_nano", motor_faults, self.motor_config)
+        self.sensor = self._simulator("sensor", "sensor_nano", sensor_faults, self.sensor_config)
+        self.up = Upstream(domain, power=not battery_chain)
         self.starts: dict[str, int] = {}
         self.running: dict[str, Driver] = {}
         self.windows: list[dict[str, Any]] = []              # when motion is permitted
         self.trials: list[dict[str, Any]] = []
         self.caps: list[dict[str, Any]] = []                 # when a protection limits the target inside a window
         self.up.start()
-        for name in ("monitor", "peer", "supervisor", "arbiter", "sensor_nano_driver", "motor_nano_driver"):
+        self.battery_chain = battery_chain
+        for name in ("monitor", "peer", "supervisor", "arbiter", *(["battery_monitor"] if battery_chain else []),
+                     *(["shutdown_coordinator"] if coordinator else []), "sensor_nano_driver", "motor_nano_driver"):
             if name not in absent:                           # a test starts it later
                 self.start(name)
         if wait:
@@ -346,10 +379,12 @@ class Chain:
                 package, launch = "billiebot_common", "runtime_identity"
                 own = {"host_id": host, "host_role": host, "artifact_file": self.run_dir / f"{label}-identity.json"}
             else:
-                package, launch = "billiebot_safety", {"supervisor": "safety_supervisor", "arbiter": "motion_arbiter"}[name]
+                package, launch = "billiebot_safety", {"supervisor": "safety_supervisor", "arbiter": "motion_arbiter"}.get(name, name)
                 own = {"host_id": HOST, "host_role": HOST}
                 if name == "supervisor":
                     own.update(peer_host_id=PEER, state_dir=self.state_dir)
+                if name in ("battery_monitor", "shutdown_coordinator"):
+                    own.update(state_dir=self.state_dir)
             a = {"output_dir": out, "data_source": "MOCK", **(inputs or (self.peer_inputs if name == "peer" else self.inputs)), **own, **args}
             argv = ["ros2", "launch", package, f"{launch}.launch.py"] + [f"{k}:={v}" for k, v in a.items() if str(v)]
             d = Driver(self.procs.start(label, argv, env=env), out / "effective" / "identity.json")
@@ -372,7 +407,8 @@ class Chain:
         return self.up.safety
 
     def base(self):
-        return self.up.seen["/base/status"][-1][1]
+        """The driver's newest status. A driver that is still starting has published none: that is waited for."""
+        return wait_for(lambda: self.up.seen["/base/status"], 15.0, "the first status of the motor driver", 0.01)[-1][1]
 
     def until(self, predicate: Callable[[Any], bool], timeout_s: float, what: str, topic: str = "/safety/status", after: float = 0.0):
         """First message on a topic, published after `after`, that satisfies the predicate: (stamp, message)."""
@@ -485,11 +521,12 @@ class Chain:
         self.forbid(time.time() + STOP_BOUND + LATENCY)
         return t
 
-    def clear(self, codes=(), timeout_s: float = 25.0) -> None:
+    def clear(self, codes=(), timeout_s: float = 25.0, allowed=None) -> None:
         """Clears the given latches and whatever else is latched, until none is left. After a crash DDS keeps the old
-        endpoint for its lease of 10 s; until then a restarted sole publisher counts as the second one."""
+        endpoint for its lease of 10 s; until then a restarted sole publisher counts as the second one. allowed: nothing else may be latched."""
         end = time.monotonic() + timeout_s
         while True:
+            assert allowed is None or self.latched() <= set(allowed), (self.latched(), self.describe())
             r = self.up.call("clear", caller=GATEWAY, session_id=self.up.session, fault_codes=sorted(self.latched() | set(codes)))
             codes = ()
             time.sleep(0.15)                             # a lasting cause latches again at the next graph sample
@@ -498,6 +535,26 @@ class Chain:
             if time.monotonic() > end:
                 raise AssertionError(f"not cleared: {list(r.reasons)} {[(x.item, x.reason) for x in r.refused]}")
             time.sleep(0.1)
+
+    def signal_sensor(self) -> float:
+        """The next signal to the Sensor Nano simulator (faults with the trigger at_signal). Returns the time."""
+        os.kill(self.sensor.record["pid"], signal.SIGUSR1)
+        return time.time()
+
+    def signal_motor(self) -> float:
+        os.kill(self.motor.record["pid"], signal.SIGUSR1)
+        return time.time()
+
+    def reconnect(self, which: str) -> None:
+        """Someone connects a healthy device of the right kind ("motor" or "sensor") and starts its driver again."""
+        self.running[f"{which}_nano_driver"].stop()
+        old = getattr(self, which)
+        old.stop()
+        if which == "motor":
+            self.replaced.append(old)
+        name = f"{which}{self.starts[f'{which}_nano_driver'] + 1}"
+        setattr(self, which, self._simulator(name, f"{which}_nano", (), self.motor_config if which == "motor" else self.sensor_config))
+        self.start(f"{which}_nano_driver")
 
     def trial(self, kind: str, event: float, limit: float, **more) -> None:
         """One timed loss of authority. event: the initiating instant (last valid evidence, kill, request); limit: how long the
@@ -512,12 +569,17 @@ class Chain:
             self.forbid(time.time() + 0.30 + STOP_BOUND + LATENCY)
         time.sleep(0.45)
         ids = {n: self.running[n].identity() for n in ("supervisor", "peer")}
-        for name in ("motor_nano_driver", "sensor_nano_driver", "arbiter", "supervisor", "monitor", "peer"):
-            self.running[name].stop()
+        if "motor_nano_driver" in self.running:              # its last zero is on the wire before anything else ends
+            self.running["motor_nano_driver"].stop()
+        rest = [d for name, d in self.running.items() if name != "motor_nano_driver"]
+        for d in rest:                                       # nothing they do reaches the wire any more: no order among them
+            d.process.ask_to_stop()
+        for d in rest:
+            d.stop()
         self.motor.stop()
         self.sensor.stop()
         self.up.close()
-        trace = wire(self.motor)
+        trace = sorted((row for sim in (*self.replaced, self.motor) for row in wire(sim)), key=lambda row: row[0])
         seen = self.up.seen
         leases = [{"kind": "lease", "t": stamp_s(m.header), "validity": m.validity_duration, "sequence": m.sequence, "epoch": m.epoch,
                    "interruption": m.interruption, "source": m.source.value, "envelope": m.envelope.envelope_id,
@@ -527,15 +589,22 @@ class Chain:
                      "v": m.linear_velocity, "w": m.angular_velocity, "source": m.source.value, "sequence": m.lease_sequence}
                     for _, m in seen["/motion/cmd_authorized"]]
         base = [[t, stamp_s(m.header), m.driver_state, list(map(int, m.target_cpf)), list(map(float, m.measured_cpf)), m.command_acknowledged,
-                 m.zero_command, list(m.reasons)[:2], m.instance_id, m.status_sequence, m.measured_valid, m.measurement_age] for t, m in seen["/base/status"]]
+                 m.zero_command, list(m.reasons)[:2], m.instance_id, m.status_sequence, m.measured_valid, m.measurement_age,
+                 m.rejected_samples, m.resets_detected] for t, m in seen["/base/status"]]
         status = [[t, stamp_s(m.header), m.instance_id, m.system_mode, m.interruption, m.active_envelope.envelope_id, m.proximity_hold_active,
-                   [f.code for f in m.latched_faults], m.stop_evidence.measured_cessation, m.stop_evidence.cessation_delay, m.stop_evidence.cause]
+                   [f.code for f in m.latched_faults], m.stop_evidence.measured_cessation, m.stop_evidence.cessation_delay, m.stop_evidence.cause,
+                   stamp_s(N(stamp=m.stop_evidence.revoked_at))]
                   for t, m in seen["/safety/status"]]
         (self.run_dir / "chain.json").write_text(json.dumps({
             "clock_offset_s": self.clock, "windows": [{**w, "end": min(w["end"], 1e12)} for w in self.windows], "trials": self.trials, "caps": [{**c, "end": min(c["end"], 1e12)} for c in self.caps], "wire": trace, "status": status,
-            "leases": leases, "commands": commands, "base": base, "upstream": self.up.sent, "upstream_times": self.up.times,
-            **{key: [ln for p in self.procs.processes if p.name.startswith(name) for ln in p.output().splitlines() if '"decision"' in ln]
-               for key, name in (("decisions", "supervisor"), ("driver_decisions", "motor_nano_driver"))}}))
+            "leases": leases, "commands": commands, "base": base, "requests": [[stamp_s(m.header), m.instance_id, m.shutdown_request, m.shutdown_reason, m.system_mode] for _, m in seen["/safety/status"]],
+            "shutdown": [[stamp_s(m.header), m.instance_id, m.shutdown_request, m.phase, m.records_flushed, m.clean_marker_written, m.operator_notified, list(m.failures)]
+                         for _, m in seen["/safety/shutdown_status"]],
+            "power": [[stamp_s(N(stamp=m.status_stamp)), m.instance_id, m.policy_state, m.critical_latched, m.history_established, m.validity] for _, m in seen["/power/status"]],
+            "upstream": self.up.sent, "upstream_times": self.up.times,
+            **{key: [ln for p in self.procs.processes if p.name.startswith(name) for ln in p.output().splitlines() if f'"{kind}"' in ln]
+               for key, name, kind in (("decisions", "supervisor", "decision"), ("driver_decisions", "motor_nano_driver", "decision"),
+                                       ("driver_diagnostics", "motor_nano_driver", "diagnostic"))}}))
         waits = [r["written"] - r["monotonic"] for _, r in self.decisions("supervisor") if "written" in r]
         self.evidence.set(longest_wait_for_the_latch_record_s=round(max(waits, default=0.0), 4))
         self.evidence.set(configuration_identity=";".join(f"{h}={ids[n]['configuration_sha256']}" for h, n in ((HOST, "supervisor"), (PEER, "peer"))))
@@ -544,8 +613,8 @@ class Chain:
             self.evidence.identity(json.loads(f.read_text()), f)
         assert abs(self.clock[0] - self.clock[1]) < 0.005, f"the clock was stepped during the test: {self.clock}"
         assert {c for _, c, _ in trace} <= {"b", "e", "m", "r"}
-        assert not overlapping(self.motor, REPLY), "a request was sent while the previous one was open"
-        starts = check_restarts(self.motor)
+        assert not any(overlapping(sim, REPLY) for sim in (*self.replaced, self.motor)), "a request was sent while the previous one was open"
+        starts = [x for sim in (*self.replaced, self.motor) for x in check_restarts(sim)]
         self.evidence.set(starts=len(starts), oldest_restart_zero_s=round(max((r["t"] - r["zero"] for r in starts), default=0.0), 4))
         moving = [(t, x) for t, c, x in trace if c == "m" and x != (0, 0)]
         outside = [(round(t, 4), x) for t, x in moving if not any(w["start"] <= t <= w["end"] for w in self.windows)]
@@ -570,53 +639,48 @@ class Chain:
         """Whatever the outcome: the record goes to the evidence of the run."""
         self.up.close()
         if self.state_dir.is_dir():
-            shutil.copytree(self.state_dir, self.run_dir / "state", dirs_exist_ok=True)
+            shutil.copytree(self.state_dir, self.run_dir / "state", dirs_exist_ok=True,
+                            ignore=lambda d, names: [n for n in names if (Path(d) / n).is_fifo()])      # a test's own; to open one waits for ever
             shutil.rmtree(self.state_dir)
 
     def decisions(self, name: str) -> list[tuple[float, dict[str, Any]]]:
         """(system time, record) of every decision the processes of this name logged. They state their monotonic clock, which is one
         clock for the whole host; its offset to system time is the mean of those at both ends of the run (`decision_error`)."""
         offset = sum(self.clock) / len(self.clock)
-        rows = [json.loads(x[x.index("{"):]) for p in self.procs.processes if p.name.startswith(name) for x in p.output().splitlines() if '"decision"' in x]
-        return [(r["monotonic"] + offset, r) for r in rows]
+        return [(r["monotonic"] + offset, r) for rows in self.logs(name) for r in rows]
+
+    def logs(self, name: str) -> list[list[dict[str, Any]]]:
+        """The decision records of each process of this name, as logged."""
+        return [[json.loads(x[x.index("{"):]) for x in p.output().splitlines() if '"decision"' in x] for p in self.procs.processes if p.name.startswith(name)]
 
     @property
     def decision_error(self) -> float:
         return timing.ACROSS + abs(self.clock[-1] - self.clock[0])
 
-    def confirmed(self, t0: float, end: float) -> dict[str, Any]:
-        """What the supervisor that was alive at t0 says about the wheels after a revocation in [t0, end). Asserted (INC4B-F03): the
-        driver did publish two stationary measurements after that revocation, both at most 0.5 s old then, and every status in between."""
+    def confirmed(self, t0: float, end: float, held_up: bool = False) -> dict[str, Any]:
+        """What the supervisor that was alive at t0 says about the wheels after a revocation in [t0, end). Asserted (INC4B-F03, INC5B2-V01): that supervisor
+        decided it for this revocation, and the driver did publish the two measurements it decided on (`standstill`).
+        held_up: the test holds up the supervisor's loop. Then the status leaves later than the decision, and what waited is dated to the beginning of the gap."""
         got = self.up.seen["/safety/status"]
         me = [m.instance_id for _, m in got if stamp_s(m.header) <= t0][-1:]
         rows = [m for _, m in got if [m.instance_id] == me and t0 <= stamp_s(m.header) < end]
+        nothing = dict.fromkeys(("supervisor_confirmed_sample", "supervisor_confirmation", "supervisor_decided", "supervisor_publication_latency",
+                                 "supervisor_pair", "supervisor_adjustment"))
         for m in rows:
             e = m.stop_evidence
             revoked = e.revoked_at.sec + e.revoked_at.nanosec * 1e-9
-            if e.authorization_revoked and revoked >= t0 - 0.005 and e.measured_cessation == e.CESSATION_CONFIRMED:
-                at, sample = stamp_s(m.header), revoked + e.cessation_delay
-                assert self.pair(revoked, sample, at), f"confirmed at {at} without two adjoining stationary measurements after {revoked}"
-                return {"supervisor_confirmed_sample": sample - t0, "supervisor_confirmation": at - t0, "supervisor_result": "confirmed"}
-        return {"supervisor_confirmed_sample": None, "supervisor_confirmation": None,
-                "supervisor_result": "not confirmed before the next event" if rows else "unavailable: the supervisor had ended"}
-
-    def pair(self, revoked: float, sample: float, at: float) -> list[int]:
-        """Sequence numbers of the driver's statuses that show it: two stationary measurements, the second one `sample`, received
-        by the test without a gap. A status in between may say that its poll failed; it may not report motion."""
-        rows = [m for _, m in self.up.seen["/base/status"] if stamp_s(m.header) <= at]
-        for k, m in enumerate(rows):
-            if not (m.measured_valid and abs(stamp_s(m.header) - sample) < 0.012 and max(map(abs, m.measured_cpf)) < 1.0):
-                continue
-            for back in range(k - 1, -1, -1):
-                b, after = rows[back], rows[back + 1]
-                if b.instance_id != m.instance_id or b.status_sequence + 1 != after.status_sequence:
-                    break
-                if b.measured_valid:
-                    still = max(map(abs, b.measured_cpf)) < 1.0 and (b.rejected_samples, b.resets_detected) == (m.rejected_samples, m.resets_detected)
-                    if still and stamp_s(b.header) > revoked and at - stamp_s(b.header) <= 0.5 + 0.002:
-                        return [b.status_sequence, m.status_sequence]
-                    break
-        return []
+            if e.authorization_revoked and t0 - 0.005 <= revoked < end and e.measured_cessation == e.CESSATION_CONFIRMED:
+                claim = standstill.Claim(stamp_s(m.header), revoked, e.cessation_delay)
+                base = [standstill.Measurement(stamp_s(b.header), b.instance_id, b.status_sequence, b.measured_valid, tuple(b.measured_cpf),
+                                               (b.rejected_samples, b.resets_detected)) for _, b in self.up.seen["/base/status"]]
+                offset = sum(self.clock) / len(self.clock)
+                logs = [[(r["monotonic"] + offset, r["decision"]) for r in rows] for rows in self.logs("supervisor")]
+                offers = [x for d in sorted(self.run_dir.glob("supervisor*-host")) for x in standstill.offers(d)]
+                found = standstill.judge(claim, base, logs, self.decision_error, offset=offset, held_up=held_up, offers=offers)
+                if found.get("supervisor_decided") is not None:
+                    found["supervisor_decided"] -= t0
+                return {**nothing, "supervisor_confirmed_sample": revoked + e.cessation_delay - t0, "supervisor_confirmation": claim.published - t0, **found}
+        return {**nothing, "supervisor_result": "not confirmed before the next event" if rows else "unavailable: the supervisor had ended"}
 
     def timing(self, trace, allowance: float = LATENCY) -> dict[str, list[dict[str, Any]]]:
         """Every trial's separate instants (e2_harness/timing.py), relative to its event, after finish(). Asserted here:
@@ -662,7 +726,7 @@ class Chain:
             r["firmware_auto_stop"], r["auto_stop_after_last_m"] = since(stop), after
             still = timing.stationary(rows, t0 + (z if z is not None else r["last_nonzero_executed"]), end)
             r["first_stationary_sample"], r["second_stationary_sample"] = map(since, still)
-            r.update(self.confirmed(t0, end))
+            r.update(self.confirmed(t0, end, x.get("held_up", False)))
             out.setdefault(x["kind"], []).append(r)
             if not x.get("no_zero"):
                 assert z is not None, (x, r)

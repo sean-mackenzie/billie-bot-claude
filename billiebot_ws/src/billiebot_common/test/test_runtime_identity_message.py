@@ -19,7 +19,7 @@ from billiebot_common.runtime_identity.host_monitor import Q_LATCHED, TOPIC
 from billiebot_common.runtime_identity.qos import IF_ROS_26_SUBSCRIBER
 from billiebot_common.runtime_identity.message import qualification_message, to_message
 
-from conftest import FIRMWARE_RUNNING, NOW, dump, pqr_doc, resolved
+from conftest import FIRMWARE_RUNNING, HARDWARE_RUNNING, NOW, pqr_doc, pqr_file, resolved
 
 pytestmark = pytest.mark.usefixtures("configuration_evidence")  # conftest: the identity each test resolved
 
@@ -62,8 +62,8 @@ def test_default_configuration_is_unqualified_in_the_message(artifact):
 
 
 def test_valid_synthetic_record_maps_field_by_field(artifact, tmp_path):
-    rec = dump(tmp_path / "pqr.yaml", pqr_doc())
-    a = artifact("PHYSICAL", pqr=rec, firmware_identity=FIRMWARE_RUNNING)
+    rec = pqr_file(tmp_path / "pqr.yaml", pqr_doc())
+    a = artifact("PHYSICAL", pqr=rec, firmware_identity=FIRMWARE_RUNNING, hardware_identity=HARDWARE_RUNNING)
     q, src = to_message(a).qualification, a["qualification"]
     assert q.record_status == QualificationStatus.RECORD_VALID and q.version_known and q.record_version == 1
     assert q.record_sha256 == src["record_sha256"] and len(q.record_sha256) == 64
@@ -71,7 +71,12 @@ def test_valid_synthetic_record_maps_field_by_field(artifact, tmp_path):
     assert q.configuration_match == QualificationStatus.MATCH_NOT_ESTABLISHED
     # the EVALUATED result, not the record's declared `authorized_modes.manual: true`
     assert src["declared_modes"]["manual"] is True and q.manual_authorized is False
-    assert list(q.authorized_activities) == ["CA-1"] and list(q.reasons) == src["reasons"]
+    assert list(q.authorized_activities) == ["CB-2"] and list(q.reasons) == src["reasons"]
+    # stage, scope, restrictions and what stands against each mode (4.0.0)
+    assert (q.qualification_stage, q.mission_scope) == (QualificationStatus.STAGE_V1, QualificationStatus.MISSION_SCOPE_NOT_PERMITTED)
+    assert q.supersession == QualificationStatus.SUPERSESSION_CONSISTENT and q.hardware_match == QualificationStatus.MATCH_MATCHED
+    assert list(q.manual_unmet) == src["modes"]["manual"]["unmet"] and "stage_evidence" in q.manual_unmet and "qualification_stage" in q.mission_unmet
+    assert list(q.restrictions) == src["restrictions"] and list(q.map_ids) == []
 
 
 def test_invalid_record(artifact, tmp_path):

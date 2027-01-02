@@ -168,6 +168,40 @@ def test_adc_out_of_range_is_carried_with_a_valid_crc():
     assert [r.adc_mean for k, r in recs if k == "B"][:2] == [1100.0, 700.0]
 
 
+@pytest.mark.parametrize("fault, params, lost", [
+    ("truncated", {}, 2), ("truncated", {"bytes": 1}, 2), ("truncated", {"bytes": 500}, 2),       # 500: only the LF is missing
+    ("interleaved", {}, 2), ("interleaved", {"mode": "alternate"}, 2)])
+def test_broken_framing_loses_exactly_the_records_involved(fault, params, lost):
+    """The reference decoder accepts nothing of the damaged lines and is in step again with the next complete line."""
+    d = device(faults=[{"fault": fault, "trigger": {"at_record": 20}, "clear": {"count": 1}, "params": params}])
+    raw = lines_until(d, APP0 + SETUP_US + 1_000_000)
+    recs, errors, stats = parse(raw)
+    clean, _, _ = parse(lines_until(device(), APP0 + SETUP_US + 1_000_000))
+    seqs = [r.seq for _, r in recs]
+    assert (stats.sequence_gaps, stats.records_missed) == (1, lost) and sorted(set(range(max(seqs))) - set(seqs)) == [19, 20]
+    assert len(errors) == {"truncated": 1, "interleaved": 2}[fault]
+    good = {r.seq: vars(r) for _, r in clean}
+    assert all(vars(r) == good[r.seq] for _, r in recs), "what is accepted is what the firmware formed"
+
+
+def test_a_pair_is_not_held_over_a_reset():
+    d = device(faults=[{"fault": "interleaved", "trigger": {"at_record": 1}, "clear": {"count": 1}}, {"fault": "reset", "trigger": {"at_us": APP0 + 5_000}}])
+    recs, errors, _ = parse(lines_until(d, 2 * APP0 + SETUP_US + 500_000))
+    assert not errors and [r.seq for _, r in recs][:3] == [0, 1, 2]
+
+
+def test_a_level_holds_while_it_is_active_and_starts_on_a_signal():
+    d = device(faults=[{"fault": "adc_level", "trigger": {"at_signal": 2}, "clear": {"duration_us": 1_000_000}, "params": {"value": 330.0}}])
+    d.advance_to(APP0 + SETUP_US + 1_000_000)
+    d.signals += 1
+    d.advance(500_000)
+    assert all(r.adc_mean == 700.0 for k, r in parse(d.read())[0] if k == "B")
+    d.signals += 1
+    d.advance(2_000_000)
+    values = [r.adc_mean for k, r in parse(d.read())[0] if k == "B"]
+    assert values.count(330.0) == 5 and values[0] == 330.0 and values[-1] == 700.0
+
+
 def test_input_is_ignored_and_baud_mismatch_is_noise():
     d = device()
     d.write(b"anything\r")

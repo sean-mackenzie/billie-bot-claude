@@ -59,17 +59,18 @@ def repository_inputs() -> dict[str, str]:
 
 def qualified_inputs(directory: Path, *, motor=(1, 1), encoder=(1, 1), pqr: dict | None = None, firmware: dict | None = None,
                      omit: tuple[str, ...] = (), signs: bool = True, imu: bool = False, planned: bool = True, accept: dict | None = None,
-                     override: Path | None = None) -> dict[str, str]:
-    """Direction-qualified synthetic inputs (the positive control), or with one part changed or omitted."""
+                     override: Path | None = None, policy: dict | None = None, modes: bool = False) -> dict[str, str]:
+    """Direction-qualified synthetic inputs (the positive control), or with one part changed or omitted. modes: with a record that states every
+    prerequisite of both modes instead, under which no nonphysical process runs."""
     d = Path(directory)
     d.mkdir(parents=True, exist_ok=True)
-    root = synthetic.config_root(d / "root", planned=planned)
+    root = synthetic.config_root(d / "root", planned=planned, policy=policy)
     acc = synthetic.accepted(d, motor, encoder, signs=signs, imu=imu or not signs, **({"extra": accept} if accept else {}))
     out = {**NON_OPERATIONAL_INPUTS, "config_root": str(root), "accepted": str(acc)}
     if override is not None:
         out["override"] = str(override)
     res, _ = resolver.run({**out, "output_dir": str(d / "first"), "host_role": "development"}, {})
-    out["pqr"] = str(synthetic.direction_record(d, res.identity["motion_relevant_sha256"], acc, **(pqr or {})))
+    out["pqr"] = str((synthetic.mode_record if modes else synthetic.direction_record)(d, res.identity["motion_relevant_sha256"], acc, **(pqr or {})))
     out["firmware_identity"] = str(synthetic.firmware_record(d, **(firmware or {})))
     for name in omit:
         out[name] = "none"
@@ -104,11 +105,15 @@ class HostFaults:
     """Faults on the host side of an installed driver's port or executor: e2/host_faults/sitecustomize.py, which
     documents them. They reach the process through its environment only."""
 
-    def __init__(self, run_dir: Path, name: str, watch_targets: bool = False):
+    def __init__(self, run_dir: Path, name: str, watch_targets: bool = False, watch_wheels: bool = False, watch_role: bool = False):
         self.control = Path(run_dir) / f"{name}-host"
         self.control.mkdir()
         if watch_targets:
             (self.control / "watch_targets").touch()
+        if watch_wheels:
+            (self.control / "watch_wheels").touch()
+        if watch_role:
+            (self.control / "watch_role").touch()
         code = ROOT / "billiebot_ws/src/billiebot_tests/e2/host_faults"
         self.env = {"E2_HOST_FAULTS": str(self.control), "PYTHONPATH": f"{code}:{os.environ.get('PYTHONPATH', '')}"}
 
@@ -116,6 +121,7 @@ class HostFaults:
         self._order("short_write", {"bytes": k})
 
     def cut_next_zero(self, k: int) -> None:
+        """The first zero after a fault shows on the wire (no reply, or counts back near zero): the driver's answer to it, not a zero of another cause."""
         self._order("zero_write", {"bytes": k})
 
     def stall(self) -> None:
@@ -138,9 +144,17 @@ class HostFaults:
         """Every second BaseStatus contradicts itself; None: no longer."""
         self._order("contradict", None if case is None else {"case": case})
 
-    def disk(self, delay_s: float = 0.0, fail: str = "") -> None:
-        """Slow or failing flushes from now on; without arguments the storage is in order again."""
-        self._order("disk", {"delay_s": delay_s, "fail": fail} if delay_s or fail else None)
+    def disk(self, delay_s: float = 0.0, fail: str = "", request: bool = False) -> None:
+        """Slow or failing flushes from now on; without arguments the storage is in order again. request: only those of a record with a request for a shutdown."""
+        self._order("disk", {"delay_s": delay_s, "fail": fail, "request": request} if delay_s or fail else None)
+
+    def hold_power(self, policy: int, file: Path) -> None:
+        """The battery monitor stops between the flush of this policy state to `file` and the first message that would tell of it."""
+        self._order("hold_power", {"policy": policy, "file": str(file)})
+
+    def role(self, healthy_at: float, failed_at: float) -> None:
+        """The Sensor Nano driver publishes a status at the first time and finds a failed role at the second."""
+        self._order("role", {"healthy_at": healthy_at, "failed_at": failed_at})
 
     def late_command(self, on: bool) -> None:
         self._order("late_command", {} if on else None)
@@ -315,6 +329,12 @@ class Station:
         self.executor.shutdown()
         self.node.destroy_node()
         self._rclpy.shutdown(context=self.context)
+
+
+def diagnostics(output: str, offset_s: float) -> list[dict[str, Any]]:
+    """The diagnostic records of a motor_nano_driver's log (OD-INC4C-02), each with its wall time `t`."""
+    rows = [json.loads(line[line.index("{"):]) for line in output.splitlines() if '"diagnostic"' in line]
+    return [{**r, "t": r["monotonic"] + offset_s} for r in rows]
 
 
 # --------------------------------------------------------------------------------- serial traces

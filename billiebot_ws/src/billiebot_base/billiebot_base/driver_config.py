@@ -18,7 +18,7 @@ motor and encoder signs in effect; a valid PQR recording the direction and encod
 both wheels (which the record schema ties to VO-06 evidence and a harness identity); and that record
 matching the running firmware, the motion-relevant configuration and the accepted calibration record. It
 is not the operational-mode approval: which mode is authorized is the supervisor's decision, carried by
-the lease, and the full refusal matrix is INC-5.
+the lease (billiebot_safety).
 
 Sign consistency. The RevB PID compares its target with its own encoder count: both are in the firmware's
 frame. In steady state the raw count of a wheel therefore moves in the direction of the argument sent, and
@@ -81,6 +81,10 @@ REQUIRED = ("wheel_radius", "wheel_separation", "encoder_counts_per_wheel_rev", 
             "firmware_pid_interval", "firmware_auto_stop_interval", "firmware_min_effective_target")
 SIGN_GATE = "motor.closed_loop_nonzero"
 PQR_PREREQUISITES = (("motor_direction_encoder_sign", "direction and encoder-sign qualification (VO-06)"),
+                     ("internal_negative_feedback", "internal negative feedback of both channels (VO-06)"),
+                     ("wheel_signs", "wheel signs in effect"),
+                     ("owner_acceptance", "owner acceptance"),
+                     ("hardware_applicability", "harness and DD-01 arrangement"),
                      ("firmware_applicability", "firmware applicability"),
                      ("configuration_identity", "motion-relevant configuration identity"),
                      ("accepted_calibration_record", "accepted-calibration record"),

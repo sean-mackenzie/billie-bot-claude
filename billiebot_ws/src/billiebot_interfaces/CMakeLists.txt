@@ -73,6 +73,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SensorRecordStatus.msg"
   "msg/SourceAvailability.msg"
   "msg/StopEvidence.msg"
+  "msg/ShutdownStatus.msg"
   "msg/StoreStatus.msg"
   "msg/StructuredRecord.msg"
   "msg/ThermalCandidate.msg"
@@ -86,6 +87,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/ReleaseMotion.srv"
   "srv/RequestMotion.srv"
   "srv/RequestStop.srv"
+  "srv/RequestShutdown.srv"
+  "srv/ShutdownStep.srv"
   # V2 actions
   "action/ExecuteMission.action"
   DEPENDENCIES

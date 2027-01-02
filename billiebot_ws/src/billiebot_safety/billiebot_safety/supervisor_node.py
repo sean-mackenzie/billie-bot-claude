@@ -33,12 +33,15 @@ from billiebot_common.runtime_identity import message as identity_message
 from billiebot_common.runtime_identity import qos as identity_qos
 from billiebot_interfaces import msg, srv
 
-from . import settings
+from . import host_clock, settings
 from .compatibility import Compatibility, Identity
 from .evidence import ReceiptClock
-from .latches import LatchStore, StoreError
+from .latches import Inhibited, LatchStore, StoreError
+from . import faults
 from . import supervisor_core as core
+from . import power_record
 from .node_common import PARAMETERS, envelope_message, parameters, run, snapshot, status_publisher
+from .spaced import Spaced
 
 LEASE, COMMAND = "/safety/motion_authorization", "/motion/cmd_authorized"
 TICK = 0.05                                          # [s] of the receipt clock and of the evaluation
@@ -57,6 +60,7 @@ class SafetySupervisor(Node):
         self.core: core.Supervisor | None = None
         self.invalid = ""
         self._last = None
+        self._spaced = Spaced()
         self._epoch, self._sequence = time.time_ns(), 0
         try:
             snap = snapshot(p)
@@ -64,11 +68,15 @@ class SafetySupervisor(Node):
             own = Identity(msg.InterfaceVersion.VERSION, msg.InterfaceVersion.DEFINITIONS_SHA256, cfg.shared_sha, cfg.motion_sha,
                            cfg.configuration_sha, cfg.data_source)
             self.core = core.Supervisor(cfg, Compatibility(own, p["host_id"], p["peer_host_id"]), LatchStore(p["state_dir"]),
-                                        time.monotonic(), time.time, lambda: uuid.uuid4().hex)
+                                        time.monotonic(), time.time, lambda: uuid.uuid4().hex, self._power_record(p["state_dir"]))
             self.node_status.configuration(cfg.configuration_sha, cfg.motion_sha)
         except (ConfigurationInvalid, StoreError, OSError) as exc:
             self.invalid = str(exc)
             self.get_logger().error(f"FLT-CFG: motion stays inhibited until a restart: {exc}")
+            self.record = self._power_record(p["state_dir"]) if p["state_dir"] else None
+            self.inhibited = Inhibited(p["state_dir"], core.FLT_CFG, core.TEXT[core.FLT_CFG], self.invalid, time.time_ns())
+            if self.record is not None:
+                self.inhibited.critical_duty(self.record(core.LOOK))
         self._offer_services()
         if self.core is None:
             self.create_timer(STANDBY_PERIOD, self._invalid_cycle)
@@ -80,6 +88,11 @@ class SafetySupervisor(Node):
         self.create_timer(TICK, self._tick)
         self.create_timer(0.1, self._graph)
         self.create_timer(cfg.timing["renewal"], self._renew)
+
+    @staticmethod
+    def _power_record(state_dir: str) -> power_record.Reader:
+        path = Path(state_dir) / power_record.FILE
+        return power_record.Reader(lambda: power_record.read(path, time.monotonic, host_clock.since_start, host_clock.host_start))
 
     # -------------------------------------------------------------------------------- inputs
     def _listen(self) -> None:
@@ -96,6 +109,8 @@ class SafetySupervisor(Node):
         plain(msg.RuntimeIdentity, identity_qos.TOPIC, identity_qos.IF_ROS_26_SUBSCRIBER, s.on_runtime_identity)
         plain(msg.LocalizationContext, "/localization/context", Q_LATCHED, s.on_localization)
         plain(msg.CostmapStatus, "/navigation/costmap_status", Q_LATCHED, s.on_costmaps)
+        plain(msg.StoreStatus, "/records/store_status", Q_LATCHED, s.on_store_status)
+        plain(msg.HostStatus, "/system/host_status", Q_STATE, s.on_host_status)
         plain(msg.MotionCommand, COMMAND, q_cmd(NOMINAL_RATE_HZ[COMMAND]), s.on_command)
         plain(LaserScan, "/scan", Q_SENSOR, lambda m, t, held: s.on_scan(core.stamp_ns(m.header), usable(m), t, self._latency(m), held))
         plain(PoseWithCovarianceStamped, "/amcl_pose", Q_STATE, lambda m, t, held: s.on_pose(m, t, self._latency(m), held))
@@ -166,8 +181,8 @@ class SafetySupervisor(Node):
 
     def _after(self, renew: bool = False) -> None:
         s = self.core
-        if not renew and s.authorized and self._key() != self._last:
-            self._evaluate()
+        if not renew and (self._last is None or (s.authorized and self._key() != self._last)):
+            self._evaluate()                                 # nothing is published before the first evaluation, whichever input came first
         now, key = time.monotonic(), self._key()
         changed = key != self._last
         self._last = key
@@ -177,12 +192,14 @@ class SafetySupervisor(Node):
         for t, text in s.log:
             self.get_logger().info(json.dumps({"monotonic": round(t, 6), "written": round(now, 6), "decision": text}))
         s.log.clear()
-        if not s.save():
+        if not self._spaced(s.save):
             self.get_logger().error(s.store_problem, throttle_duration_sec=5.0)
+        if s.store_note:
+            self.get_logger().warning(s.store_note, throttle_duration_sec=5.0)
 
     def _key(self) -> tuple:
         s = self.core
-        return s.mode, s.source, s.mission, s.interruption, s.envelope, s.hold.active, tuple(sorted(s.state.latches))
+        return s.mode, s.source, s.mission, s.interruption, s.envelope, s.hold.active, tuple(sorted(s.state.latches)), s.shutdown_id
 
     def _evaluate(self) -> None:
         now = time.monotonic()
@@ -218,7 +235,7 @@ class SafetySupervisor(Node):
         m.active_source.value = s.source
         for code, x in sorted(s.state.latches.items()):
             m.latched_faults.append(msg.LatchedFault(
-                code=code, fault_class=msg.LatchedFault.CLASS_A_LATCHING, time=Time(nanoseconds=x.time_ns).to_msg(),
+                code=code, fault_class=faults.CODES[code].cls if code in faults.CODES else msg.LatchedFault.CLASS_UNKNOWN, time=Time(nanoseconds=x.time_ns).to_msg(),
                 clearable=not s.cause(code, t) and not s.store_problem, reason=x.reason, detail=x.detail))
         m.conditions = [msg.AuthorizationCondition(condition_id=c.cid, state=c.state, evidence_age=c.age, reason=c.reason)
                         for c in s.conditions(s.source if s.authorized else s._view, t)]
@@ -230,6 +247,11 @@ class SafetySupervisor(Node):
             e.revoked_at = self._ros_time(stop.revoked)
         e.cause, e.zero_command, e.navigation_cancellation = stop.cause, stop.zero, stop.cancellation
         e.measured_cessation, e.cessation_delay = stop.cessation, stop.delay
+        e.cause_codes, e.loss_class, e.cancellation_request = stop.codes, stop.cls, stop.request
+        e.required_outcome = msg.MissionOutcome(value=stop.outcome, reason=stop.cause if stop.outcome else "", mission_id=stop.mission)
+        m.degraded_functions = s.degraded(t)
+        m.latch_record_current, m.storage_problem = not s.unsaved, s.store_problem
+        m.shutdown_request, m.shutdown_reason = s.shutdown_id, s.shutdown_reason
         self.status_publisher.publish(m)
 
     def _chain(self, t: float) -> msg.MotionChainStatus:
@@ -259,11 +281,19 @@ class SafetySupervisor(Node):
         self._publish_lease(Lease(self._epoch, self._sequence, 0, 0.0, none))
         m = msg.SafetyStatus(system_mode=msg.SafetyStatus.MODE_FAULT_LATCHED, epoch=self._epoch, instance_id=self.node_status.instance_id)
         m.header.stamp = self.get_clock().now().to_msg()
-        m.latched_faults = [msg.LatchedFault(code=core.FLT_CFG, fault_class=msg.LatchedFault.CLASS_A_LATCHING, time=m.header.stamp,
-                                             clearable=False, reason=core.TEXT[core.FLT_CFG], detail=self.invalid)]
+        r = self.inhibited
+        if self.record is not None:
+            r.critical_duty(self.record(0.0))
+        m.latched_faults = [msg.LatchedFault(code=x.code, fault_class=msg.LatchedFault.CLASS_A_LATCHING, time=Time(nanoseconds=x.time_ns).to_msg(),
+                                             clearable=False, reason=x.reason, detail=x.detail) for _, x in sorted(r.state.latches.items())]
+        m.latch_record_current, m.storage_problem = not r.unsaved, r.problem
+        if r.state.shutdown_reason:                          # requested before, on this start of the host
+            m.shutdown_request, m.shutdown_reason = r.state.shutdown_number, r.state.shutdown_reason
         m.stop_evidence.cessation_delay = math.nan
         self.status_publisher.publish(m)
-        self.node_status.update(msg.NodeStatus.STATE_FAULT, [f"{core.FLT_CFG}: {self.invalid}"])
+        self.node_status.update(msg.NodeStatus.STATE_FAULT, [f"{core.FLT_CFG}: {self.invalid}", *([r.problem] if r.problem else [])])
+        if not self._spaced(r.save):
+            self.get_logger().error(r.problem, throttle_duration_sec=5.0)
 
     # ------------------------------------------------------------------------------ services
     def _offer_services(self) -> None:
@@ -273,6 +303,8 @@ class SafetySupervisor(Node):
                     a.reasons = [f"{core.FLT_CFG}: {self.invalid}"]
                     if kind is srv.RequestStop:
                         a.accepted = True                    # nothing is authorized; a stop is never refused
+                        code = q.fault_code if q.fault_code in faults.LATCHING else core.FLT_STOP
+                        self.inhibited.latch(code, core.TEXT[code], f"{q.caller or 'unnamed caller'}: {q.reason or 'no reason given'}", time.time_ns())
                     return a
                 self._decide(lambda _, t, held: handler(q, a, t), None)
                 if kind is srv.RequestMotion and a.accepted and not self.core.authorized:
@@ -285,6 +317,7 @@ class SafetySupervisor(Node):
         serve(srv.ReleaseMotion, "/safety/release_motion", self._release)
         serve(srv.RequestStop, "/safety/stop", self._stop)
         serve(srv.ClearFault, "/safety/clear_fault", self._clear)
+        serve(srv.RequestShutdown, "/safety/request_shutdown", self._request_shutdown)
         serve(srv.ConfirmAreaClear, "/safety/confirm_area_clear", self._confirm)
 
     def _open(self, q, a, t) -> None:
@@ -299,6 +332,10 @@ class SafetySupervisor(Node):
 
     def _release(self, q, a, t) -> None:
         a.accepted, a.reasons = self.core.release_motion(q.source.value, q.session_id, q.mission_id, q.reason, t)
+
+    def _request_shutdown(self, q, a, t) -> None:
+        a.accepted, a.reasons = self.core.request_shutdown(q.caller, q.session_id, q.operator_action_evidence, q.reason, t)
+        a.shutdown_request = self.core.shutdown_id if a.accepted else 0
 
     def _stop(self, q, a, t) -> None:
         self.core.request_stop(q.caller, q.reason, q.fault_code, t)

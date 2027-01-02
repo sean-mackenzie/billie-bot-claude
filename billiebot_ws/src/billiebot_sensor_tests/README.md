@@ -49,6 +49,9 @@ Two notes specific to the Sensor Nano suite:
 > `mission.yaml`, because the shipping SAFE logic is what is under test. Nav2 is still not
 > required — the controller constructs its action client without waiting for a server.
 
+> **UT-BAT-02B publishes invented voltages on `/bench/ut_bat_02b/battery_state`**, to which the controller of that launch is
+> remapped. `/battery_state` belongs to `battery_monitor` alone. `score_battery_safe` still reads older recordings.
+
 ## Prerequisites
 
 - The BillieBot ROS 2 workspace built and sourced on the target host (Jetson or Pi 5).

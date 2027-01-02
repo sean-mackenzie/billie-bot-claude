@@ -35,6 +35,7 @@ SW_26_7 = {
     "safety.uncommanded.time": (0.3, "s", "P-MOB-18", "EA"),
     "safety.publisher_check_period": (1.0, "s", "P-SAF-05", "EA"),
     "safety.stop_confirmation_time": (3.0, "s", "P-SAF-06", "EA"),
+    "timing.clock_offset_bound": (0.020, "s", "P-TIM-01", "EA"),
     "motion.wheel_speed_limit": (0.25, "m/s", "P-MOB-10", "RQ"),
     "motion.wheel_step_factor": (2.0, "1", "P-MOB-15", "RQ"),
     "envelope.normal.linear": (0.20, "m/s", "P-MOB-11", "RQ"),
@@ -73,7 +74,8 @@ def test_every_owned_value_maps_to_its_design_row(repo_root):
     for pid, (value, unit, row, cls) in SW_26_7.items():
         e, s = eff[pid], reg[pid]
         assert (e["value"], e["unit"], s["register"], s["change_class"], e["layer"]) == (value, unit, row, cls, "nominal"), pid
-        assert s["motion_relevant"] and s["required"], pid
+        # The clock offset decides on cross-host evidence only (SW §27); it is not an input of a motion decision.
+        assert s["motion_relevant"] is (pid != "timing.clock_offset_bound") and s["required"], pid
         assert not (s["calibration_eligible"] or s["override_eligible"] or s.get("site_settable")), pid
 
 

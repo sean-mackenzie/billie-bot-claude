@@ -167,6 +167,8 @@ sensor_nano:
     imu: /imu/data
     mag: /imu/mag
     battery: /battery_state
+    # UT-BAT-02B publishes invented voltages: never on /battery_state, whose only publisher is battery_monitor (IF-ROS-15).
+    battery_synthetic: /bench/ut_bat_02b/battery_state
     battery_adc: /bench/battery/adc
     pressure: /barometer/pressure
     temperature: /barometer/temperature

@@ -126,11 +126,11 @@ def test_an_update_after_the_last_look_waits_for_the_next_cycle():
     rig = resting()
     send, done = rig.driver._send, []
 
-    def late(target, following):
+    def late(target, following, cause=""):
         if not done:
             done.append(target.counts)
             Other(lambda: rig.sup.command(0.1)).deliver()
-        return send(target, following)
+        return send(target, following, cause)
     rig.driver._send = late
     _, wire, n = one_cycle(rig)
     assert done == [(0, 0)] and wire == [("e", 0, 0), ("m", 0, 0)]

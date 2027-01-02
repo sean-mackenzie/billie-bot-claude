@@ -84,6 +84,7 @@ class SensorStream:
         self.overflows = 0
         self.stale_drops = 0
         self.resets = 0
+        self.generation = 0                      # one per settling: records of two generations are not continuous (OD-INC5-01)
         self.last_reject = ""
         self.self_check: tuple[sp.StatusRecord, float] | None = None
         self._since = math.nan                   # start of the current state
@@ -213,6 +214,7 @@ class SensorStream:
 
     def _settle(self, now: float, why: str) -> None:
         self.state, self._since, self.reason = SETTLING, now, why
+        self.generation += 1
         self._eligible_from = now + self.settings.settle_s
         self.role, self.role_reason = ROLE_IN_PROGRESS, why
         self._last_battery = None

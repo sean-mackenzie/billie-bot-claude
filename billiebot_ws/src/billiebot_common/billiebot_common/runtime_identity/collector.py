@@ -72,6 +72,8 @@ NON_PHYSICAL_ENV = "BILLIEBOT_NON_PHYSICAL"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 QUALIFIED_LIMITS = {"linear", "angular", "linear_acceleration", "angular_acceleration"}
 FIRMWARE_DEVICES = ("motor_nano", "sensor_nano")
+SUPERSESSIONS = (pqr.SUPERSESSION_NOT_EVALUATED, pqr.SUPERSESSION_CONSISTENT, pqr.SUPERSESSION_VIOLATED, pqr.SUPERSESSION_NOT_ESTABLISHED)
+MATCHES = (pqr.MATCH_NOT_EVALUATED, pqr.MATCH_MATCHED, pqr.MATCH_MISMATCHED, pqr.MATCH_NOT_ESTABLISHED)
 FIRMWARE_COMMIT = re.compile(r"^[0-9a-f]{7,40}$")  # schemas/firmware_identity.schema.yaml
 
 
@@ -126,6 +128,14 @@ def _check_qualification(q: Any) -> None:
     modes = q.get("modes")
     if not isinstance(modes, dict) or not all(isinstance(modes.get(m), dict) for m in pqr.MODES):
         raise bad("modes malformed")
+    entries = q.get("activities")
+    if not isinstance(entries, list) or not all(isinstance(e, dict) and type(e.get("in_force")) is bool for e in entries) \
+            or acts != [e.get("activity") for e in entries if e["in_force"]]:
+        raise bad("commissioning entries malformed or not those listed as authorized")
+    if rs == pqr.RECORD_VALID and (manual or mission or acts) and (q.get("supersession") != pqr.SUPERSESSION_CONSISTENT or not q.get("acceptance_decision")):
+        raise bad("authorizes something without the owner's acceptance")
+    if q.get("supersession") not in SUPERSESSIONS or q.get("hardware_match") not in MATCHES:
+        raise bad("has an unknown supersession or hardware state")
     env = q.get("qualified_envelope")
     if env is not None and (rs != pqr.RECORD_VALID or not isinstance(env, dict) or set(env) != QUALIFIED_LIMITS
                             or not all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in env.values())):
@@ -381,8 +391,8 @@ def collect(effective_dir: Path, *, host: str, data_source: str, configuration_i
         "elements": {k: el[k] for k in ELEMENTS},
         "qualification": status["qualification"],
         "build": None if not st else {k: st.get(k) for k in ("stamped_at", "git_version", "detached", "shallow")},
-        "scope": ("identity publication only: no cross-host comparison (supervisor, INC-4), no qualification "
-                  "enforcement (INC-5) and no persistence (record store, INC-7)"),
+        "scope": ("identity publication only: no cross-host comparison and no qualification enforcement (both the "
+                  "supervisor's) and no persistence (record store, INC-7)"),
     }
 
 

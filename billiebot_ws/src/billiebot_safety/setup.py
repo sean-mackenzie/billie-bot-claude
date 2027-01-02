@@ -18,13 +18,15 @@ setup(
     zip_safe=True,
     maintainer="billie",
     maintainer_email="billie@todo.todo",
-    description="BillieBot safety supervisor and motion arbiter",
+    description="BillieBot safety supervisor, motion arbiter, battery monitor and shutdown coordinator",
     license="MIT",
     tests_require=["pytest"],
     entry_points={
         "console_scripts": [
             "safety_supervisor = billiebot_safety.supervisor_node:main",
             "motion_arbiter = billiebot_safety.arbiter_node:main",
+            "battery_monitor = billiebot_safety.battery_node:main",
+            "shutdown_coordinator = billiebot_safety.shutdown_node:main",
         ],
     },
 )

@@ -18,7 +18,7 @@ from billiebot_common.config.resolver import (ENVIRONMENT, GENERATED_MARKER, GEN
                                               clear_outputs, main, resolve_and_write, run, select_inputs,
                                               select_output_dir, write_outputs)
 
-from conftest import (FIRMWARE_RUNNING, NOW, acc_rec, accepted_file, dump, override_file, pqr_doc, site_doc,
+from conftest import (FIRMWARE_RUNNING, NOW, acc_rec, accepted_file, dump, override_file, pqr_doc, pqr_file, site_doc,
                       site_file)
 
 PAST = {"measured_utc": "2026-01-05T10:00:00Z", "accepted_utc": "2026-01-06T10:00:00Z"}
@@ -40,7 +40,7 @@ def _ovr(directory, value, name="local.calibration-override.yaml"):
 def test_cli_and_launch_helper_resolve_equivalent_inputs_identically(full_root, tmp_path):
     acc = accepted_file(tmp_path, {"drive.wheel_separation": acc_rec(0.321, **PAST)})
     site = site_file(tmp_path, site_doc(full_root))
-    record = dump(tmp_path / "pqr.yaml", pqr_doc())
+    record = pqr_file(tmp_path / "pqr.yaml", pqr_doc())
     fw = dump(tmp_path / "fw.yaml", FIRMWARE_RUNNING)
     ovr = _ovr(tmp_path, 0.035)
     common = {"host_role": "pi", "accepted": str(acc), "override": str(ovr), "site": str(site), "pqr": str(record),

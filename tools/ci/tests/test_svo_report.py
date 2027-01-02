@@ -196,14 +196,16 @@ def test_real_map_matches_the_real_matrix():
 
 
 def test_real_map_follows_the_icp_increment_allocation():
-    """PQR enforcement INC-5, profiles and device rules INC-6, records and time INC-7. INC-4 (supervisor) is delivered: no claim
-    waits for it any more, and the claim that did now names its evidence."""
+    """Profiles and device rules INC-6, records and time INC-7. INC-4 (supervisor) and INC-5 (battery, faults, qualification record) are
+    delivered: no claim waits for them any more, and the claims that did now name their evidence."""
     emap = yaml.safe_load((REPO / R.MAP).read_text(encoding="utf-8"))
     text = {c["svo"]: c.get("outstanding", "") for c in emap["claims"]}
-    assert not [svo for svo, t in text.items() if "INC-4" in t]
+    assert not [svo for svo, t in text.items() if "INC-4" in t or "INC-5" in t]
     cfg004 = next(c for c in emap["claims"] if c["svo"] == "SVO-CFG-004")
     assert 88 in cfg004["issues"] and any("test_a_divergent_host_and_a_late_one" in t.get("cases", []) for t in cfg004["tests"])
-    assert "INC-5" in text["SVO-SAF-006"]
+    saf006 = next(c for c in emap["claims"] if c["svo"] == "SVO-SAF-006")
+    assert {44, 91} <= set(saf006["issues"]) and any(t["module"] == "e2.test_e2_battery_chain" for t in saf006["tests"])
+    assert "provider" in text["SVO-SAF-006"], "C6 satisfied by a real record stays outstanding"
     assert "INC-6" in text["SVO-SIM-003"] and "INC-6" in text["SVO-DEP-003"]
     assert "INC-7" in text["SVO-SIM-006"] and "INC-7" in text["SVO-DEP-004"]
 

@@ -97,6 +97,7 @@ def evaluate(values: dict[str, Any]) -> list[ConstraintResult]:
         "timing.power_measurement_within_status", "SW §15.5; V2-SAF-015",
         ["safety.freshness.power_measurement", "safety.freshness.power_status"],
         values, lambda m, t: (_at_most(m, t), f"power measurement age limit {m} s <= power status limit {t} s")))
+    out += battery(values)
     out.append(_check(
         "motion.no_motion_target_effective", "P-MOB-16; P-MOB-18",
         ["safety.no_motion.target", "safety.no_motion.measured", "firmware.motor_nano.min_effective_target"],
@@ -114,6 +115,47 @@ def evaluate(values: dict[str, Any]) -> list[ConstraintResult]:
             [budget, "mission.duration_budget"],
             values, lambda b, d, name=budget: (b <= d, f"{name} {b} s <= mission duration budget {d} s")))
     return out
+
+
+CELLS = 3                                            # series cells of the pack (HW §6; AN-07: 3 x V_cell,min)
+BATTERY_RATE_HZ = 5.0                                # nominal rate of the `B` record (IF-ROS-11)
+THRESHOLDS = ("power.policy.warning_threshold", "power.policy.critical_threshold", "power.policy.shutdown_threshold")
+AN07 = tuple(f"power.derivation.{n}" for n in ("converter_minimum", "distribution_drop", "load_sag", "cell_minimum", "stop_margin", "warning_reserve"))
+#: What the policy needs a value for; without all of them it is unresolved (monitoring only), which is not an error.
+POLICY_NEEDS = (*THRESHOLDS, "power.policy.shutdown_hold_time", "power.policy.deep_excursion_margin", *AN07)
+
+
+def an07_critical(conv: float, dist: float, sag: float, cell: float, stop: float, u: float) -> float:
+    """Lower bound of the critical threshold (AN-07 item 2) [V]."""
+    return max(conv + dist + sag, CELLS * cell) + u + stop
+
+
+def battery(values: dict[str, Any]) -> list[ConstraintResult]:
+    """Battery plausibility, filter, timing and the AN-07 relations."""
+    conv, dist, sag, cell, stop, reserve = AN07
+    warn, crit, shut = THRESHOLDS
+    lo, hi, u = "power.plausible.minimum", "power.plausible.maximum", "power.uncertainty.characterized"
+    return [
+        _check("power.plausible_range", "SW §15.5; P-PWR-04", [lo, hi], values, lambda a, b: (a < b, f"plausible range {a} V < {b} V")),
+        _check("power.uncertainty_order", "AN-06", [u, "power.uncertainty.uncharacterized"], values,
+               lambda a, b: (a <= b, f"uncertainty characterized in place {a} V <= not characterized {b} V")),
+        _check("power.filter_window_records", "P-PWR-08", ["power.policy.filter_window", "power.policy.filter_records"], values,
+               lambda w, n: (math.isclose(w * BATTERY_RATE_HZ, n, abs_tol=1e-9), f"{n} records at {BATTERY_RATE_HZ:g} Hz fill the {w} s window")),
+        _check("power.persistence_order", "P-PWR-08", [f"power.policy.{n}" for n in ("deep_excursion_time", "critical_persistence", "warning_persistence")],
+               values, lambda d, c, w: (d <= c <= w, f"deep excursion {d} s <= critical {c} s <= warning {w} s")),
+        _check("power.validity_response", "P-PWR-09; SW §15.5",
+               ["safety.freshness.power_measurement", "safety.lease_renewal_period", "safety.lease_validity", "power.validity_response_bound"],
+               values, lambda m, e, l, b: (_at_most(m + e + l, b), f"measurement age {m} s + evaluation {e} s + lease validity {l} s <= {b} s")),
+        _check("power.threshold_order", "AN-07; V2-PWR-007", [lo, shut, crit, warn, hi], values,
+               lambda a, s, c, w, b: (a < s < c < w < b, f"{a} < shutdown {s} < critical {c} < warning {w} < {b} V")),
+        _check("power.deep_excursion_level", "AN-07 item 5; P-PWR-08", [lo, crit, "power.policy.deep_excursion_margin"], values,
+               lambda a, c, m: (a < c - m, f"deep-excursion level {c - m:.4g} V lies above the plausible minimum {a} V")),
+        _check("power.an07_critical", "AN-07; V2-PWR-007", [crit, conv, dist, sag, cell, stop, u], values,
+               lambda c, *x: (_at_most(an07_critical(*x), c), f"critical {c} V >= {an07_critical(*x):.4g} V (AN-07)")),
+        _check("power.an07_warning", "AN-07; V2-PWR-007", [warn, crit, reserve], values,
+               lambda w, c, r: (_at_most(c + r, w), f"warning {w} V >= critical {c} V + reserve {r} V")),
+        _check("power.an07_shutdown", "AN-07; V2-PWR-007", [shut, conv, dist, sag], values,
+               lambda s, a, b, c: (_at_most(a + b + c, s), f"shutdown {s} V >= converter bound {a + b + c:.4g} V"))]
 
 
 # Navigation limits generated from the normal envelope (V2-NAV-016): parameter -> (envelope id, sign).

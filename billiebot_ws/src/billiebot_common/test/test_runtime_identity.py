@@ -24,8 +24,8 @@ from billiebot_common.config.resolver import ResolverInputs, resolve_configurati
 from billiebot_common.runtime_identity import build_info, collector
 from billiebot_common.runtime_identity.collector import IdentityError, collect, write_artifact
 
-from conftest import (FIRMWARE_RUNNING, MARK, NOW, QUALIFIED_ACCEPTED, accepted_file, add_policy_owner, dump, ovr_rec,
-                      override_file, pqr_doc, qualified_changes, resolved, sha256, site_doc, site_file)
+from conftest import (FIRMWARE_RUNNING, HARDWARE_RUNNING, MARK, NOW, QUALIFIED_ACCEPTED, accepted_file, add_policy_owner, dump, ovr_rec,
+                      override_file, pqr_doc, pqr_file, qualified_changes, resolved, sha256, site_doc, site_file)
 
 PKG = Path(__file__).resolve().parents[1]
 IV = ("2.0.0", "0" * 64)
@@ -344,7 +344,7 @@ def test_no_secret_or_secret_hash_in_the_artifact(full_root, tmp_path, snapshot)
 
 
 def test_qualification_is_the_snapshot_evaluation_carried_whole(full_root, tmp_path, snapshot):
-    rec = dump(tmp_path / "pqr.yaml", pqr_doc())
+    rec = pqr_file(tmp_path / "pqr.yaml", pqr_doc())
     eff, ident = snapshot(pqr=rec, firmware_identity=FIRMWARE_RUNNING)
     a = run(eff, ident, data_source="PHYSICAL")
     assert a["qualification"] == ident["status"]["qualification"]
@@ -404,9 +404,10 @@ def _status_tampers():
         q.update(record_status="RECORD_VALID", manual_authorized=True, qualification_stage="v1", record_version=1,
                  mission_scope="NOT_PERMITTED")
         q["modes"]["manual"]["qualified"] = True
+        q.update(supersession="SUPERSESSION_CONSISTENT", acceptance_decision="forged")
 
     def activities(doc):
-        doc["status"]["qualification"]["authorized_activities"] = ["CA-1", "CA-9"]
+        doc["status"]["qualification"]["authorized_activities"] = ["CB-2", "CB-9"]
 
     def warnings(doc):
         doc["status"]["warnings"] = ["SYNTHETIC forged warning"]
@@ -470,7 +471,7 @@ def _consistent(eff: Path, doc: dict) -> str:
     (lambda s: s.pop("firmware_identity_record"), "missing or malformed"),
     (lambda s: s["qualification"].update(record_status="RECORD_PROBABLY_FINE"), "unknown record status"),
     (lambda s: s["qualification"].update(manual_authorized=True), "without a valid record"),
-    (lambda s: s["qualification"].update(authorized_activities=["CA-1"], record_status="RECORD_INVALID"),
+    (lambda s: s["qualification"].update(authorized_activities=["CB-2"], activities=[{"activity": "CB-2", "in_force": True}], record_status="RECORD_INVALID"),
      "without a valid record"),
     (lambda s: s["qualification"].update(mission_scope="RESTRICTED_OPERATIONAL"), "without a valid record"),
     (lambda s: s["qualification"].update(manual_authorized="yes"), "not booleans"),
@@ -489,6 +490,10 @@ def test_inconsistent_firmware_or_qualification_status_is_refused(snapshot, muta
     (lambda q: q.update(mission_scope="NOT_PERMITTED"), "disagrees with stage"),
     (lambda q: q.update(record_version=-1), "record version"),
     (lambda q: q["modes"]["manual"].update(qualified=False), "disagrees with its mode"),
+    (lambda q: q.update(supersession="SUPERSESSION_VIOLATED"), "without the owner's acceptance"),
+    (lambda q: q.update(acceptance_decision=None), "without the owner's acceptance"),
+    (lambda q: q.update(hardware_match="FINE"), "supersession or hardware"),
+    (lambda q: q["activities"][0].update(in_force=False), "commissioning entries"),
 ])
 def test_valid_record_qualification_must_be_consistent(full_root, tmp_path, snapshot, mutation, why):
     eff, ident = _qualified_snapshot(full_root, tmp_path, snapshot)
@@ -503,8 +508,8 @@ def _qualified_snapshot(full_root, tmp_path, snapshot):
     add_policy_owner(full_root)
     acc = accepted_file(tmp_path, QUALIFIED_ACCEPTED)
     msha = resolve_configuration(ResolverInputs(full_root, accepted=acc, now=NOW)).identity["motion_relevant_sha256"]
-    rec = dump(tmp_path / "qualified-pqr.yaml", pqr_doc(**qualified_changes(msha, sha256(acc))))
-    eff, ident = snapshot(accepted=acc, pqr=rec, firmware_identity=FIRMWARE_RUNNING)
+    rec = pqr_file(tmp_path / "qualified-pqr.yaml", pqr_doc(**qualified_changes(msha, sha256(acc))))
+    eff, ident = snapshot(accepted=acc, pqr=rec, firmware_identity=FIRMWARE_RUNNING, hardware_identity=HARDWARE_RUNNING)
     q = ident["status"]["qualification"]
     assert q["manual_authorized"] and q["mission_authorized"], q["reasons"]
     return eff, ident

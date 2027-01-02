@@ -25,7 +25,7 @@ def safety_launch(executable: str, arguments: tuple[str, ...] = ()) -> LaunchDes
         if not HOST_RE.match(args["host_id"]):
             raise RuntimeError("launch argument host_id must be given explicitly (1-64 characters [A-Za-z0-9_.-])")
         if "state_dir" in args and not os.path.isabs(args["state_dir"]):
-            raise RuntimeError("launch argument state_dir must be given explicitly as an absolute path: latched faults are kept there")
+            raise RuntimeError("launch argument state_dir must be given explicitly as an absolute path: latched faults and the progress of a shutdown are kept there")
         effective, snapshot = resolve_for_launch_with_snapshot(**{n: LaunchConfiguration(n).perform(context) for n in INPUT_OPTIONS})
         return [Node(package="billiebot_safety", executable=executable, name=executable, output="screen",
                      parameters=parameter_files(effective, executable) + [{**args, "effective_dir": str(effective), "snapshot_identity": snapshot}],

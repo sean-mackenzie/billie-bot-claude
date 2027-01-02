@@ -62,7 +62,7 @@ class MissionController(Node):
         self._current_wp_idx = 0
         self._nav_failure_count = 0
         self._estopped = False
-        self._battery_voltage = 12.6
+        self._battery_voltage = math.nan     # none measured yet; never an invented healthy pack (V2-PWR-004)
         self._dog_state = DogState()
         self._dog_found = False
         self._last_audio_event = None

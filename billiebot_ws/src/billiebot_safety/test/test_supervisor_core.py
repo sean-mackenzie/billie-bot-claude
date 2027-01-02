@@ -150,7 +150,9 @@ def test_unknown_evidence_counts_as_failed(w):
 
 
 # ------------------------------------------------------------------ late inputs (SVO-SAF-015)
-LATE = [("heartbeat", 2.0, core.FLT_SUP_LOSS), ("base", 0.5, core.FLT_COMM), ("sensor", 3.0, core.FLT_ROLE_SENSOR), ("power", 2.0, None),
+LATE = [("heartbeat", 2.0, core.FLT_SUP_LOSS), ("base", 0.5, core.FLT_COMM), ("sensor", 3.0, core.FLT_ROLE_SENSOR),
+        ("power", 0.9, None),          # the measurement (1.0 s, 0.1 s old at receipt), before the status (2.0 s): OD-INC5-01
+       
         ("graph", 1.0, core.FLT_PUBLISHER), ("mission", 3.0, None), ("scan", 0.48, None), ("dog", 1.0, None), ("ekf", 0.19, None),
         ("transform", 0.18, None), ("peer", 3.0, None), ("pose", 1.95, None), ("location", 3.0, None), ("costmaps", 2.5, None)]
 
@@ -320,8 +322,13 @@ def test_power_conditions_withdraw_without_a_latch(w, over, source):
 
 
 def test_power_measurement_age_at_the_limit_is_valid(w):
+    """It ages from there on: at the limit when the status arrives, valid at that instant only (OD-INC5-01)."""
+    w.ready()
     w.over["power"]["measurement_age"] = 1.0
-    w.moving(MAN)
+    w.power()
+    assert "C5" not in w.failed(MAN)
+    w.t += 0.001
+    assert "C5" in w.failed(MAN)
 
 
 @pytest.mark.parametrize("over", [dict(policy_state=2), dict(warning_latched=True)])
@@ -590,9 +597,20 @@ def test_an_active_driver_or_mission_at_the_start_latches(tmp_path):
 
 def test_an_epoch_is_never_reused_when_the_clock_was_set_back(w):
     first = w.s.epoch
+    assert w.s.unsaved and w.s.save()                        # as the node does after its first publication; no grant comes before it
     w.wall0 -= 10**6
     w.start()
     assert w.s.epoch == first + 1
+
+
+def test_the_first_grant_puts_the_epoch_on_record_before_it_exists(w):
+    """Also when no cycle has saved yet: the record names the epoch and the authority, and only then is there a lease that permits motion."""
+    written = []
+    real = w.s.store.save
+    w.s.store.save = lambda state: (written.append((state.epoch, state.authority, w.s.authorized)), real(state))[1]
+    w.ready()
+    w.s.unsaved = True
+    assert w.request()[0] and (w.s.epoch, True, False) in written and w.s.authorized
 
 
 @pytest.mark.parametrize("damage", ["delete", "truncate", "edit", "garbage"])

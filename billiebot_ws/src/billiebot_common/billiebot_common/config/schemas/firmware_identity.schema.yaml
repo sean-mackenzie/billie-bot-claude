@@ -2,7 +2,8 @@
 # It is the deployment record of what was flashed: the RevB firmware has no identity command
 # (SW §12.2), so the PQR firmware match is administrative. A unit whose identity is not yet
 # established is null. Without this input the running firmware identity is NOT_ESTABLISHED.
-schema_id: billiebot.firmware_identity/1
+# `hardware` (optional): the harness as built and the DD-01 arrangement installed, from the same kind of record; neither can be sensed.
+schema_id: billiebot.firmware_identity/2
 definitions:
   firmware:
     type: map
@@ -17,3 +18,10 @@ root:
   fields:
     motor_nano: {type: ref, name: firmware}
     sensor_nano: {type: ref, name: firmware}
+    hardware:
+      type: map
+      nullable: true
+      required: [harness_identity, dd01_identity]
+      fields:
+        harness_identity: {type: string, non_empty: true, nullable: true}
+        dd01_identity: {type: string, non_empty: true, nullable: true}

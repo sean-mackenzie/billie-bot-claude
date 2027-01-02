@@ -45,9 +45,10 @@ def stamp(delta_h: float) -> str:
     return (NOW + dt.timedelta(hours=delta_h)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def config_root(dest: Path, *, planned: bool = True, safety: dict | None = None, envelopes: dict | None = None) -> Path:
+def config_root(dest: Path, *, planned: bool = True, safety: dict | None = None, envelopes: dict | None = None,
+                policy: dict | None = None) -> Path:
     """A copy of the files the resolver reads; planned: with synthetic safety-timing and
-    envelope owners, otherwise with neither owner implemented."""
+    envelope owners, otherwise with neither owner implemented. policy: a complete synthetic battery policy, with these changes."""
     for rel in bc.COPIED:
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo_root() / rel, dest / rel)
@@ -56,6 +57,8 @@ def config_root(dest: Path, *, planned: bool = True, safety: dict | None = None,
         bc.dump(dest / bc.ENVELOPES, bc.v2_file("motion_envelopes", {**bc.ENVELOPE_VALUES, **(envelopes or {})}))
     else:
         bc.unimplemented_owners(dest)
+    if policy is not None:
+        bc.add_policy_owner(dest, **policy)
     return dest
 
 
@@ -82,24 +85,42 @@ def envelope(linear=0.20, angular=0.80, linear_acceleration=0.5, angular_acceler
                              "angular": {"value": angular_acceleration, "unit": "rad/s^2"}}}
 
 
-def direction_record(directory: Path, motion_sha: str, accepted_path: Path, **changes) -> Path:
-    """The positive-control qualification record (see the module docstring)."""
+def signs_in(accepted_path: Path) -> list[tuple[int, int]]:
+    """(motor, encoder) sign per wheel of an accepted file; +1 where it states none."""
+    e = yaml.safe_load(accepted_path.read_text())["entries"]
+    m, c = (e.get(f"drive.{k}_signs", {"value": [1, 1]})["value"] for k in ("motor", "encoder"))
+    return list(zip(m, c))
+
+
+def direction_record(directory: Path, motion_sha: str, accepted_path: Path, history: bool = True, **changes) -> Path:
+    """The positive-control qualification record (see the module docstring), with its synthetic acceptance history."""
+    left, right = signs_in(accepted_path)
     base = dict(
         identity={"record_version": 0, "date": stamp(-12), "accepted_by": "test", "supersedes": None,
                   "change_summary": bc.MARK},
         qualification_stage="v0",
         configuration_identity__motion_relevant_sha256=motion_sha,
         calibration_status__accepted_calibration_sha256=hashlib.sha256(accepted_path.read_bytes()).hexdigest(),
+        motor_direction_encoder_sign={"left": bc.wheel(motor=left[0], encoder=left[1]), "right": bc.wheel(motor=right[0], encoder=right[1]),
+                                      "harness_identity": bc.HARNESS, "evidence": "synthetic"},
         qualified_operating_envelope=envelope(),
         authorized_modes={"manual": False, "mission": False},
         authorized_commissioning_activities=[])
     base.update(changes)
-    return bc.dump(directory / "pqr.yaml", bc.pqr_doc(**base))
+    return bc.pqr_file(directory / "pqr.yaml", bc.pqr_doc(**base), True if history else None)
+
+
+def mode_record(directory: Path, motion_sha: str, accepted_path: Path, **changes) -> Path:
+    """A synthetic stage-v3 record in which every record-level prerequisite of both modes is stated. A nonphysical process refuses to run under it."""
+    left, right = signs_in(accepted_path)
+    base = bc.qualified_changes(motion_sha, hashlib.sha256(accepted_path.read_bytes()).hexdigest(), motor_direction_encoder_sign={
+        "left": bc.wheel(motor=left[0], encoder=left[1]), "right": bc.wheel(motor=right[0], encoder=right[1]), "harness_identity": bc.HARNESS, "evidence": bc.MARK})
+    return bc.pqr_file(directory / "pqr.yaml", bc.pqr_doc(**{**base, "authorized_commissioning_activities": [], **changes}))
 
 
 def firmware_record(directory: Path, **devices) -> Path:
     """A synthetic firmware deployment record in the resolver's input format."""
-    doc = {d: devices.get(d, FIRMWARE[d]) for d in ("motor_nano", "sensor_nano")}
+    doc = {**{d: devices.get(d, FIRMWARE[d]) for d in ("motor_nano", "sensor_nano")}, "hardware": devices.get("hardware", dict(bc.HARDWARE_RUNNING))}
     p = directory / "firmware_identity.yaml"
     p.write_text(f"# {bc.MARK}\n" + yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
     return p

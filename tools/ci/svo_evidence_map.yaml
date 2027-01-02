@@ -666,15 +666,17 @@ claims:
                  test_a_stop_is_never_stepped]}
 
   - svo: SVO-MOB-016
-    issues: [71]
+    issues: [71, 91]
     scope: partial
     required_environments: [E2]
     outstanding_environments: []
     statement: >-
       Without accepted signs, matching qualification evidence and firmware applicability the driver stays
       inhibited with the reason; with run-local synthetic records commands pass.
+      The negative feedback of each wheel is a prerequisite of its own; the driver applies it although the
+      supervisor has granted motion.
     outstanding: >-
-      The complete refusal matrix of the qualification record and the operational-mode checks (INC-5).
+      The physical record itself (VO-06). The driver's checks of operational modes in a physical process.
     tests:
       - {tier: E2, module: e2.test_e2_motor_nano_driver,
          cases: [test_repository_configuration_is_inhibited_whatever_is_published,
@@ -685,9 +687,11 @@ claims:
          cases: [test_each_missing_prerequisite_blocks, test_absent_records_block,
                  test_inconsistent_sign_records_block, test_signs_cannot_be_overridden,
                  test_positive_control_has_no_block_and_authorizes_no_mode]}
+      - {tier: E2, module: e2.test_e2_qualification,
+         cases: [test_the_driver_refuses_without_accepted_wheel_evidence_whatever_was_granted]}
 
   - svo: SVO-MOB-018
-    issues: [71]
+    issues: [71, 44]
     scope: complete
     required_environments: [E1, E2]
     outstanding_environments: []
@@ -719,23 +723,26 @@ claims:
                  test_absent_safety_owners_block_and_are_named, test_the_lease_never_raises_a_configured_limit]}
 
   - svo: SVO-PWR-001
-    issues: [43, 71]
-    scope: partial
+    issues: [43, 44, 71]
+    scope: complete
     required_environments: [E1, E2]
     outstanding_environments: []
     statement: >-
-      Raw battery counts have one source, the Sensor Nano driver; neither driver computes a voltage and the
-      Motor Nano battery path is removed.
-    outstanding: >-
-      battery_monitor with IF-ROS-11 as its only input (INC-5); the legacy bench conversion leaves with it.
+      Raw battery counts have one source, the Sensor Nano driver, and battery_monitor is the only consumer
+      that makes a voltage of them; its only input of counts is IF-ROS-11. The Motor Nano battery path is
+      removed. The synthetic stimulus of UT-BAT-02B is on a topic of its own.
     tests:
       - {tier: E1, module: billiebot_base.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
          cases: [test_motor_side_has_no_battery_path, test_published_topics]}
+      - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_the_battery_state_has_one_publisher_in_the_workspace]}
       - {tier: E2, module: e2.test_e2_sensor_nano_driver,
          cases: [test_nominal_stream_topics_rates_units_and_stamps]}
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_records_become_a_voltage_and_carry_motion_authority]}
 
   - svo: SVO-PWR-006
-    issues: [43]
+    issues: [43, 44]
     scope: partial
     required_environments: [E2]
     outstanding_environments: []
@@ -744,9 +751,14 @@ claims:
       detected, counted and never published as measurements; frozen values pass the driver, which claims no
       detection. A reported CRC self-check failure ends the use of the device, also when the receive queue
       overflows before or after it.
+      In the monitor each of these costs exactly the damaged record: wrong CRC, truncated and interleaved
+      records, a gap in the sequence, a count out of range. The ends of the converter are invalid. A frozen
+      value and a single odd step are reported as suspicions and end nothing (OD-INC5-02).
     outstanding: >-
-      Plausible rate and frozen-value status (battery_monitor, INC-5). A self-check report that shares its line with
-      a record cut off by the reset is not an exact match (SW §14.6) and is counted as a format error.
+      Limits for a plausible rate and for a frozen value: uncharacterized, unset in production, exercised on
+      synthetic settings. A self-check report that shares its line with a record cut off by the reset is not
+      an exact match (SW §14.6) and is counted as a format error. A floating input or a drifting reference is
+      not detected and not claimed.
     tests:
       - {tier: E2, module: e2.test_e2_sensor_nano_driver,
          cases: [test_damaged_lost_and_out_of_range_records, test_stale_battery_records_under_a_live_stream,
@@ -754,9 +766,14 @@ claims:
       - {tier: E1, module: billiebot_base.test.test_sensor_nano_driver, supporting: true, configuration: recorded}
       - {tier: E1, module: billiebot_base.test.test_sensor_protocol, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_base.test.test_sensor_stream, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_damaged_records_are_counted_refused_and_leave_the_stream_in_step, test_values_and_streams_that_end_validity]}
+      - {tier: E1, module: billiebot_safety.test.test_battery_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_range_ends_and_the_plausible_range, test_equal_counts_on_distinct_records_are_measurements,
+                 test_a_single_odd_step_is_no_evidence_and_a_persisting_one_is_invalid]}
 
   - svo: SVO-PWR-010
-    issues: [43]
+    issues: [43, 44]
     scope: partial
     required_environments: [E1, E2]
     outstanding_environments: []
@@ -764,8 +781,10 @@ claims:
       No measurement is published in the 3.0 s after a connection, a detected reset or the return of a silent
       link, and queued records of that time are neither replayed nor counted for the role or the health of a
       stream, whichever executor callback runs first (each order in E1; a stalled executor in E2).
+      The monitor reports UNKNOWN in the settling time, also of a new stream, and discards the filter of the
+      old one.
     outstanding: >-
-      The validity in battery_monitor and the inspection of all texts for protection claims (INC-5).
+      The inspection of the operator's texts (INC-10) and procedures for protection claims.
     tests:
       - {tier: E1, module: billiebot_base.test.test_sensor_stream, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_settle_verify_stream, test_queued_settling_records_are_not_replayed,
@@ -780,6 +799,11 @@ claims:
          cases: [test_nominal_stream_topics_rates_units_and_stamps, test_a_device_reset_settles_again,
                  test_link_silence_and_queued_data, "test_settling_records_processed_late_are_not_published[3.05]",
                  "test_settling_records_processed_late_are_not_published[3.6]"]}
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_values_and_streams_that_end_validity]}
+      - {tier: E1, module: billiebot_safety.test.test_battery_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_a_new_stream_or_driver_ends_what_came_before_and_the_old_one_never_returns,
+                 test_the_record_of_a_new_stream_may_arrive_before_its_status]}
 
   - svo: SVO-SAF-004
     issues: [89, 71]
@@ -996,7 +1020,7 @@ claims:
       The mission manager of V2 does not exist yet (INC-12); its separation is inspected with it.
     tests:
       - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
-         cases: [test_two_executables_and_neither_loads_the_other,
+         cases: [test_the_executables_do_not_load_each_other,
                  test_no_dependency_on_mission_navigation_or_legacy_packages,
                  test_decision_modules_use_no_ros]}
 
@@ -1049,7 +1073,7 @@ claims:
       - {tier: E1, module: billiebot_safety.test.test_arbiter_node_queue, supporting: true, configuration: "NOT_APPLICABLE: queue of the node's reader, no configured value"}
 
   - svo: SVO-SAF-006
-    issues: [88]
+    issues: [88, 44, 91]
     scope: partial
     required_environments: [E1, E2]
     outstanding_environments: []
@@ -1058,9 +1082,10 @@ claims:
       requested, and only the one with all of them satisfied is granted (E1). Through the installed
       processes each condition is falsified alone, and the production eligibility refuses both modes. C13
       selects ZERO on an otherwise valid grant.
+      C5 is falsified and satisfied through the installed battery chain.
     outstanding: >-
-      C5 with the real battery chain (#44) and C6 against real and mismatched qualification records (#91),
-      both INC-5. In E2 mode eligibility comes from a test provider.
+      C6 as satisfied by a real record: a nonphysical process has none. In E2 mode eligibility comes from a
+      test provider.
     tests:
       - {tier: E1, module: billiebot_safety.test.test_supervisor_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_every_combination_of_conditions,
@@ -1080,9 +1105,15 @@ claims:
                  "test_production_eligibility_refuses_every_mode[synthetic-inputs]",
                  test_manual_needs_no_navigation_evidence_and_loses_nothing_with_it,
                  test_a_divergent_host_and_a_late_one]}
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_records_become_a_voltage_and_carry_motion_authority, "test_a_voltage_without_its_basis_is_a_diagnostic[no-history]",
+                 "test_a_voltage_without_its_basis_is_a_diagnostic[nominal-constants]",
+                 "test_a_voltage_without_its_basis_is_a_diagnostic[policy-without-derivation]",
+                 "test_a_battery_gap_alone_ends_either_source_without_a_latch[stale]",
+                 "test_a_battery_gap_alone_ends_either_source_without_a_latch[end-of-range]"]}
 
   - svo: SVO-SAF-007
-    issues: [88]
+    issues: [88, 90]
     scope: partial
     required_environments: [E2]
     outstanding_environments: []
@@ -1093,8 +1124,11 @@ claims:
       previous one expired finds FLT-SUP-LOSS latched; that the opening call itself comes first is forced in E1 only. A heartbeat
       that waited in a held-up supervisor past the limit does not prevent the latch; which callback ran first is recorded per
       trial, and both orders are forced in E1.
+      All fourteen codes from their trigger to their clearance, faults that coincide, and a record that is
+      absent, damaged, rolled back or not writable.
     outstanding: >-
-      Every class A code and the absence of any other clearing path (#90, INC-5).
+      The console (INC-10). Record and witness put back together are not recognized. Triggers of
+      FLT-NAV-FOREIGN and of the class C functions are synthetic.
     tests:
       - {tier: E2, module: e2.test_e2_safety_chain,
          cases: [test_software_stop_timing_and_latches_across_a_supervisor_restart,
@@ -1112,9 +1146,24 @@ claims:
                  test_a_latch_survives_a_restart_with_its_record,
                  test_software_stop_is_always_accepted]}
       - {tier: E1, module: billiebot_safety.test.test_decision_time, supporting: true, configuration: "NOT_APPLICABLE: callbacks of the node with stated times and no other process"}
+      - {tier: E2, module: e2.test_e2_faults,
+         cases: ["test_class_a[FLT-ARB-PUBLISHER]", "test_class_a[FLT-BASE-COMM]", "test_class_a[FLT-BASE-NOMOTION]",
+                 "test_class_a[FLT-BASE-RESTART]", "test_class_a[FLT-BASE-TRACK]", "test_class_a[FLT-BASE-UNCMD]", "test_class_a[FLT-CFG]",
+                 "test_class_a[FLT-NAV-FOREIGN]", "test_class_a[FLT-OP-STOP]", "test_class_a[FLT-PWR-CRITICAL]",
+                 "test_class_a[FLT-ROLE-MOTOR]", "test_class_a[FLT-ROLE-SENSOR]", "test_class_a[FLT-SUP-LOSS]",
+                 "test_class_a[FLT-SUP-RESTART]", test_concurrent_faults_are_cleared_one_by_one,
+                 "test_a_latch_record_that_cannot_be_relied_on[absent]", "test_a_latch_record_that_cannot_be_relied_on[corrupt]",
+                 "test_a_latch_record_that_cannot_be_relied_on[rolled-back]",
+                 "test_a_latch_record_that_cannot_be_relied_on[crash-while-replacing]", test_a_stop_that_cannot_be_recorded_still_stops]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5_faults, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_safety.test.test_latches, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b_review,
+         cases: [test_h0_a_clear_that_never_was_confirmed_is_undone_by_a_crash, test_h0_a_battery_gap_and_a_foreign_goal_at_one_time]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b_latches, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b_causes, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
 
   - svo: SVO-SAF-008
-    issues: [88]
+    issues: [88, 90]
     scope: partial
     required_environments: [E2]
     outstanding_environments: [E6]
@@ -1122,14 +1171,18 @@ claims:
       A stop request inhibits at once and latches FLT-OP-STOP: ten trials, the zero is executed by the
       simulator within 0.17 s of the request. Upstream producers and mode eligibility are synthetic;
       supervisor, arbiter, drivers and identities are the installed processes.
+      A stop is accepted by a supervisor without a valid configuration and with a disk that does not write.
     outstanding: >-
-      The console control and stop orchestration (#90, INC-10); timing on the Jetson (E6).
+      The console control (INC-10); timing on the Jetson (E6).
     tests:
       - {tier: E2, module: e2.test_e2_safety_chain,
          cases: [test_software_stop_timing_and_latches_across_a_supervisor_restart]}
+      - {tier: E2, module: e2.test_e2_faults,
+         cases: ["test_class_a[FLT-OP-STOP]", test_a_stop_that_cannot_be_recorded_still_stops,
+                 test_a_supervisor_without_a_valid_configuration_accepts_every_stop]}
 
   - svo: SVO-SAF-010
-    issues: [88]
+    issues: [88, 90]
     scope: partial
     required_environments: [E2]
     outstanding_environments: []
@@ -1137,8 +1190,9 @@ claims:
       After each start of the supervisor the lease source is NONE until a request with a session is
       accepted; a grant in force before a crash is not resumed. A request is judged again after the latch record is
       written; on slow or failing storage it is refused and no lease is published.
+      The same after every class A code and with a latch record that cannot be relied on.
     outstanding: >-
-      The complete restart matrix of fault classes (#90).
+      Restarts of the hosts (E6).
     tests:
       - {tier: E2, module: e2.test_e2_safety_chain,
          cases: [test_manual_and_navigation_controls,
@@ -1148,6 +1202,10 @@ claims:
       - {tier: E1, module: billiebot_safety.test.test_slow_latch_record, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_every_epoch_begins_without_authority_and_nothing_starts_by_itself]}
+      - {tier: E2, module: e2.test_e2_faults,
+         cases: ["test_class_a[FLT-SUP-RESTART]", "test_a_latch_record_that_cannot_be_relied_on[absent]",
+                 "test_a_latch_record_that_cannot_be_relied_on[corrupt]", "test_a_latch_record_that_cannot_be_relied_on[rolled-back]",
+                 "test_a_latch_record_that_cannot_be_relied_on[crash-while-replacing]"]}
 
   - svo: SVO-SAF-011
     issues: [73]
@@ -1207,7 +1265,7 @@ claims:
                  test_continued_motion_latches_after_three_seconds_with_the_required_text]}
 
   - svo: SVO-SAF-015
-    issues: [88]
+    issues: [88, 44]
     scope: partial
     required_environments: [E2]
     outstanding_environments: []
@@ -1217,9 +1275,10 @@ claims:
       stopped alone; its condition is false within its limit plus one supervisor cycle of the last sample.
       The asserted bound adds 0.05 s for delivery and container scheduling; the comparison without it is the property
       criterion SVO-SAF-015, the values are in condition_false_after_limit_s. The supervisor evaluates every 0.05 s. The producers other than the drivers and the arbiter are synthetic.
+      The battery's age is that of its measurement, through the installed monitor and without it.
     outstanding: >-
       The literal criterion has no allowance. Before the evaluation period was halved, one earlier run had a trial about
-      a millisecond beyond the cycle; each run states its own result. Timing on the Jetson is not known. Real producers of the upstream inputs come with their increments (INC-5, -9, -11, -12).
+      a millisecond beyond the cycle; each run states its own result. Timing on the Jetson is not known. Real producers of the upstream inputs come with their increments (INC-9, -11, -12).
     tests:
       - {tier: E2, module: e2.test_e2_safety_chain,
          cases: ["test_an_input_that_goes_silent_withdraws_navigation[fast]",
@@ -1236,6 +1295,8 @@ claims:
                  test_exact_age_limits]}
       - {tier: E1, module: billiebot_safety.test.test_session_expiry_order, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
       - {tier: E1, module: billiebot_safety.test.test_hold, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: ["test_a_battery_gap_alone_ends_either_source_without_a_latch[stale]", test_the_monitor_itself_falls_silent]}
 
   - svo: SVO-SAF-016
     issues: [89]
@@ -1315,3 +1376,507 @@ claims:
       - {tier: E1, module: billiebot_safety.test.test_supervisor_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
          cases: [test_an_incompatible_host_refuses_both_sources]}
 
+  - svo: SVO-PWR-002
+    issues: [44]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      One publisher of /battery_state, /power/status and /sensor_nano/battery_raw on the live graph of the
+      installed chain; by inspection no other package publishes /battery_state.
+    outstanding: >-
+      That the Jetson profile starts exactly this one (INC-6, #97).
+    tests:
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_records_become_a_voltage_and_carry_motion_authority]}
+      - {tier: E1, module: billiebot_safety.test.test_package, supporting: true, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_the_battery_state_has_one_publisher_in_the_workspace]}
+
+  - svo: SVO-PWR-003
+    issues: [43, 44]
+    scope: complete
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The conversion uses the constants in effect and agrees with an independent evaluation of AN-06 within
+      one count over the range; nominal, accepted and overridden constants are named in every status, and with
+      nominal ones no policy state is reached and both modes are refused. The accuracy of installed constants
+      is the subject of VO-16 to -18.
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_battery_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_an06_numbers, test_conversion_is_within_one_count_of_the_independent_equation,
+                 test_basis_and_uncertainty_follow_the_layers, test_a_diagnostic_conversion_neither_protects_nor_leaves_history]}
+      - {tier: E1, module: billiebot_common.test.test_power_policy, configuration: recorded,
+         cases: [test_the_monitor_receives_the_effective_conversion_constants]}
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_records_become_a_voltage_and_carry_motion_authority,
+                 "test_a_voltage_without_its_basis_is_a_diagnostic[nominal-constants]"]}
+
+  - svo: SVO-PWR-004
+    issues: [44]
+    scope: complete
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      The five validity states with their reasons; /battery_state is withheld until the first valid
+      measurement and carries no voltage in any other state; every status keeps the time, the stream and the
+      sequence of its measurement, and a repeated status makes none younger.
+    tests:
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_records_become_a_voltage_and_carry_motion_authority, test_values_and_streams_that_end_validity,
+                 test_the_monitor_itself_falls_silent, "test_a_battery_gap_alone_ends_either_source_without_a_latch[stale]",
+                 "test_a_battery_gap_alone_ends_either_source_without_a_latch[end-of-range]"]}
+      - {tier: E1, module: billiebot_safety.test.test_battery_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+
+  - svo: SVO-PWR-005
+    issues: [44]
+    scope: complete
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      The published message has a pack voltage only: empty cell arrays, and NaN for charge, current,
+      temperature and state of charge, in every validity state.
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: the message function alone, with values stated in the test",
+         cases: [test_a_pack_voltage_and_nothing_else_is_stated]}
+      - {tier: E2, module: e2.test_e2_battery_chain, supporting: true,
+         cases: [test_records_become_a_voltage_and_carry_motion_authority]}
+
+  - svo: SVO-PWR-007
+    issues: [44]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      NO_DATA, NORMAL, WARNING, CRITICAL and SHUTDOWN_REQUESTED follow valid measurements with the design's
+      provisional filter and persistence; the filter counts only with its 25 records over 4.8 s, none of them missing between the first and the last; every boundary is exercised at equality and at both neighbours, with
+      10.4999, 10.5000 and 10.5001 V as a stimulus. The derivation AN-07 is checked as relations between its
+      inputs. Counts, accepted constants, policy and the producers other than the Sensor Nano driver are
+      synthetic.
+    outstanding: >-
+      Thresholds, margins and hold time do not exist: P-PWR-05 to -08 need #68, #69, the cell data and the
+      measurement of the hosts. The repository states none and the policy is unresolved.
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_battery_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_common.test.test_power_policy, configuration: recorded,
+         cases: [test_the_committed_policy_states_no_threshold, test_a_complete_derivation_is_resolved_and_traceable,
+                 test_a_missing_policy_input_is_unresolved_not_invalid, test_numbers_without_evidence_do_not_establish_a_policy,
+                 test_an_inconsistent_policy_is_invalid]}
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_warning_and_critical_outlast_rebound_restarts_and_gaps, test_the_battery_policy_shuts_down_in_order,
+                 "test_a_voltage_without_its_basis_is_a_diagnostic[policy-without-derivation]"]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b_battery, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b_review,
+         cases: [test_h0_records_at_half_the_rate_are_valid_and_never_normal]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b2_filter, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b2_review,
+         cases: [test_h1_one_lost_record_on_a_fast_clock_ends_normal]}
+
+  - svo: SVO-PWR-008
+    issues: [44, 90]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      A warning refuses a new mission and lets manual driving and a running authorization continue; a critical
+      battery revokes, ends the mission as ABORTED_SAFETY and latches. Neither ends with a rebound, a restart
+      of the monitor or of the supervisor, a gap, or a crash whose latch did not reach the disk (the history is
+      then not established, and a critical one counts as requested), nor with an older healthy history that the
+      next monitor finds; only a synthetic service that names the critical event as the one it came after does,
+      and the supervisor's latch needs the operator as well. A critical battery that only the supervisor's record
+      shows still ends in the shutdown, at the time of the uninterrupted case; with an unknown time, in the first evaluation. So does one that only the monitor's
+      record shows, for a supervisor that goes on running as for one that starts; a shutdown requested on that record is requested in the first evaluation with it,
+      whatever time the supervisor's record has. Counts, accepted constants, policy
+      and the producers other than the Sensor Nano driver are synthetic.
+    outstanding: >-
+      The operator's display of the warning (INC-10) and the mission manager (INC-12). Nothing in production
+      establishes a verified service: there the latches stay (OD-INC4C-03). A critical battery that reached neither record nor
+      the supervisor before the crash cannot be told from a crash of healthy ones: motion is inhibited, the
+      history is reported as not known, and a shutdown is requested only once the battery measures critical again
+      (OD-INC5B3-01; the hosts go on draining a battery that rebounded).
+    tests:
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_warning_and_critical_outlast_rebound_restarts_and_gaps, test_critical_first_and_the_gap_after_it]}
+      - {tier: E2, module: e2.test_e2_faults,
+         cases: ["test_class_a[FLT-PWR-CRITICAL]"]}
+      - {tier: E1, module: billiebot_safety.test.test_battery_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_safety.test.test_power_history, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b_review,
+         cases: [test_h0_a_warning_that_did_not_reach_the_disk_is_not_forgotten, test_critical_outlasts_the_crash_of_monitor_and_supervisor]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b_battery, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b2_review,
+         cases: [test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time,
+                 test_h1_a_restarted_supervisor_repeats_its_request_and_nobody_is_asked_twice]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b2_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b3_review,
+         cases: [test_h2_a_critical_battery_of_unknown_age_is_requested_in_the_first_evaluation,
+                 test_h2_an_older_healthy_file_neither_stops_nor_delays_the_shutdown]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b3_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b4_review,
+         cases: [test_h3_the_last_record_of_a_monitor_that_dies_unheard_is_found,
+                 test_h3_a_healthy_end_begins_nothing_and_a_late_record_is_requested_at_once,
+                 "test_h3_the_recorded_request_outweighs_an_older_time[goes on]",
+                 "test_h3_the_recorded_request_outweighs_an_older_time[restarted]"]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b4_recovery, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+
+  - svo: SVO-PWR-009
+    issues: [90, 44]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      Stale, out of range, silent monitor: each ends either source without a grace allowance as class B
+      (CND-PWR-INVALID, ABORTED_SYSTEM_FAILURE for a mission), with the role of the device verified and no
+      latch; the return of valid records resumes nothing. Time from the last valid record to the end of the
+      last lease is a property of each trial. Counts, accepted constants, policy and the producers other than
+      the Sensor Nano driver are synthetic.
+    outstanding: >-
+      The mission manager's outcome (INC-12); timing on the Jetson (E6, #105).
+    tests:
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: ["test_a_battery_gap_alone_ends_either_source_without_a_latch[stale]",
+                 "test_a_battery_gap_alone_ends_either_source_without_a_latch[end-of-range]",
+                 "test_a_voltage_without_its_basis_is_a_diagnostic[no-history]",
+                 "test_a_voltage_without_its_basis_is_a_diagnostic[nominal-constants]",
+                 "test_a_voltage_without_its_basis_is_a_diagnostic[policy-without-derivation]", test_the_monitor_itself_falls_silent,
+                 test_a_lost_device_is_class_a_although_its_battery_goes_first]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5_faults, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b2_review,
+         cases: [test_h1_a_device_that_fails_later_is_not_the_cause_of_the_earlier_end, test_h1_one_lost_record_on_a_fast_clock_ends_normal]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b2_causes, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b3_review,
+         cases: [test_h2_a_role_that_fails_within_two_periods_of_the_end_is_not_its_cause]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b3_causes, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+
+  - svo: SVO-PWR-011
+    issues: [44]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: [E6]
+    statement: >-
+      Policy and operator shutdown through the installed supervisor and coordinator: revocation first, bounded
+      flush, truthful marker, notice that the battery bus remains energized, then Pi, then Jetson. The owners
+      of the steps are simulated and nothing is shut down. A refused, silent or absent owner is reported and
+      never a clean shutdown. A coordinator that is killed between, during or after the steps goes on with the
+      same shutdown: a step with a recorded result is not asked again, one without is, and the simulated owners,
+      which recognize shutdown and step, have one effect each. One critical battery has one shutdown also when the
+      supervisor's record of it never reached the disk, or only one of the three records survives; a battery that is
+      critical after a verified service has another.
+    outstanding: >-
+      The production owners of the steps (#96, INC-6, INC-7, INC-10) and their proof that a repeated request has
+      no second effect, the bounds of each step on the hosts, E6 (#105). When neither the history nor the supervisor's record of
+      the event is left after a restart of both, nothing names the battery: found critical again, its shutdown is requested once more.
+    tests:
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_the_battery_policy_shuts_down_in_order, "test_an_operator_shutdown_with_a_failure_is_never_clean[flush-refused]",
+                 "test_an_operator_shutdown_with_a_failure_is_never_clean[flush-silent]",
+                 "test_an_operator_shutdown_with_a_failure_is_never_clean[no-owner]"]}
+      - {tier: E1, module: billiebot_safety.test.test_shutdown_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b2_review,
+         cases: [test_h1_a_battery_found_critical_after_a_crash_has_no_new_hold_time,
+                 test_h1_a_restarted_supervisor_repeats_its_request_and_nobody_is_asked_twice]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b2_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b3_review,
+         cases: [test_h2_a_critical_battery_of_unknown_age_is_requested_in_the_first_evaluation,
+                 test_h2_an_older_healthy_file_neither_stops_nor_delays_the_shutdown,
+                 test_h2_a_coordinator_that_is_killed_at_every_critical_instant_does_nothing_twice]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b3_shutdown, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b3_coordinator, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+      - {tier: E2, module: e2.test_e2_inc5b4_review,
+         cases: [test_h3_the_last_record_of_a_monitor_that_dies_unheard_is_found,
+                 "test_h3_the_recorded_request_outweighs_an_older_time[goes on]",
+                 "test_h3_the_recorded_request_outweighs_an_older_time[restarted]",
+                 "test_h3_a_request_that_was_never_saved_keeps_its_identity[hangs]",
+                 "test_h3_a_request_that_was_never_saved_keeps_its_identity[lands]"]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b4_recovery, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+
+  - svo: SVO-PWR-012
+    issues: [44]
+    scope: partial
+    required_environments: [E1]
+    outstanding_environments: [E4]
+    statement: >-
+      A dip shorter than the persistence changes nothing, a deep excursion acts after one second without the
+      filter, and a gap counts as no evidence; synthetic waveforms.
+    outstanding: >-
+      Replay of recorded load profiles (E4); no such record exists.
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_battery_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_a_dip_shorter_than_the_persistence_changes_nothing, test_deep_excursion_boundary_acts_before_the_filter_is_filled,
+                 test_a_deep_excursion_from_normal_is_critical_after_one_second, test_gaps_are_not_continuous_evidence,
+                 test_jitter_leaves_the_records_of_five_seconds_complete_and_a_lower_rate_does_not, test_the_filter_is_the_median_of_five_seconds]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b_battery, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_the_deep_path_needs_no_filter, test_h0_a_gap_counts_once_whoever_sees_it_first, test_h0_no_lower_rate_fills_it]}
+
+  - svo: SVO-PWR-013
+    issues: [91, 44]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Each of nominal constants, a policy without derivation, no history, and a record without the power
+      qualification refuses both modes, for the reason stated. The evaluation of the record is the installed
+      resolver's; the evaluation of the measurement is the supervisor's (C5).
+    outstanding: >-
+      A nonphysical process never carries physical permission, so the complete positive case is shown only in
+      parts. No accepted calibration and no policy exist.
+    tests:
+      - {tier: E1, module: billiebot_common.test.test_registry_site_pqr, configuration: recorded,
+         cases: [test_each_missing_element_is_named_and_refuses_the_modes_it_applies_to,
+                 test_policy_thresholds_are_not_established_without_their_parameters]}
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: ["test_a_voltage_without_its_basis_is_a_diagnostic[no-history]",
+                 "test_a_voltage_without_its_basis_is_a_diagnostic[nominal-constants]",
+                 "test_a_voltage_without_its_basis_is_a_diagnostic[policy-without-derivation]"]}
+      - {tier: E2, module: e2.test_e2_qualification,
+         cases: [test_the_installed_resolver_names_each_failing_prerequisite]}
+
+  - svo: SVO-CFG-002
+    issues: [44, 91]
+    scope: partial
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      Every registered parameter names one owner, and the battery parameters name battery_monitor's inputs and
+      the policy file. The SW register is not read at run time.
+    outstanding: >-
+      Parameters of packages that are not redesigned yet (navigation, perception, mission) are not registered.
+    tests:
+      - {tier: E1, module: billiebot_common.test.test_registry_site_pqr, configuration: recorded,
+         cases: [test_real_registry_is_valid_and_complete, test_the_sw_register_is_not_read_at_runtime,
+                 test_registry_rejects_structural_errors]}
+      - {tier: E1, module: billiebot_common.test.test_power_policy, configuration: recorded,
+         cases: [test_no_other_layer_sets_a_policy_value, test_an_established_policy_value_has_no_private_default]}
+
+  - svo: SVO-CFG-012
+    issues: [91, 90]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      An override that expires while the wheels turn ends the authority of either source; no value changes in
+      the running processes, and every later request is refused until a restart with a new resolution. The
+      driver applies the time as well.
+    outstanding: >-
+      The mission manager's outcome (INC-12). Mode eligibility is synthetic here.
+    tests:
+      - {tier: E2, module: e2.test_e2_qualification,
+         cases: ["test_an_override_that_expires_while_driving_ends_eligibility_for_good[manual]",
+                 "test_an_override_that_expires_while_driving_ends_eligibility_for_good[navigation]"]}
+      - {tier: E1, module: billiebot_safety.test.test_supervisor_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_each_condition_alone_refuses_a_request]}
+
+  - svo: SVO-SYS-006
+    issues: [44, 90]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      Battery status and state, and the driver statuses they rest on, carry validity, measurement time, age
+      and source; what is unknown is NaN, a flag or UNKNOWN, and never a default.
+    outstanding: >-
+      The other producers (INC-7 to INC-12).
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_battery_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_nothing_is_claimed_before_the_first_valid_record, test_old_and_future_stamps_give_no_date]}
+      - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: the message function alone, with values stated in the test",
+         cases: [test_a_pack_voltage_and_nothing_else_is_stated]}
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_records_become_a_voltage_and_carry_motion_authority, test_values_and_streams_that_end_validity]}
+      - {tier: E2, module: e2.test_e2_faults,
+         cases: [test_degraded_functions_are_reported_and_stop_nothing]}
+
+  - svo: SVO-SYS-013
+    issues: [90, 44]
+    scope: partial
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      By inspection of billiebot_safety and of the texts of all fault codes, the shutdown and the motion
+      status: none presents a software stop as isolation, a defined electrical state or an emergency stop.
+    outstanding: >-
+      The operator gateway and its texts (INC-10); the legacy packages.
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_no_function_is_called_an_emergency_stop, test_the_six_motion_status_items_and_no_power_feedback]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5_faults, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_no_text_calls_the_stop_an_emergency_stop_or_claims_power]}
+      - {tier: E1, module: billiebot_safety.test.test_shutdown_core, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_no_text_claims_that_power_is_off]}
+
+  - svo: SVO-SAF-013
+    issues: [90]
+    scope: partial
+    required_environments: [E1]
+    outstanding_environments: []
+    statement: >-
+      The safety package uses no other term than software stop in code, services and fault texts.
+    outstanding: >-
+      The operator gateway (INC-10); the legacy packages.
+    tests:
+      - {tier: E1, module: billiebot_safety.test.test_package, configuration: "NOT_APPLICABLE: inspection of the package source and launch files",
+         cases: [test_no_function_is_called_an_emergency_stop]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5_faults, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_no_text_calls_the_stop_an_emergency_stop_or_claims_power]}
+
+  - svo: SVO-SAF-014
+    issues: [90]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      Every class A cause sends a zero to the simulated controller and asks for the cancellation of a mission;
+      revocation and zero do not wait for its answer, and a late, refused or missing answer is reported as
+      such.
+    outstanding: >-
+      The cancellation through Nav2 itself (INC-11, INC-12).
+    tests:
+      - {tier: E2, module: e2.test_e2_faults,
+         cases: ["test_class_a[FLT-ARB-PUBLISHER]", "test_class_a[FLT-BASE-COMM]", "test_class_a[FLT-BASE-NOMOTION]",
+                 "test_class_a[FLT-BASE-RESTART]", "test_class_a[FLT-BASE-TRACK]", "test_class_a[FLT-BASE-UNCMD]", "test_class_a[FLT-CFG]",
+                 "test_class_a[FLT-NAV-FOREIGN]", "test_class_a[FLT-OP-STOP]", "test_class_a[FLT-PWR-CRITICAL]",
+                 "test_class_a[FLT-ROLE-MOTOR]", "test_class_a[FLT-ROLE-SENSOR]", "test_class_a[FLT-SUP-LOSS]",
+                 "test_class_a[FLT-SUP-RESTART]", "test_revocation_never_waits_for_the_cancellation[late-CONFIRMED]",
+                 "test_revocation_never_waits_for_the_cancellation[refused-REFUSED]",
+                 "test_revocation_never_waits_for_the_cancellation[silent-NOT_CONFIRMED]"]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5_faults, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test",
+         cases: [test_the_cancellation_is_asked_with_the_revocation_and_its_answer_reported,
+                 test_a_missing_answer_is_reported_and_a_late_one_still_counts]}
+      - {tier: E2, module: e2.test_e2_inc5b_review,
+         cases: [test_h0_a_battery_gap_and_a_foreign_goal_at_one_time]}
+
+  - svo: SVO-OPS-004
+    issues: [90, 44]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      After each class A code, after a restart of the supervisor and of the battery monitor, and after a class
+      B loss that has healed, no lease grants motion until the operator requests it again.
+    outstanding: >-
+      A power interruption of the hosts (E6) and the mission manager (INC-12).
+    tests:
+      - {tier: E2, module: e2.test_e2_faults,
+         cases: ["test_class_a[FLT-ARB-PUBLISHER]", "test_class_a[FLT-BASE-COMM]", "test_class_a[FLT-BASE-NOMOTION]",
+                 "test_class_a[FLT-BASE-RESTART]", "test_class_a[FLT-BASE-TRACK]", "test_class_a[FLT-BASE-UNCMD]", "test_class_a[FLT-CFG]",
+                 "test_class_a[FLT-NAV-FOREIGN]", "test_class_a[FLT-OP-STOP]", "test_class_a[FLT-PWR-CRITICAL]",
+                 "test_class_a[FLT-ROLE-MOTOR]", "test_class_a[FLT-ROLE-SENSOR]", "test_class_a[FLT-SUP-LOSS]",
+                 "test_class_a[FLT-SUP-RESTART]", test_concurrent_faults_are_cleared_one_by_one]}
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_warning_and_critical_outlast_rebound_restarts_and_gaps,
+                 "test_a_battery_gap_alone_ends_either_source_without_a_latch[stale]",
+                 "test_a_battery_gap_alone_ends_either_source_without_a_latch[end-of-range]"]}
+
+  - svo: SVO-OPS-008
+    issues: [44, 90]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      Motion stops first, the mission ends, records are flushed with a bound, the result is stated as it is
+      and says that the battery bus remains energized. Simulated owners of the steps.
+    outstanding: >-
+      The production owners of the steps (#96, INC-6, INC-7, INC-10).
+    tests:
+      - {tier: E2, module: e2.test_e2_battery_chain,
+         cases: [test_the_battery_policy_shuts_down_in_order, "test_an_operator_shutdown_with_a_failure_is_never_clean[flush-refused]",
+                 "test_an_operator_shutdown_with_a_failure_is_never_clean[flush-silent]",
+                 "test_an_operator_shutdown_with_a_failure_is_never_clean[no-owner]"]}
+      - {tier: E1, module: billiebot_safety.test.test_shutdown_core, supporting: true, configuration: "NOT_APPLICABLE: ROS-free logic with values stated in the test"}
+
+  - svo: SVO-HMI-005
+    issues: [90]
+    scope: partial
+    required_environments: [E2]
+    outstanding_environments: []
+    statement: >-
+      Latched faults are listed with code, time, reason and whether they can be cleared; clearing is a request
+      of the open session and authorizes nothing; motion needs a further request.
+    outstanding: >-
+      The operator's console and its demonstration (INC-10).
+    tests:
+      - {tier: E2, module: e2.test_e2_faults,
+         cases: ["test_class_a[FLT-ARB-PUBLISHER]", "test_class_a[FLT-BASE-COMM]", "test_class_a[FLT-BASE-NOMOTION]",
+                 "test_class_a[FLT-BASE-RESTART]", "test_class_a[FLT-BASE-TRACK]", "test_class_a[FLT-BASE-UNCMD]", "test_class_a[FLT-CFG]",
+                 "test_class_a[FLT-NAV-FOREIGN]", "test_class_a[FLT-OP-STOP]", "test_class_a[FLT-PWR-CRITICAL]",
+                 "test_class_a[FLT-ROLE-MOTOR]", "test_class_a[FLT-ROLE-SENSOR]", "test_class_a[FLT-SUP-LOSS]",
+                 "test_class_a[FLT-SUP-RESTART]", test_concurrent_faults_are_cleared_one_by_one]}
+
+  - svo: SVO-SAF-022
+    issues: [91]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The installed resolver names the failing element of a qualification record for each mode; one element at
+      a time in E1 and through the installed command in E2, with dates and stages. Separately, no nonphysical
+      process runs under a record that permits a mode. An expired permission ends authority in operation.
+    outstanding: >-
+      The positive case of a physical process: by the non-physical contract it cannot be exercised here, and
+      no qualification record exists. Routes and areas are checked at record level only (INC-11, INC-12).
+    tests:
+      - {tier: E1, module: billiebot_common.test.test_registry_site_pqr, configuration: recorded,
+         cases: [test_each_missing_element_is_named_and_refuses_the_modes_it_applies_to, test_the_elements_are_all_the_prerequisites,
+                 test_acceptance_and_order_come_from_the_history, test_stage_v1_qualifies_manual_only,
+                 test_mission_stages_keep_every_prerequisite, test_a_rolled_back_record_is_recognized_and_a_reload_is_not_a_change]}
+      - {tier: E2, module: e2.test_e2_qualification,
+         cases: [test_the_installed_resolver_names_each_failing_prerequisite, test_the_matrix_has_every_prerequisite_of_the_evaluation,
+                 test_no_installed_process_runs_under_a_record_that_permits_a_mode]}
+      - {tier: E2, module: e2.test_e2_safety_chain,
+         cases: ["test_production_eligibility_refuses_every_mode[repository]",
+                 "test_production_eligibility_refuses_every_mode[synthetic-inputs]"]}
+      - {tier: E2, module: e2.test_e2_qualification, supporting: true,
+         cases: ["test_an_override_that_expires_while_driving_ends_eligibility_for_good[manual]",
+                 "test_an_override_that_expires_while_driving_ends_eligibility_for_good[navigation]"]}
+      - {tier: E1, module: billiebot_common.test.test_inc5b_commissioning, configuration: recorded,
+         cases: [test_the_control_permits_both_modes_and_the_activity, test_h0_a_record_accepted_in_the_future_permits_nothing,
+                 test_h0_the_boundary_is_exact_and_an_instant_in_every_time_zone, test_h0_inconsistent_dates_permit_nothing,
+                 test_a_calibration_accepted_in_the_future_supports_no_mode_and_no_motor_entry]}
+      - {tier: E1, module: billiebot_common.test.test_inc5b_commissioning, configuration: "NOT_APPLICABLE: a record evaluated without a configuration",
+         cases: [test_a_time_that_is_not_known_judges_no_acceptance]}
+      - {tier: E1, module: billiebot_safety.test.test_inc5b2_permissions, configuration: recorded}
+
+  - svo: SVO-SAF-023
+    issues: [91]
+    scope: partial
+    required_environments: [E1, E2]
+    outstanding_environments: []
+    statement: >-
+      The production boundary admits a session only with an entry in force and the session's own authorization
+      record, refuses each deviation before the port is opened, and allows only listed lines within magnitude,
+      burst and time, also when its storage hangs; the simulated controller's own record of what it received is the audit. An entry grants
+      no mode.
+    outstanding: >-
+      The commissioning tools, device locks and profiles (#103, INC-6). The records are synthetic; no activity
+      is authorized.
+    tests:
+      - {tier: E1, module: billiebot_common.test.test_commissioning, configuration: recorded}
+      - {tier: E2, module: e2.test_e2_qualification,
+         cases: [test_nothing_is_opened_without_both_authorizations,
+                 test_a_session_issues_only_what_is_listed, test_zero_only_is_not_a_target,
+                 test_a_motor_session_is_limited_in_size_burst_and_time, test_a_changed_record_or_a_crash_ends_the_session,
+                 test_a_commissioning_entry_permits_no_operation]}
+      - {tier: E1, module: billiebot_common.test.test_inc5b_commissioning, configuration: recorded,
+         cases: [test_h0_a_command_needs_its_own_device_at_every_layer, test_h0_an_entry_that_lists_commands_names_their_device,
+                 test_h0_output_without_a_permitted_stop_is_refused_at_admission, test_a_permission_is_never_added_to_repair_an_aar,
+                 test_legitimate_subsets_stay_admitted, test_only_the_devices_of_the_session_are_opened,
+                 test_nothing_is_opened_while_the_wheels_turn, test_monitoring_and_restrictions_of_both_layers_are_in_force,
+                 test_h0_a_target_is_not_released_after_its_burst, test_h0_nothing_is_released_after_the_session,
+                 test_h0_an_admission_that_outlasts_its_authorization_is_refused,
+                 test_h0_a_file_that_changes_during_the_record_is_found, test_h0_the_stop_does_no_file_work_of_its_own,
+                 test_h0_the_stop_passes_a_blocked_permission_and_nothing_follows_it,
+                 test_a_blocked_permission_returns_when_the_stop_is_due, test_the_journal_tells_intent_decision_and_write_apart,
+                 test_a_stop_that_was_not_taken_whole_is_given_again, test_what_was_not_recorded_is_counted_and_leaves_a_gap,
+                 test_close_does_not_wait_for_ever, test_clock_changes_extend_nothing,
+                 test_the_control_permits_both_modes_and_the_activity, test_h0_a_record_accepted_in_the_future_permits_nothing,
+                 test_h0_the_boundary_is_exact_and_an_instant_in_every_time_zone, test_h0_inconsistent_dates_permit_nothing,
+                 test_a_calibration_accepted_in_the_future_supports_no_mode_and_no_motor_entry,
+                 test_h0_a_clock_set_back_between_resolution_and_use_admits_nothing,
+                 test_h0_the_approval_lies_between_the_acceptance_it_names_and_now]}
+      - {tier: E2, module: e2.test_e2_inc5b_review,
+         cases: [test_h0_a_narrower_authorization_that_lost_what_it_needs_opens_nothing, test_a_device_that_is_not_of_the_session_is_not_opened,
+                 test_h0_a_blocked_disk_delays_no_stop_and_releases_no_late_target, test_h0_a_target_whose_permission_took_longer_than_the_session]}
+      - {tier: E1, module: billiebot_common.test.test_inc5b2_commissioning, configuration: recorded}
+      - {tier: E2, module: e2.test_e2_inc5b2_review,
+         cases: [test_h1_a_diagnostic_that_waits_for_the_disk_delays_no_stop, test_h1_nothing_follows_a_target_that_was_written_in_part,
+                 test_h1_a_session_needs_a_date_at_which_its_calibration_was_accepted]}

@@ -454,8 +454,24 @@ def test_ut_bat_01_does_not_record_the_fifty_hertz_imu_stream():
 def test_safe_propagation_launches_record_both_sides_of_the_safety_chain(filename):
     topics = set(_recorded_topics(_load_launch_module(filename).generate_launch_description()))
     configured = _bench_config()['sensor_nano']['topics']
-    assert configured['battery'] in topics
+    synthetic = 'threshold' in filename
+    assert configured['battery_synthetic' if synthetic else 'battery'] in topics
     assert configured['mission_status'] in topics
+
+
+def test_the_synthetic_threshold_stimulus_never_publishes_the_battery_state_of_the_robot():
+    """IF-ROS-15 /battery_state has one publisher, battery_monitor. UT-BAT-02B invents voltages: they stay on a topic of
+    their own, and only the mission controller of that launch is remapped to it."""
+    from billiebot_sensor_tests.sensor_nano import battery_threshold_test as stimulus
+    synthetic = _bench_config()['sensor_nano']['topics']['battery_synthetic']
+    assert synthetic == stimulus.SYNTHETIC_TOPIC != '/battery_state'
+    assert "'/battery_state'" not in Path(stimulus.__file__).read_text()
+    ld = _load_launch_module('sensor_nano_battery_threshold_bench.launch.py').generate_launch_description()
+    assert '/battery_state' not in _recorded_topics(ld)
+    context = _context(ld)
+    remapped = [(_perform(context, a), _perform(context, b))
+                for a, b in _node_named(ld, 'mission_controller')._Node__remappings]
+    assert remapped == [('/battery_state', synthetic)]
 
 
 @pytest.mark.parametrize('filename', [

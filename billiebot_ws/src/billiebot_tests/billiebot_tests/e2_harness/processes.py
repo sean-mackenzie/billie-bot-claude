@@ -64,12 +64,17 @@ class ManagedProcess:
         except (ProcessLookupError, PermissionError):
             pass
 
-    def stop(self, term_timeout_s: float = 5.0) -> int:
-        """SIGTERM to the group, then SIGKILL; returns the exit status."""
-        if self.alive():
+    def ask_to_stop(self) -> None:
+        """The signal of stop(), without the wait; stop() afterwards does not repeat it."""
+        if self.alive() and self.stop_signal is None:
             sig = signal.SIGINT if self.argv[:2] == ["ros2", "launch"] else signal.SIGTERM  # launch shuts down on SIGINT
             self.stop_signal = sig.name
             self._signal_group(sig)
+
+    def stop(self, term_timeout_s: float = 5.0) -> int:
+        """SIGTERM to the group, then SIGKILL; returns the exit status."""
+        if self.alive():
+            self.ask_to_stop()
             try:
                 self.proc.wait(term_timeout_s)
             except subprocess.TimeoutExpired:

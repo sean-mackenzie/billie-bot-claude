@@ -16,8 +16,10 @@ from billiebot_common.config.resolver import ResolutionError, ResolverInputs, re
 from billiebot_common.config.schema import Schema
 from billiebot_common.config.site import SCHEMA_PATH as SITE_SCHEMA, SiteError, check_change_classes, load_site
 
-from conftest import (FIRMWARE_RUNNING, NOW, QUALIFIED_ACCEPTED, REGISTRY, acc_rec, accepted_file, add_policy_owner,
-                      dump, ovr_rec, override_file, pqr_doc, qualified_changes, sha256, site_doc, site_file)
+from conftest import (ELECTRICAL, FIRMWARE_RUNNING, HARDWARE_RUNNING, NOW, QUALIFIED_ACCEPTED, REGISTRY, acc_rec, accepted_file, add_policy_owner,
+                      dump, ovr_rec, override_file, area, entry, pqr_doc, pqr_file, qualified_changes, unqualified_wheels, sha256, site_doc, site_file)
+
+pytestmark = pytest.mark.usefixtures("recorded_resolutions")
 
 PKG = Path(__file__).resolve().parents[1]
 
@@ -219,11 +221,12 @@ def test_secret_files_are_ignored_by_git(repo_root):
 
 # ------------------------------------------------------------------ 23 PQR status (INC1-F01)
 def _pqr(tmp_path, doc, name="pqr.yaml") -> Path:
-    return dump(tmp_path / name, doc)
+    return pqr_file(tmp_path / name, doc)
 
 
 def _q(root, **kw) -> dict:
     kw.setdefault("now", NOW)
+    kw.setdefault("hardware_identity", HARDWARE_RUNNING)
     return resolve_configuration(ResolverInputs(root, **kw)).identity["status"]["qualification"]
 
 
@@ -269,7 +272,8 @@ def test_named_but_missing_pqr_is_not_established_and_resolution_succeeds(full_r
     ({"startup_reset_behaviour": {"established": True, "evidence": None}}, "established without an evidence"),
     ({"electrical_safety_prerequisites__independent_stop": {"satisfied": True, "evidence": None}}, "independent_stop: satisfied without"),
     ({"power_system_qualification__evidence": None}, "accepted without an evidence"),
-    ({"authorized_commissioning_activities": ["CB-2", "CB-2"]}, "listed twice"),
+    ({"authorized_commissioning_activities": [entry(), entry()]}, "listed twice"),
+    ({"environmental_restrictions": area(billie_free_in_area=True)}, "Billie"),
 ])
 def test_invalid_or_inconsistent_pqr_is_reported_not_raised(full_root, tmp_path, changes, fragment):
     q = _q(full_root, pqr=_pqr(tmp_path, pqr_doc(**changes)), firmware_identity=FIRMWARE_RUNNING)
@@ -293,7 +297,7 @@ def test_incomplete_record_declaring_manual_is_not_qualified(full_root, tmp_path
     q = _q(full_root, pqr=_pqr(tmp_path, pqr_doc(configuration_identity__motion_relevant_sha256=msha)),
            firmware_identity=FIRMWARE_RUNNING)
     assert (q["record_status"], q["firmware_match"], q["configuration_match"]) == (
-        pqr.RECORD_VALID, pqr.MATCH_MATCHED, pqr.MATCH_MATCHED)
+        pqr.RECORD_VALID, pqr.MATCH_MATCHED, pqr.MATCH_MATCHED), q["reasons"]
     assert not q["manual_authorized"], "an incomplete record must not be reported as qualifying MANUAL"
     assert q["declared_modes"] == {"manual": True, "mission": False} and not q["modes"]["manual"]["qualified"]
     unmet = set(q["modes"]["manual"]["unmet"])
@@ -301,7 +305,7 @@ def test_incomplete_record_declaring_manual_is_not_qualified(full_root, tmp_path
             "electrical.defined_startup_states", "electrical.independent_stop", "power.policy_thresholds",
             "power.battery_calibration", "motor_direction_encoder_sign", "qualified_operating_envelope"} <= unmet
     assert q["prerequisites"]["firmware_applicability"]["status"] == pqr.SATISFIED
-    assert "record-level" in q["scope"] and q["authorized_activities"] == ["CA-1"]
+    assert "record-level" in q["scope"] and q["authorized_activities"] == ["CB-2"]
 
 
 def test_fully_consistent_synthetic_record_is_qualified(qualified):
@@ -317,14 +321,14 @@ def test_fully_consistent_synthetic_record_is_qualified(qualified):
     assert q["reasons"] == []
 
 
-def test_policy_thresholds_are_not_evaluated_without_their_parameters(full_root, tmp_path):
-    """With the real registry (no P-PWR-05 to -08 yet) the policy prerequisite cannot be corroborated:
-    it is NOT_EVALUATED and blocks every operational mode, even if the record states acceptance."""
+def test_policy_thresholds_are_not_established_without_their_parameters(full_root, tmp_path):
+    """The committed policy file states no threshold: the policy is unresolved and blocks every operational mode, even if
+    the record states acceptance."""
     acc = accepted_file(tmp_path, QUALIFIED_ACCEPTED)
     msha = resolve_configuration(ResolverInputs(full_root, accepted=acc, now=NOW)).identity["motion_relevant_sha256"]
     doc = pqr_doc(**qualified_changes(msha, sha256(acc)))
     q = _q(full_root, pqr=_pqr(tmp_path, doc), accepted=acc, firmware_identity=FIRMWARE_RUNNING)
-    assert q["prerequisites"]["power.policy_thresholds"]["status"] == pqr.NOT_EVALUATED
+    assert q["prerequisites"]["power.policy_thresholds"]["status"] == pqr.NOT_ESTABLISHED
     assert not q["manual_authorized"] and not q["mission_authorized"]
     assert q["modes"]["manual"]["unmet"] == ["power.policy_thresholds"]
 
@@ -348,7 +352,7 @@ def test_policy_thresholds_are_not_evaluated_without_their_parameters(full_root,
      "power.policy_thresholds", pqr.NOT_SATISFIED),
     ("battery calibration not accepted", {"power_system_qualification__battery_calibration_accepted": False},
      "power.battery_calibration", pqr.NOT_SATISFIED),
-    ("signs not qualified", {"motor_direction_encoder_sign__left": {"qualified": False}},
+    ("signs not qualified", {"motor_direction_encoder_sign__left__qualified": False},
      "motor_direction_encoder_sign", pqr.NOT_SATISFIED),
     ("envelope missing", {"qualified_operating_envelope": {"speed": None, "acceleration": None}},
      "qualified_operating_envelope", pqr.NOT_ESTABLISHED),
@@ -404,7 +408,7 @@ def test_mode_specific_qualification(qualified):
     q = qualified.q(qualified.doc(authorized_modes={"manual": True, "mission": False}))
     assert q["manual_authorized"] and not q["mission_authorized"]
     assert q["modes"]["mission"]["unmet"] == ["declared_mode"]
-    q = qualified.q(qualified.doc(environmental_restrictions={"map_ids": [], "floor_types": [], "billie_free_in_area": False}))
+    q = qualified.q(qualified.doc(environmental_restrictions=area(surfaces=["STAND", "FLOOR"], rooms=["a"])))
     assert q["manual_authorized"] and not q["mission_authorized"]
     assert q["modes"]["mission"]["unmet"] == ["environment.mission_area"]
     assert q["prerequisites"]["environment.mission_area"]["applies_to"] == ["mission"]
@@ -425,16 +429,16 @@ def test_version_zero_authorizes_commissioning_without_circular_prerequisites(fu
                             "supersedes": None, "change_summary": "synthetic v0"},
                   qualification_stage="v0",
                   firmware_applicability={"motor_nano": None, "sensor_nano": None, "match_basis": "deployment_record"},
-                  motor_direction_encoder_sign={"left": {"qualified": False}, "right": {"qualified": False},
-                                                "harness_identity": None, "evidence": None},
+                  hardware_applicability={"harness_identity": None, "dd01_identity": None},
+                  motor_direction_encoder_sign=unqualified_wheels(),
                   power_system_qualification={"battery_calibration_accepted": False, "policy_thresholds_accepted": False,
                                               "evidence": None},
                   authorized_modes={"manual": False, "mission": False},
-                  authorized_commissioning_activities=["CB-2", "CB-3"])
+                  authorized_commissioning_activities=[entry(), entry("CB-3", [], devices=["sensor_nano"])])
     q = _q(full_root, pqr=_pqr(tmp_path, doc))
     assert q["record_status"] == pqr.RECORD_VALID and q["record_version"] == 0
     assert q["authorized_activities"] == ["CB-2", "CB-3"]
-    assert q["activity_checks"].startswith("NOT_EVALUATED")
+    assert [a["in_force"] for a in q["activities"]] == [True, True]
     assert not q["manual_authorized"] and not q["mission_authorized"]
     assert q["modes"]["manual"]["unmet"][:2] == ["record_version", "declared_mode"]
     assert not any(r.split(":")[0] in q["prerequisites"] for r in q["reasons"]), \
@@ -454,9 +458,9 @@ def test_stage_v0_lists_commissioning_entries_but_qualifies_no_mode(qualified):
     and its commissioning entries are listed without circular prerequisites (V2-SAF-023)."""
     q = qualified.q(qualified.doc(qualification_stage="v0", identity=_ident(3, 2),
                                   authorized_modes={"manual": False, "mission": False},
-                                  authorized_commissioning_activities=["CB-4", "CB-5"]))
+                                  authorized_commissioning_activities=[entry("CB-4", []), entry("CB-9", [], devices=["rgbd"])]))
     assert (q["record_status"], q["qualification_stage"], q["record_version"]) == (pqr.RECORD_VALID, "v0", 3)
-    assert q["authorized_activities"] == ["CB-4", "CB-5"]
+    assert q["authorized_activities"] == ["CB-4", "CB-9"]
     assert not q["manual_authorized"] and not q["mission_authorized"]
     assert q["mission_scope"] == pqr.MISSION_NOT_PERMITTED
     for m in ("manual", "mission"):
@@ -512,8 +516,7 @@ def test_integrated_verification_and_restricted_operational_mission_stay_distinc
 
 @pytest.mark.parametrize("stage", ["v2", "v3"])
 @pytest.mark.parametrize("label, changes, prerequisite", [
-    ("no mission map", {"environmental_restrictions": {"map_ids": [], "floor_types": ["hard"],
-                                                       "billie_free_in_area": False}}, "environment.mission_area"),
+    ("no mission map", {"environmental_restrictions": area(surfaces=["STAND", "FLOOR"], rooms=["a"], route_ids=["loop"], floor_types=["hard"])}, "environment.mission_area"),
     ("independent stop", {"electrical_safety_prerequisites__independent_stop": {"satisfied": False, "evidence": None}},
      "electrical.independent_stop"),
     ("configuration identity", {"configuration_identity__motion_relevant_sha256": "f" * 64}, "configuration_identity"),
@@ -527,8 +530,8 @@ def test_mission_stages_keep_every_prerequisite(qualified, stage, label, changes
 
 
 def test_restricted_operational_stage_reports_its_environmental_restrictions(qualified):
-    q = qualified.q(qualified.doc(environmental_restrictions={"map_ids": ["test_map"], "floor_types": ["hard"],
-                                                              "billie_free_in_area": False}))
+    q = qualified.q(qualified.doc(environmental_restrictions=area(surfaces=["STAND", "FLOOR"], rooms=["room-a"], map_ids=["test_map"],
+                                                                        route_ids=["loop"], floor_types=["hard"])))
     assert q["qualification_stage"] == "v3" and q["mission_authorized"]
     assert "maps: ['test_map']" in q["restrictions"] and "floor types: ['hard']" in q["restrictions"]
     assert "Billie may not be free in the operating area (R-7)" in q["restrictions"]
@@ -591,3 +594,144 @@ def test_no_accepted_calibration_or_pqr_is_created(repo_root):
     """INC-1 creates neither a real accepted-calibration file nor a PQR (IG-098, §23.9)."""
     assert not (repo_root / pqr.DEFAULT_REL).exists()
     assert not (repo_root / "hardware/calibration/accepted_calibration.yaml").exists()
+
+
+# ------------------------------------------------------------------ acceptance and supersession (#91)
+def _with_history(tmp_path, doc, change=None, root=None, **kw):
+    """The evaluation of a record whose acceptance history was changed; change(rows) edits or returns the rows."""
+    rec = pqr_file(tmp_path / "pqr.yaml", doc)
+    beside = pqr.history_path(rec)
+    if change is not None:
+        h = yaml.safe_load(beside.read_text())
+        h["records"] = change(h["records"]) or h["records"]
+        dump(beside, h)
+    return rec, beside
+
+
+def _set(i, **kw):
+    return lambda rows: rows[i].update(kw)
+
+
+@pytest.mark.parametrize("label, change, state, fragment", [
+    ("control", None, pqr.SUPERSESSION_CONSISTENT, ""),
+    ("other content under an accepted version", _set(-1, record_sha256="1" * 64), pqr.SUPERSESSION_VIOLATED, "other content"),
+    ("superseded", lambda r: [*r, {**r[-1], "record_version": 6, "supersedes": 5, "record_sha256": "2" * 64}], pqr.SUPERSESSION_VIOLATED, "superseded by 6"),
+    ("not accepted", lambda r: r[:-1], pqr.SUPERSESSION_NOT_ESTABLISHED, "not accepted"),
+    ("another predecessor", lambda r: [r[0], {**r[1], "record_version": 3}, {**r[2], "supersedes": 3}], pqr.SUPERSESSION_VIOLATED, "accepted before it is 3"),
+    ("another person", _set(-1, accepted_by="somebody"), pqr.SUPERSESSION_VIOLATED, "different people"),
+    ("no beginning", lambda r: r[1:], pqr.SUPERSESSION_NOT_ESTABLISHED, "does not begin with version 0"),
+    ("not increasing", lambda r: [r[0], r[2], r[1]], pqr.SUPERSESSION_VIOLATED, "not a sequence"),
+    ("dates go back", _set(0, accepted_utc="2028-01-01T00:00:00Z"), pqr.SUPERSESSION_VIOLATED, "not a sequence"),
+    ("no decision", _set(-1, decision="looks good"), pqr.SUPERSESSION_NOT_ESTABLISHED, "not usable"),
+    ("empty", lambda r: r.clear(), pqr.SUPERSESSION_NOT_ESTABLISHED, "not usable")])
+def test_acceptance_and_order_come_from_the_history(qualified, tmp_path, label, change, state, fragment):
+    rec, _ = _with_history(tmp_path, qualified.doc(authorized_commissioning_activities=[entry()]), change)
+    q = _q(qualified.root, pqr=rec, accepted=qualified.accepted, firmware_identity=FIRMWARE_RUNNING)
+    ok = state == pqr.SUPERSESSION_CONSISTENT
+    assert (q["record_status"], q["supersession"]) == (pqr.RECORD_VALID, state), q["reasons"]
+    assert q["manual_authorized"] is ok and q["mission_authorized"] is ok and bool(q["authorized_activities"]) is ok
+    assert ok or (q["modes"]["manual"]["unmet"] == ["owner_acceptance"] and any(fragment in r for r in q["reasons"])), q["reasons"]
+    assert (q["acceptance_decision"] or "").startswith("PR #905") is ok
+
+
+def test_a_name_in_the_record_is_not_acceptance(qualified, tmp_path):
+    rec, beside = _with_history(tmp_path, qualified.doc())
+    beside.unlink()
+    q = _q(qualified.root, pqr=rec, accepted=qualified.accepted, firmware_identity=FIRMWARE_RUNNING)
+    assert q["supersession"] == pqr.SUPERSESSION_NOT_ESTABLISHED and not q["manual_authorized"] and not q["mission_authorized"]
+    assert any("no acceptance history" in r for r in q["reasons"])
+
+
+def test_a_rolled_back_record_is_recognized_and_a_reload_is_not_a_change(qualified, tmp_path):
+    kw = dict(accepted=qualified.accepted, firmware_identity=FIRMWARE_RUNNING)
+    old, _ = _with_history(tmp_path, qualified.doc())
+    old_bytes = old.read_bytes()
+    assert _q(qualified.root, pqr=old, **kw) == _q(qualified.root, pqr=old, **kw)
+    new, beside = _with_history(tmp_path, qualified.doc(identity=_ident(6, 5)))
+    assert _q(qualified.root, pqr=new, **kw)["manual_authorized"]
+    new.write_bytes(old_bytes)
+    q = _q(qualified.root, pqr=new, **kw)
+    assert q["record_version"] == 5 and q["supersession"] == pqr.SUPERSESSION_VIOLATED and not q["manual_authorized"]
+
+
+def test_a_record_revision_changes_the_record_identity_and_not_the_motion_identity(qualified, tmp_path):
+    def ident(doc):
+        return resolve_configuration(ResolverInputs(qualified.root, pqr=pqr_file(tmp_path / "pqr.yaml", doc), accepted=qualified.accepted,
+                                                    firmware_identity=FIRMWARE_RUNNING, hardware_identity=HARDWARE_RUNNING, now=NOW)).identity
+    a, b = ident(qualified.doc()), ident(qualified.doc(identity=_ident(6, 5)))
+    assert a["motion_relevant_sha256"] == b["motion_relevant_sha256"] == qualified.motion_sha
+    assert a["shared"]["pqr_record"]["sha256"] != b["shared"]["pqr_record"]["sha256"] and a["shared_sha256"] != b["shared_sha256"]
+    assert a["configuration_sha256"] != b["configuration_sha256"] and a["host_sha256"] == b["host_sha256"]
+    assert all(x["status"]["qualification"]["manual_authorized"] for x in (a, b))
+    beside = pqr.history_path(tmp_path / "pqr.yaml")
+    beside.write_text(beside.read_text() + "# a comment\n")
+    c = resolve_configuration(ResolverInputs(qualified.root, pqr=tmp_path / "pqr.yaml", accepted=qualified.accepted, now=NOW)).identity
+    assert c["shared_sha256"] != b["shared_sha256"], "the history is part of what the hosts must share"
+
+
+# ------------------------------------------------------------------ every element against both modes (#91)
+NO = {"satisfied": False, "evidence": None}
+ELEMENTS = {
+    "owner_acceptance": None,
+    "hardware_applicability": dict(run=dict(hardware_identity={"harness_identity": "test-harness", "dd01_identity": "other"})),
+    "stage_evidence": dict(drop="VO-09"),
+    "firmware_applicability": dict(run=dict(firmware_identity={**FIRMWARE_RUNNING, "sensor_nano": None})),
+    "configuration_identity": dict(configuration_identity__motion_relevant_sha256="f" * 64),
+    "accepted_calibration_record": dict(calibration_status__accepted_calibration_sha256="f" * 64),
+    "motor_direction_encoder_sign": dict(motor_direction_encoder_sign__left__qualified=False),
+    "internal_negative_feedback": dict(motor_direction_encoder_sign__right__internal_negative_feedback=NO),
+    "wheel_signs": dict(motor_direction_encoder_sign__right__motor_sign=1),
+    "startup_reset_behaviour": dict(startup_reset_behaviour={"established": False, "evidence": None}),
+    **{f"electrical.{k}": {f"electrical_safety_prerequisites__{k}": NO} for k in ELECTRICAL},
+    "electrical.surface": dict(electrical_safety_prerequisites__stop_configurations=["OC-B"]),
+    "power.battery_calibration": dict(power_system_qualification__battery_calibration_accepted=False),
+    "power.policy_thresholds": dict(power_system_qualification__policy_thresholds_accepted=False),
+    "qualified_operating_envelope": dict(qualified_operating_envelope__speed=None),
+    "environment.operating_area": dict(environmental_restrictions__rooms=[]),
+    "environment.mission_area": dict(environmental_restrictions__route_ids=[])}
+
+
+@pytest.mark.parametrize("element", ELEMENTS)
+def test_each_missing_element_is_named_and_refuses_the_modes_it_applies_to(qualified, tmp_path, element):
+    change = dict(ELEMENTS[element] or {})
+    run, drop = change.pop("run", {}), change.pop("drop", None)
+    doc = qualified.doc()
+    if drop:
+        del doc["stage_evidence"][drop]
+    for path, value in change.items():
+        *up, last = path.split("__")
+        cur = doc
+        for k in up:
+            cur = cur[k]
+        cur[last] = value
+    rec = pqr_file(tmp_path / "pqr.yaml", doc, None if element == "owner_acceptance" else True)
+    q = _q(qualified.root, **{**dict(pqr=rec, accepted=qualified.accepted, firmware_identity=FIRMWARE_RUNNING), **run})
+    assert q["record_status"] == pqr.RECORD_VALID, q["reasons"]
+    assert q["modes"]["mission"]["unmet"] == [element] and not q["mission_authorized"]
+    manual = element == "environment.mission_area"
+    assert q["manual_authorized"] is manual and (manual or q["modes"]["manual"]["unmet"] == [element])
+    assert any(r.startswith(element + ":") or "without" in r or "no acceptance" in r for r in q["reasons"]), q["reasons"]
+
+
+def test_the_elements_are_all_the_prerequisites(qualified):
+    assert set(qualified.q()["prerequisites"]) == set(ELEMENTS)
+
+
+@pytest.mark.parametrize("surfaces, stops, operational, manual", [
+    (["STAND"], ["OC-B"], None, True), (["STAND"], [], None, False), (["FLOOR"], ["OC-F"], "evidence", True), (["STAND", "FLOOR"], ["OC-B"], "evidence", False),
+    (["FLOOR"], ["OC-F"], None, False), ([], ["OC-B", "OC-F"], "evidence", False)])
+def test_stand_and_floor_have_their_own_conditions(qualified, surfaces, stops, operational, manual):
+    doc = qualified.doc(qualification_stage="v1", authorized_modes={"manual": True, "mission": False},
+                        environmental_restrictions=area(surfaces=surfaces, rooms=["a"]))
+    doc["electrical_safety_prerequisites"].update(stop_configurations=stops, restart_prevention_operational_evidence=operational)
+    q = qualified.q(doc)
+    assert q["manual_authorized"] is manual, q["reasons"]
+    assert any("stand only" in r for r in q["restrictions"]) is (surfaces == ["STAND"])
+    if "FLOOR" in surfaces and manual:
+        del doc["stage_evidence"]["H-7F"]
+        assert qualified.q(doc)["modes"]["manual"]["unmet"] == ["stage_evidence"]
+
+
+def test_a_mission_needs_the_floor(qualified):
+    q = qualified.q(qualified.doc(environmental_restrictions=area(surfaces=["STAND"], rooms=["a"], map_ids=["test_map"], route_ids=["loop"])))
+    assert q["record_status"] == pqr.RECORD_INVALID and any("floor" in r for r in q["reasons"])

@@ -30,9 +30,9 @@ from billiebot_common.qos import Q_LATCHED, Q_STATE
 from billiebot_interfaces.msg import BaseStatus, DataSource, NodeStatus
 from billiebot_sim.isolation import open_validated
 from billiebot_tests.e2_harness import odometry
-from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, HostFaults, Row, Station, check_restarts, events, overlapping,
-                                                qualified_inputs, replies, repository_inputs, start_driver, unauthorized, wire,
-                                                wrong_baud)
+from billiebot_tests.e2_harness.drivers import (MANUAL, NAVIGATION, NONE, STANDBY, HostFaults, Row, Station, check_restarts, diagnostics, events,
+                                                overlapping, qualified_inputs, replies, repository_inputs, start_driver, synthetic,
+                                                unauthorized, wire, wrong_baud)
 from billiebot_tests.e2_harness.processes import wait_for
 from billiebot_tests.e2_harness.resets import after_reset, clock_offset, driver_decisions
 from billiebot_tests.e2_harness.ros import DomainLease
@@ -773,7 +773,9 @@ def test_the_one_zero_after_a_reset(motor, run_dir, evidence, case):
     assert bool(r["zero_replies_lost"]) == (case == "reply-lost") and (case == "pushed" or r["last_measured_motion"] < 1800)
     # the bytes, as the host accepted them, from the poll that shows the reset to the end of the process
     wall = [t_reset for t_reset, e in events(m.sim, "RESET") if e["detail"]["reason"] == "fault"][-1]
-    wrote = [(e["t"], e["write"]) for e in host.log() if "write" in e and (e["t"] - wall) * 1e3 > entered - 0.5]
+    bytes_ = [((e["t"] - wall) * 1e3, e["write"]) for e in host.log() if "write" in e]
+    poll = max(tt for tt, w in bytes_ if w == "e\r" and tt < entered)        # the last request before the decision; it can take less than 0.5 ms
+    wrote = [(tt, w) for tt, w in bytes_ if tt > poll]
     first = {"refused": [""], "partly-written": ["m 0 ", "\r"]}.get(case, ["m 0 0\r"])
     assert [w for _, w in wrote][:len(first)] == first and {w for _, w in wrote[len(first):]} == {"e\r"}, wrote[:6]
     # the report
@@ -923,13 +925,14 @@ def test_small_targets_and_effective_values(motor, evidence, run_dir):
     evidence.set(targets_cpf=json.dumps([(v, n) for v, n, *_ in seen]))
 
 
-NOT_QUALIFIED = {"left": {"qualified": False}, "right": {"qualified": True}, "harness_identity": "test-harness", "evidence": "synthetic"}
+WHEELS = {"left": synthetic.bc.wheel(), "right": synthetic.bc.wheel(), "harness_identity": "test-harness", "evidence": "synthetic"}
 GATES = {
     "control": ({}, None),
     "no-record": ({"omit": ("pqr",)}, "no valid physical qualification record"),
-    "left-wheel-not-qualified": ({"pqr": {"motor_direction_encoder_sign": NOT_QUALIFIED}}, "direction and encoder-sign"),
-    "no-harness-identity": ({"pqr": {"motor_direction_encoder_sign": {**NOT_QUALIFIED, "left": {"qualified": True},
-                                                                     "harness_identity": None}}}, "qualification record"),
+    "left-wheel-not-qualified": ({"pqr": {"motor_direction_encoder_sign": {**WHEELS, "left": synthetic.bc.wheel(False, None, None, False)}}},
+                                 "direction and encoder-sign"),
+    "no-negative-feedback-shown": ({"pqr": {"motor_direction_encoder_sign": {**WHEELS, "right": synthetic.bc.wheel(feedback=False)}}}, "qualification record"),
+    "no-harness-identity": ({"pqr": {"motor_direction_encoder_sign": {**WHEELS, "harness_identity": None}}}, "qualification record"),
     "other-configuration": ({"pqr": {"configuration_identity__motion_relevant_sha256": "0" * 64}}, "configuration identity"),
     "other-calibration": ({"pqr": {"calibration_status__accepted_calibration_sha256": "0" * 64}}, "accepted-calibration record"),
     "firmware-not-established": ({"omit": ("firmware_identity",)}, "firmware applicability"),
@@ -1053,3 +1056,91 @@ def test_nothing_is_opened_without_a_validated_endpoint_and_snapshot(procs, run_
     for s in (sim, sensor):
         s.stop()
         assert not events(s, "CONNECT", "COMMAND"), "a simulator saw a client"
+
+
+# --------------------------------------------------------------- diagnostics of a withdrawal (OD-INC4C-02)
+def test_the_order_of_lease_and_command_is_on_record_and_agrees_with_the_wire(motor, evidence):
+    """The station sends the next lease and the command issued under it in a chosen order, the second one 0.3 ms or 45 ms after the first, while the wheels
+    turn. 45 ms hold more than one cycle: if the command goes first the driver must stop, and its record must say that a command within a
+    valid grant was missing. With 0.3 ms it may or may not look between the two; both are legitimate and are only counted. Then an authentic
+    revocation, a hold of which only the count tells, and a reset. Every record is compared with the bytes the simulator decoded."""
+    faults = [{"fault": "reset", "trigger": {"at_signal": 1}, "params": {"boot_silent_ms": 5}}]
+    m = motor(faults=faults)
+    st, offset = m.station, clock_offset()
+    lease = Row("the lease", v=0.10, w=0.0, send_command=False)
+    early = Row("the command", v=0.10, w=0.0, send_lease=False, command={"sequence": lambda s: s.sequence + 1})
+    late = Row("the command", v=0.10, w=0.0, send_lease=False)
+    st.set(STANDBY)
+    m.until(BaseStatus.STATE_INHIBITED)
+    m.drive(STRAIGHT, 0.5)
+    trials = []
+    for k in range(32):
+        order, gap = ("command", "lease")[k % 2], (0.045, 0.0003)[k // 2 % 2]
+        time.sleep(0.25 + 0.0043 * k)                                        # another phase of the driver's cycle each time
+        with st._lock:                                                       # nothing else is published meanwhile
+            t0 = time.time()
+            for row in ((early, lease) if order == "command" else (lease, late)):
+                st._emit(row, True)
+                end = time.time() + (gap if row is (early if order == "command" else lease) else 0.0)
+                while time.time() < end:
+                    pass
+            t1 = time.time()
+        trials.append({"order": order, "gap_s": gap, "from": t0, "to": t1 + 0.12})
+    time.sleep(0.4)
+    marks = {}
+    marks["revocation"] = st.set(STANDBY)
+    time.sleep(0.4)
+    m.drive(STRAIGHT, 0.5)
+    with st._lock:
+        st.interruption += 1                                                 # a hold began and ended; neither message came through
+        marks["missed hold"] = time.time()
+    time.sleep(0.5)
+    os.kill(m.sim.record["pid"], signal.SIGUSR1)
+    marks["reset"] = time.time()
+    m.until(BaseStatus.STATE_FAULT_RESET, 2.0, after=marks["reset"])
+    time.sleep(0.5)
+    offset = 0.5 * (offset + clock_offset())
+    trace = m.finish()
+    rows = diagnostics(m.driver.process.output(), offset)
+    within = lambda kind, a, b: [r for r in rows if r["diagnostic"] == kind and a <= r["t"] < b]    # noqa: E731
+    stops = [r["t"] for r in rows if r["diagnostic"] == "withdrawal"]
+    counts = Counter()
+    for x in trials:
+        w = within("withdrawal", x["from"], x["to"])
+        counts[f"{x['order']} first, {x['gap_s'] * 1e3:g} ms: {len(w)} withdrawal"] += 1
+        if x["order"] == "lease":
+            assert not w, (x, w)
+            continue
+        assert len(w) == 1 or (not w and x["gap_s"] < 0.001), (x, w)
+        for r in w:
+            assert r["needs"] == "command" and r["lease_valid"] and not r["interrupted"] and r["command_names_lease"] == r["lease"] + 1, r
+            assert r["inputs"][-1]["effect"] in ("held, its lease is not", "renewal") and "names a lease that was not received" in r["reasons"][0]
+            s = within("start", r["t"], x["to"] + 0.2)
+            took = [(i["what"], i["effect"]) for i in s[0]["inputs"] if i["sequence"] >= r["command_names_lease"]] if s else []
+            # The topics keep one message: the regular lease that follows at once may replace the one the command names.
+            assert s and s[0]["last_needs"] == "command" and took[0] == ("command", "held, its lease is not") and ("lease", "renewal") in took, (r, s)
+    assert counts["command first, 45 ms: 1 withdrawal"] == 8 and counts["lease first, 45 ms: 0 withdrawal"] == 8, counts
+    for name, needs, effect in (("revocation", "authorization", "revocation"), ("missed hold", "new command", "renewal after a missed interruption"),
+                                ("reset", "process", None)):
+        r = within("withdrawal", marks[name] - 0.005, marks[name] + 0.4)[0]
+        assert r["needs"] == needs or (name == "missed hold" and r["needs"] == ""), (name, r)
+        assert effect is None or any(i["effect"] == effect for i in r["inputs"]), (name, r)
+    assert events(m.sim, "RESET") and [r for r in rows if r["diagnostic"] == "zero" and "reset of the Motor Nano" in r["cause"]]
+    # The wire. Each recorded zero and start is one executed command at that time, and after each withdrawal the next `m` is a zero.
+    sent = [(t, x) for t, c, x in trace if c == "m"]
+    for r in rows:
+        if r["diagnostic"] in ("zero", "start"):
+            if r["diagnostic"] == "zero" and (not r["written"] or r["cause"] == "the process is ending"):
+                continue
+            want = (0, 0) if r["diagnostic"] == "zero" else tuple(r["target"])
+            assert any(abs(t - r["t"]) < 0.006 and x == want for t, x in sent), r
+    for t in stops:
+        after = [x for y, x in sent if y > t + 0.001]
+        assert not after or after[0] == (0, 0), t
+    # In which order the executor took a command and its lease, and how far apart, whatever was published first.
+    took = {i["number"]: i for r in rows for i in r.get("inputs", ())}
+    pairs = [(b["t"] - a["t"], a["effect"]) for n, a in sorted(took.items()) if (b := took.get(n + 1)) and a["sequence"] == b["sequence"]
+             and (a["what"], b["what"]) == ("command", "lease")]
+    evidence.set(command_taken_before_its_lease_ms=json.dumps([round(d * 1e3, 3) for d, _ in pairs]))
+    evidence.set(trials=json.dumps(dict(counts)), records=len(rows), lost=sum(r.get("records_lost_before", 0) for r in rows))
+    (m.run_dir / "diagnostics.json").write_text(json.dumps({"trials": trials, "marks": marks, "records": rows}, indent=1))

@@ -108,6 +108,11 @@ begins again after them, and they clear no fault that is active. One missed poll
 whole interval. A fault ends authority
 here at once, independently of the supervisor, and later motion needs a new authorization (`gate.interrupt`); while the
 condition persists none is accepted. The filtered tracking error is reported only; no fault is derived from it.
+
+Diagnostics (OD-INC4C-02). `Report.diagnostics` holds one record for each withdrawal (ACTIVE to another state) with the decision that caused it and the
+last inputs of the gate in their order, for each stop or restart zero with its cause and the attribution of its `OK`, and for each start of a
+motion with the command, the lease and the refusal before it. They are made of values at hand, at most DIAGNOSTICS in a cycle, and change nothing:
+no transaction, no wait and no decision depends on them.
 """
 
 from __future__ import annotations
@@ -121,7 +126,7 @@ from typing import Callable
 from . import diff_drive as dd
 from . import encoder as enc
 from . import motor_protocol as mp
-from .authorization import LIMIT_FIELDS, AuthorizationGate, Decision
+from .authorization import LIMIT_FIELDS, PROCESS, AuthorizationGate, Decision
 from .driver_config import MonitorLimits, MotorConfiguration
 from .serial_port import PortError, PortLost
 
@@ -140,6 +145,7 @@ CONSISTENCY = {
 ZERO_NOT_ISSUED, ZERO_ISSUED, ZERO_EXECUTED, ZERO_ACKNOWLEDGED = range(4)                        # BaseStatus ZERO_*
 ZERO_REQUEST = mp.motor_request(0, 0, 0)
 REPLANS = 3               # targets computed for one write; if the intent has changed after each, none is written
+DIAGNOSTICS = 8           # records of one cycle
 MAX_OPEN = 32             # the failure limit keeps `_unanswered` far shorter; only polling a silent device in a fault gets here
 
 
@@ -222,6 +228,7 @@ class Report:
     last_accepted_sample: float | None
     zero_unconfirmed: bool
     log: tuple[tuple[float, str], ...]           # decisions of this cycle, when they were made
+    diagnostics: tuple[dict, ...] = ()
 
 
 class _Sustained:
@@ -284,20 +291,45 @@ class MotorDriver:
         self._evidence = dict.fromkeys(CONSISTENCY, "")                    # what was measured when the fault was last raised
         self._zero_level = ZERO_NOT_ISSUED
         self._opened = False
+        self._decided = Decision(False)          # the latest decision; for the diagnostics, as the next three
+        self._refused: tuple[float, Decision] | None = None
+        self._withdrawn_at: float | None = None
+        self._start_noted = False                # of the present ACTIVE state
         self._begin_cycle()
 
     # ------------------------------------------------------------------------------ cycle
     def _begin_cycle(self) -> None:
         self._sent: tuple[dd.WheelTarget, tuple[int, int], bool] | None = None
         self._acked = False
-        self._scaled = False
+        self._scaled, self._sent_at = False, math.nan
         self._sample: enc.Sample | None = None
         self._odom: enc.OdometrySample | None = None
         self._measured: tuple[float, float] | None = None
         self._log: list[tuple[float, str]] = []
+        self._diagnostics: list[dict] = []
 
     def _note(self, what: str) -> None:
         self._log.append((self.clock(), what))
+
+    def _diagnose(self, kind: str, t: float, **what) -> None:
+        if len(self._diagnostics) < DIAGNOSTICS:
+            self._diagnostics.append({"diagnostic": kind, "monotonic": t, "cycle": self._cycles, **what})
+
+    def _held(self, d: Decision) -> dict:
+        """What a decision rested on. Interruptions: of this gate; the supervisor's own count is the lease's."""
+        return {"reasons": d.reasons, "lease_valid": d.lease_valid, "epoch": d.lease_epoch, "lease": d.lease_sequence, "lease_age": d.lease_age,
+                "supervisor_interruption": d.lease_interruption, "command_epoch": d.command_epoch, "command_names_lease": d.command_sequence,
+                "command_age": d.command_age, "interruptions": d.interruptions, "after_input": d.after_input}
+
+    def _withdrawal(self, to: int, cause: str, needs: str | None = None) -> None:
+        """Called before the state changes. cause: '' if the latest decision is the reason. needs: what motion waits for, if not what that decision says."""
+        d, t = self._decided, self.clock()
+        self._withdrawn_at = t
+        interrupted = d.interruptions != self._interruptions
+        self._diagnose("withdrawal", t, **{"from": STATE_NAMES[self.state], "to": STATE_NAMES[to]},
+                       cause=cause or ("authority was interrupted since the cycle began" if d.permitted else "refused"),
+                       needs=d.needs if needs is None else needs, interrupted=interrupted, interruptions_at_begin=self._interruptions,
+                       **self._held(d), inputs=self.gate.recent())
 
     def cycle(self) -> Report:
         self._cycles += 1
@@ -342,6 +374,8 @@ class MotorDriver:
             self.port = None
         self._quiet_needed = False
         self._in_force = None
+        if self.state == ACTIVE:
+            self._withdrawal(FAULT_COMM, "the port was lost", PROCESS)
         self._zero_pending = self._zero_pending or self.state == ACTIVE
         if self.state == FAULT_RESET:                                # the first fault stays the state
             self.fault_reasons.append(f"{FLT_COMM}: {why}; the port is not reopened")
@@ -350,19 +384,22 @@ class MotorDriver:
             if self.role != ROLE_VERIFIED:
                 self.role, self.role_reason = ROLE_FAILED, f"device lost during verification: {why}"
 
-    def close(self) -> None:
+    def close(self) -> tuple[dict, ...]:
         """Process shutdown: a last zero if a non-zero target may be in force, with its acknowledgement awaited
-        so that it has left the host, then the port is closed. Nothing is written after a fragment that may move."""
+        so that it has left the host, then the port is closed. Nothing is written after a fragment that may move.
+        Returns the diagnostics of this zero."""
+        self._diagnostics = []
         if self.port is None:
-            return
+            return ()
         try:
             if not self._unsafe() and (self.state == ACTIVE or (self._zero_pending and self.state not in FAULTS)):
-                self._send_zero()
+                self._send_zero("the process is ending")
         except PortError:
             pass
         if self.port is not None:
             self.port.close()
             self.port = None
+        return tuple(self._diagnostics)
 
     # ---------------------------------------------------------------------- serial transactions
     def _drain(self) -> None:
@@ -554,19 +591,26 @@ class MotorDriver:
 
     # ------------------------------------------------------------------------- normal operation
     def _decide(self) -> Decision:
-        d = self.gate.evaluate(self.clock())
+        d = self._decided = self._judge(t := self.clock())
+        if not d.permitted:
+            self._refused = t, d
+        return d
+
+    def _judge(self, t: float) -> Decision:
+        d = self.gate.evaluate(t)
         if (active := [c for c, w in self._faults.items() if any(x.active for x in w)]):
             return replace(d, permitted=False, reasons=tuple(f"{c}: {CONSISTENCY[c]}" for c in active) + d.reasons)
         exp = self.cfg.override_expires
         if exp is not None and self.wall_clock() >= exp:             # V2-CFG-012: no value changes, motion ends
             why = "CND-CFG-EXPIRED: a motion-relevant temporary override has expired"
             return Decision(False, d.reasons + (why,), lease_valid=d.lease_valid, lease_epoch=d.lease_epoch,
-                            lease_sequence=d.lease_sequence)
+                            lease_sequence=d.lease_sequence, needs=PROCESS, after_input=d.after_input)
         return d
 
-    def _enter_inhibited(self) -> None:
+    def _enter_inhibited(self, cause: str = "") -> None:
         if self.state == ACTIVE:
             self._note("inhibited")
+            self._withdrawal(INHIBITED, cause)
         self.state, self._zero_pending, self._previous = INHIBITED, True, (0.0, 0.0)
         self._zero_tried, self._zero_level = False, ZERO_NOT_ISSUED
         self._span.append(self._segment())
@@ -579,7 +623,7 @@ class MotorDriver:
         self._settle_line(preempt=lambda: (self._zero_pending and not self._zero_tried)
                           or (self.state == ACTIVE and not self._decide().permitted))
         if self._zero_pending or (self.state == INHIBITED and self._may_answer(mp.COUNTS)):
-            self._send_zero()                                        # the second: its `OK` closes a lost `e`
+            self._send_zero("" if self._zero_pending else "the reply to an encoder request is open")     # its `OK` closes a lost `e`
             if self.state in FAULTS:
                 return
         self._poll_encoders()
@@ -588,7 +632,7 @@ class MotorDriver:
         if self.state == INHIBITED:
             if self._zero_pending or not self._decide().permitted:
                 return
-            self.state, self._previous = ACTIVE, (0.0, 0.0)
+            self.state, self._previous, self._start_noted = ACTIVE, (0.0, 0.0), False
             self._span.append(self._segment())
         self._settle_line(preempt=lambda: not self._decide().permitted)
         plan = self._target()
@@ -597,7 +641,7 @@ class MotorDriver:
             reference = self.clock() + self.cfg.tf
             if not self._restart():
                 if self.state not in FAULTS:
-                    self._enter_inhibited()
+                    self._enter_inhibited("the restart zero is not certain")
                 return
             self._note("restart zero executed")
             plan = self._target()                                    # what was planned before the transaction is void
@@ -608,9 +652,15 @@ class MotorDriver:
         target, following, self._scaled = plan
         if self._starts(target) and self.clock() > reference:
             self._note("restart zero too old")
-            self._enter_inhibited()
+            self._enter_inhibited("the restart zero is too old")
             return
+        d = self._decided
         self._send(target, following)
+        if any(target.counts) and self._sent and not self._start_noted:
+            self._start_noted = True
+            t, last = self._refused or (math.nan, None)
+            self._diagnose("start", self._sent_at, target=self._sent[1], acknowledged=self._acked, withdrawn=self._withdrawn_at, **self._held(d),
+                           last_refused=t, last_refusal=last.reasons if last else (), last_needs=last.needs if last else "", inputs=self.gate.recent())
 
     def _target(self) -> tuple[dd.WheelTarget, tuple[float, float], bool] | None:
         """`_plan` of the decision in force when this returns, the instant of transmission. None: no authority, authority that was
@@ -640,7 +690,7 @@ class MotorDriver:
         if self._quiet_needed:                                       # the line did not become quiet
             return False
         before, failures = replace(self.counters), self._fail[mp.OK]
-        self._send(dd.WheelTarget((0, 0), (0.0, 0.0), False, False), self._previous)
+        self._send(dd.WheelTarget((0, 0), (0.0, 0.0), False, False), self._previous, "restart: reference of the PID frames")
         if not self._acked:
             return False
         self._fail[mp.OK] = failures
@@ -665,11 +715,13 @@ class MotorDriver:
         target = dd.realize(nxt, c.r, c.b, c.n, c.tf, env.wheel, env.linear, env.angular, c.min_effective, mp.INT16_MAX)
         return target, nxt, s < 1.0
 
-    def _send_zero(self) -> None:
+    def _send_zero(self, cause: str = "") -> None:
+        cause = cause or ("no zero is known to be executed" if self._zero_tried else "no motion authority")
         self._settle_line(preempt=lambda: not self._zero_tried)      # a first stop does not wait for a quiet line
-        self._send(dd.WheelTarget((0, 0), (0.0, 0.0), False, False), (0.0, 0.0))
+        self._send(dd.WheelTarget((0, 0), (0.0, 0.0), False, False), (0.0, 0.0), cause)
 
-    def _send(self, target: dd.WheelTarget, continuous: tuple[float, float]) -> None:
+    def _send(self, target: dd.WheelTarget, continuous: tuple[float, float], cause: str = "") -> None:
+        """cause: of a zero that no command asked for."""
         wire = (self.cfg.motor_signs[0] * target.counts[0], self.cfg.motor_signs[1] * target.counts[1])
         limit = max(abs(wire[0]), abs(wire[1]))
         if limit:
@@ -678,7 +730,10 @@ class MotorDriver:
             self._regulated = -math.inf
         r = self._transact(mp.motor_request(wire[0], wire[1], limit), mp.OK, self.settings.reply_timeout_s)
         self._previous = continuous
-        self._acked = r.ok
+        self._acked, self._sent_at = r.ok, r.t_sent
+        if cause:                                                    # the `OK` is its own, some zero's, or nothing certain
+            self._diagnose("zero", r.t_sent if r.written else self.clock(), cause=cause, state=STATE_NAMES[self.state], written=r.written, acknowledged=r.ok,
+                           executed=r.ok or r.zero, reply_after=r.t_reply - r.t_sent, open_replies=len(self._unanswered))
         if r.written:
             self._sent = (target, wire, r.ok)
             self._in_force = (target.counts, r.ok)
@@ -692,7 +747,7 @@ class MotorDriver:
             if self._unsafe():
                 self._framing_lost()
             elif self.state not in FAULTS:
-                self._enter_inhibited()                              # a zero is the next request
+                self._enter_inhibited("the target was not written")  # a zero is the next request
             self._regulated = -math.inf
         self._span.append(self._segment())
         if r.ok:
@@ -717,6 +772,8 @@ class MotorDriver:
             self.fault_reasons.append(f"{FLT_COMM}: incomplete write: {held} may be in the Motor Nano's line buffer; nothing more is sent")
             return
         self._note(STATE_NAMES[FAULT_COMM])
+        if self.state == ACTIVE:
+            self._withdrawal(FAULT_COMM, "incomplete motor command", PROCESS)
         self.state, self._zero_pending, self._previous = FAULT_COMM, True, (0.0, 0.0)
         self.fault_reasons = [f"{FLT_COMM}: incomplete motor command: {held} may be in the Motor Nano's line buffer and "
                               "any further line would execute it; nothing more is sent, no zero command was issued"]
@@ -724,13 +781,15 @@ class MotorDriver:
     def _fault(self, state: int, why: str) -> None:
         """FAULT_COMM or FAULT_RESET: one attempt of a zero; afterwards `e` only."""
         self._note(STATE_NAMES[state])
+        if self.state == ACTIVE:
+            self._withdrawal(state, why, PROCESS)
         self.state, self.fault_reasons, self._previous = state, [why], (0.0, 0.0)
         self._zero_pending = True
         self._span.append(self._segment())
         if state == FAULT_RESET:
             self._stop_after_reset()
         else:
-            self._send_zero()
+            self._send_zero(f"fault: {STATE_NAMES[state]}")
 
     def _stop_after_reset(self) -> None:
         """OD-INC4B4-01. Nothing that was sent or answered before this counts for this zero."""
@@ -738,7 +797,7 @@ class MotorDriver:
         if self.role != ROLE_VERIFIED or self._unsafe():
             self._note("reset zero suppressed: role not verified or line not safe")
             return
-        self._send_zero()
+        self._send_zero("a reset of the Motor Nano was recognized")
         if self._sent:
             how = "acknowledged" if self._acked else "executed, reply not its own for certain" if self._zero_level == ZERO_EXECUTED else \
                 "written, not acknowledged"
@@ -821,7 +880,7 @@ class MotorDriver:
                         self.events[code] += 1
                         self._note(f"detected {code}")
                         self._evidence[code] = self._measured_against(span[-1], [j for j in (0, 1) if wheels[j].active])
-                        self.gate.interrupt(self._alert(code))
+                        self.gate.interrupt(self._alert(code), self.clock())
                         self._zero_pending = self._zero_pending or self.state == INHIBITED      # once more
         if span[-1][0] is not None:
             target = span[-1][0][0]
@@ -885,4 +944,4 @@ class MotorDriver:
             self.tracker.rejected, self.tracker.resets, flags[FLT_NO_MOTION], flags[FLT_TRACK], flags[FLT_UNCOMMANDED],
             dict(self.events), self.gate.counters.conflicts,
             ZERO_NOT_ISSUED if self.state == ACTIVE else self._zero_level, broken or self.tracker.discontinuity_latched,
-            self._last_accepted, self._zero_pending, tuple(self._log))
+            self._last_accepted, self._zero_pending, tuple(self._log), tuple(self._diagnostics))
